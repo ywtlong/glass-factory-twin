@@ -64,10 +64,34 @@ export function grindOutput(lv, p) {
   };
 }
 
+// S-06 锥形分布水雾初速(纯函数,便于单元测试):
+//   真实磨边机冷却喷嘴沿磨轮法向 + 扩散角 30° 锥形喷洒(玻璃磨削冷却水雾行业惯例),
+//   速度向量集中在主轴(沿磨轮切向 = ±Z)附近 ±30° 范围内,而非各向同性喷射;
+//   主轴 = (0, 0, dir);扩散半角 = coneHalf;初速大小 = speed[0] + rand × (speed[1] - speed[0]);
+//   极坐标 (θ, φ) 球冠均匀采样:θ ∈ [0, coneHalf],φ ∈ [0, 2π);
+//   重力(g)自动产生"水珠抛物线回落"视觉,无需额外上扬偏置。
+// 入参:dir = ±1(磨轮旋转方向),opts = { coneHalf, speed:[min,max] }
+// 返回 {vx, vy, vz}
+export function mistConeVelocity(dir, opts) {
+  const coneHalf = Math.max(0, opts?.coneHalf ?? Math.PI / 6); // 默认 30° 锥
+  const speedMin = opts?.speed?.[0] ?? 0.35;
+  const speedMax = opts?.speed?.[1] ?? 0.95;
+  // 球冠均匀采样(面积与 (1-cosθ) 线性,故 cosθ 均匀采样;不修正会偏向赤道 θ 大区)
+  const cosTheta = 1 - Math.random() * (1 - Math.cos(coneHalf));
+  const sinTheta = Math.sqrt(Math.max(0, 1 - cosTheta * cosTheta));
+  const phi = Math.random() * Math.PI * 2;
+  const speed = speedMin + Math.random() * (speedMax - speedMin);
+  return {
+    vx: sinTheta * Math.cos(phi) * speed,   // 横向飞散(锥侧)
+    vy: sinTheta * Math.sin(phi) * speed,   // 上下(锥侧,正负随机)
+    vz: cosTheta * speed * dir,             // 主轴(磨轮切向,dir 决定方向)
+  };
+}
+
 // ---------- ③ 水雾粒子步进(纯函数,每帧调用一次;T-025 内联积分提取) ----------
 // state: { count, positions, velocities, life, origin:[x,y,z] 喷射点(局部坐标),
 //          dir:±1 磨轮甩水主方向 }
-// delta: 帧间隔(秒);cfg: EDGING.spray 参数段({life:[min,max], g});
+// delta: 帧间隔(秒);cfg: EDGING.spray 参数段({life:[min,max], g, coneHalf?});
 // emit: 重生概率门控 0~1(磨削满喷=1,空转≈0.05 残雾,0=停喷水雾散去)
 // 返回:本帧重生粒子数(测试可断言守恒/归零)
 export function mistStep(state, delta, cfg, emit) {
@@ -81,10 +105,11 @@ export function mistStep(state, delta, cfg, emit) {
       pos[i * 3] = state.origin[0] + (Math.random() - 0.5) * 0.03;
       pos[i * 3 + 1] = state.origin[1] + (Math.random() - 0.5) * 0.03;
       pos[i * 3 + 2] = state.origin[2] + (Math.random() - 0.5) * 0.03;
-      // 初速:Z 向沿磨轮旋转方向甩出 + X 随机飞散 + 轻微上扬,受重力回落
-      vel[i * 3] = (Math.random() - 0.5) * 0.7;
-      vel[i * 3 + 1] = 0.12 + Math.random() * 0.35;
-      vel[i * 3 + 2] = state.dir * (0.35 + Math.random() * 0.6);
+      // S-06 锥形分布初速(沿磨轮法向 + 扩散半角 30°),替代原各向同性喷射
+      const v = mistConeVelocity(state.dir, cfg);
+      vel[i * 3] = v.vx;
+      vel[i * 3 + 1] = v.vy;
+      vel[i * 3 + 2] = v.vz;
       life[i] = cfg.life[0] + Math.random() * (cfg.life[1] - cfg.life[0]);
       reborn += 1;
       continue;
