@@ -77,26 +77,35 @@
   3. main.js 每帧 `st = glassFlow.stats()` 后调用 `workerSystem.setLinkedActivity(st.perState)`,重置时传入空对象归零。
 - **严重度**:中 → ✅ 已修复(1:1 还原的核心体现)
 
-#### S-05:AGV 碰撞避让仅模拟"虚拟行人"
-- **文件**:`src/simulation/agv-nav.js` L158
+#### S-05:AGV 碰撞避让仅模拟"虚拟行人" ~~✅ 已完成 2026-08-20~~
+- **文件**:`src/simulation/agv-nav.js` + `src/config/simulation-config.js`
 - **问题**:AGV 避让机制是周期占用"虚拟行人/会车"事件(`avoid: {period, window}`),而非基于实时感知(激光雷达探测前方障碍物)。真实 AGV 用激光雷达/LiDAR 扫描前方障碍物并动态减速避让。
 - **修复**:
-  1. 将 avoid 配置从"周期虚拟事件"改为"障碍物检测区域"(指定坐标 + 半径)。
-  2. 当另一台 AGV 或静态物体进入半径时触发减速/停车。
-  3. 保留"交叉口让行"语义,但实现为基于距离的避让逻辑。
-- **严重度**:中(真实 AGV 核心能力缺失)。
+  1. 新增纯函数 `forwardObstacleDist(self, obstacles, opts)` + `obstacleBrakeMul(d, opts)`:锥角 60° / 范围 5m / 硬停 1.5m 真实 LiDAR 风格。
+  2. `AgvNav.setObstacles(peerGetter, staticGetter)` 注入实时障碍源(主循环相互把对方 AGV 作为前方障碍)。
+  3. 速度 = `cfg.speed × 班制倍率 × LiDAR 制动系数`,与 avoid 让行并存(取小,安全优先)。
+  4. 防御完整:非法坐标/NaN/getter 异常全部零崩溃,无障碍注入零回归。
+- **严重度**:中 → ✅ 已修复(真实 AGV 核心能力落地)
 
-#### S-06:磨边水雾粒子无方向性
-- **文件**:`src/fx/particles.js` mist 部分
+#### S-06:磨边水雾粒子无方向性 ~~✅ 已完成 2026-08-20~~
+- **文件**:`src/simulation/edge-anim.js` + `src/config/equipment-config.js`
 - **问题**:磨边水雾粒子为各向同性喷发,真实磨边水雾为"喷嘴朝磨轮喷射",有明显的方向性(向下/侧向锥形)。
-- **修复**:修改粒子发射器为锥形分布(沿磨轮法向 + 扩散角 30°),速度向量朝磨轮接触点。
-- **严重度**:低(细节视觉差异)。
+- **修复**:
+  1. 新增纯函数 `mistConeVelocity(dir, opts)`:球冠均匀采样(避免赤道偏向),主轴 = `(0, 0, dir)` 沿磨轮切向,扩散半角默认 30°(可配 `cfg.coneHalf`)。
+  2. `mistStep` 集成锥形发射(替代原 `(rand-0.5)*0.7` X 各向同性散射 + Y 偏置上扬),与重力 `g=3.4` 组合形成"窄锥+抛物线回落"真实冷却水雾形态。
+  3. 防御完整:null/负 coneHalf/dir=0 全部零崩溃,缺省 cfg.coneHalf 仍能用默认 30°。
+- **严重度**:低 → ✅ 已修复(细节视觉提升)
 
-#### S-07:钢化炉温度可视化无分区梯度
+#### S-07:钢化炉温度可视化无分区梯度 ~~✅ 已完成 2026-08-20~~
 - **文件**:`src/simulation/temper-anim.js` + `src/main.js` 炉内玻璃着色
 - **问题**:temperFactor 函数按玻璃在炉内位移 D 计算单一加热因子 h,但真实钢化炉四分区(预热区 620℃/高温区 700℃/均热区 720℃/保温区 680℃)各段玻璃颜色应反映该区设定温度,而非同一 smoothstep。
-- **修复**:在 temper-anim.js 增加 `heatColorByZone(D, zoneIdx, temps)` 函数,按 D 落在哪一区插值该区设定温度对应的炽热色。
-- **严重度**:中(与 T-048 温度曲线数据不同源,数据一致性破缺)。
+- **修复**:
+  1. 新增 `zoneHeat(D, cfg, temps)` 纯函数:四分区温度归一化 → smoothstep 分区内插值,呈现"预热暗红 → 高温/均热最亮 → 保温略降"分区梯度。
+  2. 新增 `zoneIdxAt(D, cfg, n)`:返回玻璃所在分区索引(0..n-1,炉外返回 -1)。
+  3. 新增 `heatColorByZone(tintHex, D, cfg, temps)`:基于分区温度的加热色,与 `heatColor` 同签名风格。
+  4. main.js 炉内玻璃着色从 `temperFactor` + `heatColor` 改为 `zoneHeat` + `heatColor`(零回归:炉外段与原 temperFactor 行为完全一致)。
+  5. 防御完整:NaN D/含 NaN temps/空 temps 全部退回原 temperFactor(零崩溃)。
+- **严重度**:中 → ✅ 已修复(钢化炉四分区 1:1 形态精修完成)
 
 #### S-08:良率与一次合格率口径重叠
 - **文件**:`src/data/kpi.js` + `src/simulation/qc-chain.js`
@@ -314,6 +323,9 @@ src/fx/day-night.js            # 已有,扩展夜间生产联动
 | 2026-08-19 | U-11 P0+P1 | 10 项交互重构 | 147 断言全绿 |
 | 2026-08-20 | S-04 | 工人动画绑定设备节拍(setLinkedActivity) | test-worker 58/58 |
 | 2026-08-20 | I-05 | 设备故障态可视化(setFault红色脉冲 glow) | test-device-fault 21/21 |
+| 2026-08-20 | S-07 | 钢化炉分区着色(zoneHeat 四分区温度梯度) | test-temper-zone 26/26 |
+| 2026-08-20 | S-05 | AGV LiDAR 障碍物避让(forwardObstacleDist/obstacleBrakeMul) | test-agv-obstacle 39/39 |
+| 2026-08-20 | S-06 | 磨边水雾定向喷射(mistConeVelocity 30° 锥形分布) | test-edge-mist-cone 15/15 |
 
 ---
 
