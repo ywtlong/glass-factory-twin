@@ -159,7 +159,7 @@ import { createViewPresets } from './fx/view-presets.js'; // T-068 多视角预�
 import { createDeviceFocus } from './fx/device-focus.js'; // T-069 设备聚焦(点击设备 → 飞近 + 高亮 + 信息卡,复用导览关键帧插值)
 import { createDeviceBadgeSystem } from './fx/device-status-badge.js'; // U-11-06 设备状态 3D 徽章(关键设备头顶 Billboard 色码徽章,状态进场景)
 import { createAlarmFocus } from './fx/alarm-focus.js'; // U-11-09 异常聚焦联动(新报警自动切镜头 + 上下文过滤 + 报警面板展开)
-import { injectRoots, setFault, clearFault, update as deviceFaultUpdate, reset as deviceFaultReset } from './fx/device-fault.js'; // I-05 设备故障可视化(异常触发→红色脉冲 glow)
+import { injectRoots, setFault, clearFault, update as deviceFaultUpdate, reset as deviceFaultReset, snapshot as deviceFaultSnapshot } from './fx/device-fault.js'; // I-05 设备故障可视化(异常触发→红色脉冲 glow)
 import { createAnomalyEngine } from './simulation/anomaly-engine.js'; // U-03 生产异常工况事件引擎(磨边崩边/辊道堵片/急停/返工回流,确定性真实事件流)
 import { createChangeoverEngine } from './simulation/changeover-engine.js'; // U-04 换型换产(订单边界事件/换型停顿/换型耗时计入交期)
 import { createProcessParams } from './simulation/process-params.js'; // U-05 工艺参数驱动(钢化随厚度/高压釜三段曲线/充氩浓度)

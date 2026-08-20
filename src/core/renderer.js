@@ -3,7 +3,10 @@ import * as THREE from 'three';
 import { ENV } from '../config/factory-layout.js';
 
 export function createRenderer() {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    powerPreference: 'high-performance', // 优先独显(集成显卡自动回退),笔记本双显卡场景帧率显著提升
+  });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;

@@ -13,5 +13,16 @@ export default defineConfig({
     target: 'es2020',
     emptyOutDir: false, // 清空改由 scripts/prebuild.mjs 用 rename 移走(绕过 safe-delete 垫片)
     chunkSizeWarningLimit: 1500, // 整厂场景单包较大,抬高告警阈值避免噪声
+    // T-102 性能优化:code-splitting —— three(650KB)拆独立 vendor chunk(内容哈希不变,
+    //   二次访问命中浏览器缓存,首屏只下载业务 chunk);其余 node_modules 归并 vendor。
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) return 'three';
+          if (id.includes('node_modules')) return 'vendor';
+          return undefined;
+        },
+      },
+    },
   },
 });
