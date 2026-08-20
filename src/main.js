@@ -151,6 +151,7 @@ import { snapshotStacks } from './fx/glass-stack.js'; // T-062 玻璃堆栈效�
 import { createDayNight } from './fx/day-night.js'; // T-063 日景/夜景模式切换(灯光/背景/IBL/曝光两套目标值 + 缓动插值)
 import { createCameraFX } from './fx/camera-fx.js'; // T-064 相机效果(暗角默认开 + 景深 Bokeh 默认关保性能,经 postfx 注入合成器)
 import { collectPerfSnapshot } from './core/perf-stats.js'; // T-065 性能统计(场景普查/渲染统计/大分组定位,纯函数)
+import { autoInstanceGroups } from './core/auto-instance.js'; // T-102 静态重复几何自动实例化(厂级系统小件合批,降 draw calls)
 import { createControlBar } from './ui/control-bar.js'; // T-138 统一控制栏(合并演示控制台 + 5 条控制条)
 import { createPanelManager, ROLE_PRESETS } from './ui/panel-manager.js'; // T-138 统一面板框架(折叠 + 显隐设置) + U-11-07 角色模式预设
 import { createLayoutShell } from './ui/layout-shell.js'; // T-102 布局外壳(可折叠边缘栏 + 底部控制台,展示区最大化)
@@ -4130,6 +4131,18 @@ function animate() {
   // 窗口 fps / 累计 avg / 极值;与 __PERF__ 静态基线互补,供三档性能达标实测)
   fpsMeter.tick();
 }
+// T-102 性能优化:厂级系统静态重复几何自动实例化(同父+同几何+同材质的静态小件
+// 合批成 InstancedMesh,显著降 draw calls;跳过发光材质防 per-instance 动画失效)。
+// 仅处理厂级系统/环境层(名字含"系统/示意/层"的顶层组),核心设备组不碰(有活动部件动画)。
+const _autoInstGroups = [
+  cctvSystem, lightningSystem, accessSystem, networkSystem, emergencyPower,
+  paSystem, hvacSystem, lightingSystem, fasSystem, emsSystem, pvSystem,
+  andonSystem, gdasSystem, roadTrafficSystem, rwrsSystem,
+  fireSafety, envd, visitor, finished, decals, yard,
+].map((s) => s && (s.root || s.group || (typeof s.traverse === 'function' ? s : null)))
+  .filter((g) => g && typeof g.traverse === 'function');
+const _autoInstStat = autoInstanceGroups(_autoInstGroups, { minCount: 4 });
+window.__AUTOINST__ = _autoInstStat; // T-102 调试钩子:自动实例化统计(instanced/removed)
 bootDone(); // T-099 加载过程可视化:全部装配完成,淡出加载遮罩进入演示
 animate();
 
