@@ -1,0 +1,415 @@
+// 真空辊压机(T-017):夹胶玻璃预压排泡
+// 组成:① 机身框架(侧板 + 端板 + 支腿,工作台高与各产线等高 topY=0.92);
+//      ② 下工作台(不锈钢台面 + 真空吸附孔点阵示意);
+//      ③ 夹层单元工件(下玻璃 + PVB 胶片 + 上玻璃,样式与合片室同款);
+//      ④ 硅胶真空袋(半透明,覆盖工件,四边压边条固定);
+//      ⑤ 龙门压辊机构(四立柱 + 顶梁 + 可升降压辊架:横梁 + 压辊 + 辊轴);
+//      ⑥ 真空泵(机身北侧:泵体 + 真空管路接入台面);
+//      ⑦ 电控柜(机身北侧偏西)。
+// 工艺:合片后的夹层单元平放工作台 → 覆盖硅胶真空袋 → 真空泵抽出袋内
+//      空气使袋面紧贴玻璃 → 龙门压辊沿 X 往复滚压,把 PVB 与玻璃间的
+//      气泡排出(预压)→ 送高压釜(T-018)高温高压最终压合。
+// 去品牌化:参考行业主流夹胶线真空预压机(真空袋 + 辊压)形态,不含品牌标识。
+// 关节(供 T-041 夹胶工艺动画 / T-035 骨骼封装复用):
+//      joints.roller 压辊架(升降 + 沿 X 往复滚压,压辊自转)、
+//      joints.workpiece 夹层单元工件组(T-041 起由工位玻璃显隐接管)。
+import * as THREE from 'three';
+import { VACPRESS } from '../../config/equipment-config.js';
+
+// ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
+function mesh(geo, mat, opts = {}) {
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = opts.castShadow ?? true;
+  m.receiveShadow = opts.receiveShadow ?? false;
+  return m;
+}
+
+// ---------- 材质 ----------
+function createMaterials() {
+  const d = VACPRESS;
+  return {
+    body: new THREE.MeshStandardMaterial({ color: d.frame.body, metalness: 0.55, roughness: 0.5 }),
+    leg: new THREE.MeshStandardMaterial({ color: d.frame.leg, metalness: 0.6, roughness: 0.45 }),
+    top: new THREE.MeshStandardMaterial({ color: d.platen.top, metalness: 0.85, roughness: 0.25 }),
+    hole: new THREE.MeshStandardMaterial({ color: d.platen.hole, metalness: 0.5, roughness: 0.5 }),
+    glass: new THREE.MeshStandardMaterial({
+      color: d.glass.color,
+      transparent: true,
+      opacity: 0.5,
+      metalness: 0.05,
+      roughness: 0.08,
+      side: THREE.DoubleSide,
+    }),
+    pvb: new THREE.MeshStandardMaterial({
+      color: d.glass.pvbColor,
+      transparent: true,
+      opacity: d.glass.pvbOpacity,
+      metalness: 0,
+      roughness: 0.6,
+      side: THREE.DoubleSide,
+    }),
+    bag: new THREE.MeshStandardMaterial({
+      color: d.bag.color,
+      transparent: true,
+      opacity: d.bag.opacity,
+      metalness: 0.05,
+      roughness: 0.3,
+      side: THREE.DoubleSide,
+    }),
+    clamp: new THREE.MeshStandardMaterial({ color: d.bag.clamp, metalness: 0.4, roughness: 0.6 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x9aa7b3, metalness: 0.75, roughness: 0.3 }),
+    roller: new THREE.MeshStandardMaterial({ color: d.roller.color, roughness: 0.8 }),
+    pump: new THREE.MeshStandardMaterial({ color: d.pump.color, metalness: 0.5, roughness: 0.4 }),
+    pipe: new THREE.MeshStandardMaterial({ color: d.pump.pipe, metalness: 0.5, roughness: 0.4 }),
+    panel: new THREE.MeshStandardMaterial({ color: d.cabinet.color, metalness: 0.4, roughness: 0.5 }),
+    screen: new THREE.MeshStandardMaterial({ color: d.cabinet.screen, emissive: 0x2c5f8a, emissiveIntensity: 0.5, roughness: 0.4 }),
+    // T-150 红外加热管炽热材质(自发光强度由主循环按 vacpressHeaterState 驱动)
+    heaterGlow: new THREE.MeshStandardMaterial({
+      color: d.heater.glowColor,
+      emissive: d.heater.glowColor,
+      emissiveIntensity: d.heater.offIntensity,
+      roughness: 0.55,
+      metalness: 0.1,
+    }),
+    dial: new THREE.MeshStandardMaterial({ color: 0xdfe6ec, metalness: 0.4, roughness: 0.4 }),
+    needle: new THREE.MeshStandardMaterial({ color: 0xd54b3a, emissive: 0x4a1208, emissiveIntensity: 0.5, roughness: 0.5 }),
+  };
+}
+
+// ---------- 压辊加热状态机(纯函数,node 可测,零 THREE 依赖) ----------
+// 入参:t 时间(s,可负/NaN 回退 0);cfg VACPRESS.heater 配置段。
+// 出参:{ on 加热开关 / glow 自发光强度 / temp 实际温度℃ / level 占量程比 0..1 }。
+// 防御:cfg 缺失或 enabled=false → 关闭态(零 NaN);各字段逐字段有限性回退。
+export function vacpressHeaterState(t, cfg) {
+  if (!cfg || cfg.enabled === false) {
+    return { on: false, glow: 0, temp: 0, level: 0 };
+  }
+  const setpoint = Number.isFinite(cfg.setpoint) ? cfg.setpoint : 80;
+  const breathe = Number.isFinite(cfg.breathe) ? cfg.breathe : 0.7;
+  const glowI = Number.isFinite(cfg.glowIntensity) ? cfg.glowIntensity : 0.9;
+  const offI = Number.isFinite(cfg.offIntensity) ? cfg.offIntensity : 0.06;
+  const span = Number.isFinite(cfg.tempSpan) && cfg.tempSpan > 0 ? cfg.tempSpan : 250;
+  const tt = Number.isFinite(t) ? t : 0;
+  // 稳态温度轻微呼吸(±2℃),实际 ≈ 设定;占量程比约束 0..1
+  const temp = setpoint + Math.sin(tt * breathe) * 2;
+  const level = Math.max(0, Math.min(1, temp / span));
+  // 炽热辉光在 glowI 附近微呼吸,底线 offI(管体始终可见)
+  const glow = Math.max(0, offI + (glowI - offI) * (0.85 + 0.15 * Math.sin(tt * breathe)));
+  return { on: true, glow, temp, level };
+}
+
+// ---------- ① 机身框架(侧板 + 端板 + 支腿) ----------
+function addFrame(group, mats) {
+  const f = VACPRESS.frame;
+  const g = new THREE.Group();
+  g.name = '机身框架';
+
+  // 两侧长侧板(沿 X)+ 两端板
+  const side = mesh(new THREE.BoxGeometry(f.len, 0.14, 0.06), mats.body);
+  side.position.set(0, f.topY - 0.13, -(f.wid / 2 - 0.03));
+  g.add(side);
+  const side2 = side.clone();
+  side2.position.z = f.wid / 2 - 0.03;
+  g.add(side2);
+  const end = mesh(new THREE.BoxGeometry(0.06, 0.14, f.wid), mats.body);
+  end.position.set(-(f.len / 2 - 0.03), f.topY - 0.13, 0);
+  g.add(end);
+  const end2 = end.clone();
+  end2.position.x = f.len / 2 - 0.03;
+  g.add(end2);
+
+  // 支腿 ×4
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const leg = mesh(new THREE.BoxGeometry(0.12, f.topY - 0.2, 0.12), mats.leg);
+      leg.position.set(sx * (f.len / 2 - 0.35), (f.topY - 0.2) / 2, sz * (f.wid / 2 - 0.35));
+      g.add(leg);
+    }
+  }
+
+  group.add(g);
+}
+
+// ---------- ② 下工作台(不锈钢台面 + 真空吸附孔点阵) ----------
+function addPlaten(group, mats) {
+  const p = VACPRESS.platen;
+  const f = VACPRESS.frame;
+  const g = new THREE.Group();
+  g.name = '下工作台';
+
+  // 不锈钢台面(顶面 = topY)
+  const top = mesh(new THREE.BoxGeometry(p.len, p.t, p.wid), mats.top, { receiveShadow: true });
+  top.position.set(0, f.topY - p.t / 2, 0);
+  g.add(top);
+
+  // 真空吸附孔点阵(台面中部 5×3 点,工件吸附定位示意)
+  for (let ix = 0; ix < 5; ix++) {
+    for (let iz = 0; iz < 3; iz++) {
+      const hole = mesh(new THREE.CylinderGeometry(p.holeR, p.holeR, 0.02, 8), mats.hole, { castShadow: false });
+      hole.position.set(-0.8 + ix * 0.4, f.topY + 0.008, -0.3 + iz * 0.3);
+      g.add(hole);
+    }
+  }
+
+  group.add(g);
+}
+
+// ---------- ③ 夹层单元工件(下玻璃 + PVB 胶片 + 上玻璃) ----------
+function addGlass(group, mats) {
+  const gl = VACPRESS.glass;
+  const f = VACPRESS.frame;
+  const g = new THREE.Group();
+  g.name = '夹层单元工件';
+
+  const lower = mesh(new THREE.BoxGeometry(gl.len, gl.t, gl.wid), mats.glass);
+  lower.position.set(0, f.topY + gl.t / 2, 0);
+  g.add(lower);
+
+  const pvb = mesh(new THREE.BoxGeometry(gl.len, gl.pvbT, gl.wid), mats.pvb);
+  pvb.position.set(0, f.topY + gl.t + gl.pvbT / 2, 0);
+  g.add(pvb);
+
+  const upper = mesh(new THREE.BoxGeometry(gl.len, gl.t, gl.wid), mats.glass);
+  upper.position.set(0, f.topY + gl.t * 2 + gl.pvbT + gl.t / 2, 0);
+  g.add(upper);
+
+  group.add(g);
+  return g; // T-041:暴露工件组(joints.workpiece,供显隐接管)
+}
+
+// ---------- ④ 硅胶真空袋(半透明覆盖工件,四边压边条) ----------
+function addBag(group, mats) {
+  const b = VACPRESS.bag;
+  const f = VACPRESS.frame;
+  const gl = VACPRESS.glass;
+  const g = new THREE.Group();
+  g.name = '硅胶真空袋';
+
+  // 袋体(覆盖工件,略大于玻璃,四边压平在台面上)
+  const topY = f.topY + gl.t * 2 + gl.pvbT; // 工件顶面
+  const bag = mesh(new THREE.BoxGeometry(b.len, b.t, b.wid), mats.bag);
+  bag.position.set(0, topY + b.t / 2, 0);
+  g.add(bag);
+
+  // 四边压边条(袋边固定在台面上,深色)
+  const clampT = 0.03;
+  const clampW = 0.1;
+  for (const sz of [-1, 1]) {
+    const c = mesh(new THREE.BoxGeometry(b.len, clampT, clampW), mats.clamp, { castShadow: false });
+    c.position.set(0, topY - b.t / 2 + clampT / 2, sz * (b.wid / 2 - clampW / 2));
+    g.add(c);
+  }
+  for (const sx of [-1, 1]) {
+    const c = mesh(new THREE.BoxGeometry(clampW, clampT, b.wid), mats.clamp, { castShadow: false });
+    c.position.set(sx * (b.len / 2 - clampW / 2), topY - b.t / 2 + clampT / 2, 0);
+    g.add(c);
+  }
+
+  group.add(g);
+}
+
+// ---------- ⑤ 龙门压辊机构(四立柱 + 顶梁 + 可升降压辊架) ----------
+// 压辊架为可动关节:横梁 + 压辊(轴沿 Z,自转滚压),整体升降压袋;
+// 立柱/顶梁固定(龙门),压辊架在龙门内沿 X 往复滚压排泡。
+function addRig(group, mats) {
+  const r = VACPRESS.rig;
+  const g = new THREE.Group();
+  g.name = '龙门压辊框架';
+
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const post = mesh(new THREE.BoxGeometry(r.post, r.postH, r.post), mats.leg);
+      post.position.set(sx * r.postX, r.postH / 2, sz * r.postZ);
+      g.add(post);
+    }
+  }
+  for (const sz of [-1, 1]) {
+    const beam = mesh(new THREE.BoxGeometry(r.postX * 2 + 0.3, r.beamH, r.beamH), mats.body);
+    beam.position.set(0, r.postH - r.beamH / 2, sz * r.postZ);
+    g.add(beam);
+  }
+
+  group.add(g);
+}
+
+function addRoller(group, mats) {
+  const r = VACPRESS.roller;
+  const g = new THREE.Group();
+  g.name = '压辊架(升降+往复)';
+
+  // 辊架横梁(沿 Z,连接压辊两端,随升降/往复)
+  const carrier = mesh(new THREE.BoxGeometry(0.14, 0.14, r.len + 0.2), mats.body, { castShadow: false });
+  g.add(carrier);
+
+  // 压辊(橡胶辊,轴沿 Z:组内圆柱旋转.x=PI/2,绕本地 Y 即绕辊轴自转)
+  const axis = new THREE.Group();
+  axis.name = '压辊(沿 Z 自转)';
+  axis.rotation.x = Math.PI / 2;
+  const roller = mesh(new THREE.CylinderGeometry(r.r, r.r, r.len, 16), mats.roller, { castShadow: false });
+  axis.add(roller);
+  axis.position.set(0, -r.r - 0.08, 0); // 辊顶贴横梁底,辊心在梁下
+  g.add(axis);
+
+  // 辊轴端头(不锈钢短轴,露于辊两端)
+  for (const sz of [-1, 1]) {
+    const shaft = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 8), mats.steel, { castShadow: false });
+    shaft.rotation.x = Math.PI / 2;
+    shaft.position.set(0, -r.r - 0.08, sz * (r.len / 2 + 0.06));
+    g.add(shaft);
+  }
+
+  group.add(g);
+  return { rig: g, roller };
+}
+
+// ---------- ⑥ 真空泵(泵体 + 真空管路接入台面) ----------
+function addPump(group, mats) {
+  const p = VACPRESS.pump;
+  const f = VACPRESS.frame;
+  const g = new THREE.Group();
+  g.name = '真空泵';
+
+  // 泵体(落地,机身北侧)
+  const body = mesh(new THREE.BoxGeometry(p.w, p.h, p.d), mats.pump);
+  body.position.set(p.x, p.h / 2, p.z);
+  g.add(body);
+  // 泵顶表头(真空压力表示意:小圆柱 + 表盘)
+  const gauge = mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 12), mats.steel, { castShadow: false });
+  gauge.position.set(p.x + p.w / 2 - 0.12, p.h + 0.05, p.z);
+  g.add(gauge);
+
+  // 真空管路:泵顶 → 跨过机身北侧板 → 接入台面北缘(沿 X 一段 + 竖管)
+  const pipeR = 0.025;
+  const zLine = -f.wid / 2 - 0.12; // 北侧板外管路线
+  const pLen = Math.abs(p.x) + VACPRESS.platen.len / 2 + 0.4; // 泵到台面北缘的水平跨距
+  const hor = mesh(new THREE.CylinderGeometry(pipeR, pipeR, pLen, 8), mats.pipe, { castShadow: false });
+  hor.rotation.x = Math.PI / 2; // 轴沿 X
+  hor.position.set((p.x + VACPRESS.platen.len / 2) / 2, f.topY * 0.62, zLine);
+  g.add(hor);
+  // 竖管:台面北缘下探接台面(接入吸附孔)
+  const vert = mesh(new THREE.CylinderGeometry(pipeR, pipeR, f.topY * 0.62, 8), mats.pipe, { castShadow: false });
+  vert.position.set(0.5, f.topY * 0.31, zLine);
+  g.add(vert);
+
+  group.add(g);
+}
+
+// ---------- ⑦ 电控柜(柜体 + 触控屏 + 三色信号灯) ----------
+function addCabinet(group, mats) {
+  const c = VACPRESS.cabinet;
+  const g = new THREE.Group();
+  g.name = '电控柜';
+
+  const box = mesh(new THREE.BoxGeometry(c.w, c.h, c.d), mats.panel);
+  box.position.set(c.x, c.h / 2, c.z);
+  g.add(box);
+
+  const screen = mesh(new THREE.BoxGeometry(0.02, 0.24, 0.34), mats.screen);
+  screen.position.set(c.x + c.w / 2 + 0.011, c.h * 0.72, c.z);
+  g.add(screen);
+
+  c.tower.forEach((color, i) => {
+    const lamp = mesh(
+      new THREE.CylinderGeometry(0.04, 0.04, 0.08, 10),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.8 }),
+    );
+    lamp.position.set(c.x, c.h + 0.1 + i * 0.09, c.z);
+    g.add(lamp);
+  });
+
+  group.add(g);
+}
+
+// ---------- ⑧ 压辊加热段(红外石英管 ×3 区 + 指针式温度计) ----------
+// 真实"预热预压机"标配:加热段分高低温独立 3 区加温,石英玻璃管红外加热直接
+// 加热 PVB 胶片;温度控制可任意设定(0~250℃)。压辊上下方各 3 根加热管(固定
+// 于龙门内,覆盖压辊往复工作区),炽热态暖橙微呼吸;龙门顶梁端部装指针式温
+// 度计(设定 80℃ 稳态),直观呈现"预热预压"温控形态。
+function addHeater(group, mats) {
+  const h = VACPRESS.heater;
+  const g = new THREE.Group();
+  g.name = '压辊加热段(红外石英管)';
+
+  const travel = VACPRESS.idle.travelAmp; // 往复行程半程(加热区覆盖压辊工作区)
+  // 上加热管:位于压辊抬升(待料)位顶面之上 gap 处(压辊最高位置时仍在其下方,不碰撞)
+  const topY = VACPRESS.roller.baseY - 0.08 + h.tubeGap;
+  // 下加热管:台面下方(透过台面照射玻璃,位于台面底之下,不与压辊/工件干涉)
+  const botY = VACPRESS.platen.top - 0.08;
+  const xs = [];
+  for (let k = 0; k < h.zones; k++) {
+    xs.push(h.zones === 1 ? 0 : -travel + (k * 2 * travel) / (h.zones - 1));
+  }
+
+  const tubes = [];
+  for (const x of xs) {
+    const top = mesh(new THREE.CylinderGeometry(h.tubeR, h.tubeR, h.tubeLen, 10), mats.heaterGlow, { castShadow: false });
+    top.rotation.x = Math.PI / 2; // 轴沿 Z
+    top.position.set(x, topY, 0);
+    top.name = '上红外加热管';
+    g.add(top);
+    tubes.push(top);
+
+    const bot = mesh(new THREE.CylinderGeometry(h.tubeR, h.tubeR, h.tubeLen, 10), mats.heaterGlow, { castShadow: false });
+    bot.rotation.x = Math.PI / 2;
+    bot.position.set(x, botY, 0);
+    bot.name = '下红外加热管';
+    g.add(bot);
+    tubes.push(bot);
+  }
+
+  // 指针式温度计(龙门顶梁东端,表盘朝 +Z 正前方):表盘 + 红指针(随温度偏转)
+  const r = VACPRESS.rig;
+  const dial = mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.03, 20), mats.dial, { castShadow: false });
+  dial.rotation.x = Math.PI / 2; // 轴沿 Z,圆面朝 ±Z
+  dial.position.set(r.postX - 0.1, r.postH + 0.12, r.postZ + 0.08);
+  dial.name = '温度计表盘';
+  g.add(dial);
+  // 指针(细条,绕 Z 轴在表盘面内偏转,初始指向 0℃)
+  const needle = mesh(new THREE.BoxGeometry(0.005, 0.07, 0.006), mats.needle, { castShadow: false });
+  needle.position.set(r.postX - 0.1, r.postH + 0.12 + 0.035, r.postZ + 0.08 + 0.02);
+  needle.name = '温度计指针';
+  g.add(needle);
+
+  group.add(g);
+  return { group: g, tubes, dial, needle };
+}
+
+// ---------- 入口:构建真空辊压机 ----------
+export function createVacuumPress(scene) {
+  const d = VACPRESS;
+  const root = new THREE.Group();
+  root.name = '真空辊压机';
+  const mats = createMaterials();
+
+  addFrame(root, mats);
+  addPlaten(root, mats);
+  const wk = addGlass(root, mats); // 夹层单元工件(返回组)
+  addBag(root, mats);
+  addRig(root, mats);
+  const { rig, roller } = addRoller(root, mats);
+  addPump(root, mats);
+  addCabinet(root, mats);
+  const heater = addHeater(root, mats); // T-150 压辊加热段(红外石英管 ×3 区 + 温度计)
+
+  // 压辊架基准位(龙门内,台面上方)
+  rig.position.set(0, d.roller.baseY, 0);
+
+  root.position.set(d.pos.x, 0, d.pos.z);
+  if (d.pos.ry) root.rotation.y = d.pos.ry;
+
+  scene.add(root);
+  return {
+    root,
+    joints: {
+      rollerRig: rig, // 压辊架(升降 + 沿 X 往复滚压)
+      roller, // 压辊(自转)
+      workpiece: wk, // 夹层单元工件组(T-041 显隐接管)
+      // T-150 压辊加热段关节(供主循环按 vacpressHeaterState 驱动炽热辉光 + 温度指针)
+      heaterGroup: heater.group, // 加热段组(场景树命名节点)
+      heaterTubes: heater.tubes, // 红外加热管 ×6(上/下各 3)
+      heaterGlowMat: mats.heaterGlow, // 共享炽热材质(主循环改 emissiveIntensity)
+      heaterNeedle: heater.needle, // 温度计指针(随温度偏转)
+      heaterDial: heater.dial, // 温度计表盘
+    },
+  };
+}

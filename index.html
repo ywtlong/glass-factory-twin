@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>玻璃加工厂数字孪生演示系统</title>
+  <style>
+    html, body { margin: 0; padding: 0; overflow: hidden; background: #0a0e14; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+    #app { width: 100vw; height: 100vh; }
+    /* T-099 加载过程可视化(GB/T 25000.51 反馈及时性):spinner 转圈 + 分阶段文案,
+       初始化数秒内观众有明确"正在加载"反馈,防误判白屏=故障;就绪后 main.js 淡出移除 */
+    #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: #9aa7b8; font-size: 14px; letter-spacing: 2px; z-index: 1; pointer-events: none; background: #0a0e14; }
+    .boot-spinner { width: 34px; height: 34px; border: 3px solid rgba(103, 221, 216, 0.18); border-top-color: #67ddd8; border-radius: 50%; animation: bootspin 0.9s linear infinite; }
+    @keyframes bootspin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="boot"><div class="boot-spinner"></div><div id="boottext">玻璃加工厂数字孪生 · 初始化中…</div></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# 依赖
+node_modules/
+
+# 构建产物（部署时由 vite 重新生成）
+dist/
+
+# 临时/工具目录
+.probe-tmp/
+.trash/
+dist-verify/
+dist-verify2/
+dist-verify9/
+.vite/
+_depb.js
+
+# 代理/agent 工作态（非项目源码）
+.workbuddy/
+
+# 系统/编辑器
+.DS_Store
+*.log

@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 370" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+  <!-- 玻璃加工厂数字孪生 · 布局改造方案（自顶向下平面图，X 横向 / Z 纵向） -->
+  <rect x="0" y="0" width="680" height="370" fill="#0f141a"/>
+  <text x="340" y="26" fill="#e8f0fa" font-size="18" font-weight="bold" text-anchor="middle">玻璃深加工连线工厂 · 布局改造方案（顶视平面图）</text>
+  <text x="340" y="46" fill="#8fa6bd" font-size="11" text-anchor="middle">坐标系：X 横向(西←→东)  Z 纵向(北↑→南↓)  ·  红虚线=拟新增输送过桥  ·  黄框=拟新增理片/缓存区  ·  绿框=拟改原片立式架区</text>
+
+  <!-- 厂房外墙 -->
+  <rect x="92" y="2" width="496" height="336" fill="none" stroke="#32414f" stroke-width="2"/>
+
+  <!-- AGV 主干道 -->
+  <line x1="92" y1="40" x2="588" y2="40" stroke="#b09a3f" stroke-width="3" stroke-dasharray="10 4"/>
+  <text x="588" y="36" fill="#b09a3f" font-size="10" text-anchor="end">北主干道 z=-25</text>
+  <line x1="92" y1="272" x2="588" y2="272" stroke="#b09a3f" stroke-width="3" stroke-dasharray="10 4"/>
+  <text x="588" y="268" fill="#b09a3f" font-size="10" text-anchor="end">南主干道 z=+33</text>
+  <line x1="340" y1="8" x2="340" y2="128" stroke="#b09a3f" stroke-width="3" stroke-dasharray="10 4"/>
+  <text x="346" y="70" fill="#b09a3f" font-size="10">中央纵道 x=0</text>
+
+  <!-- 仓储区 -->
+  <rect x="300" y="4" width="80" height="22" fill="#5a7d9e" fill-opacity="0.5" stroke="#5a7d9e"/>
+  <text x="340" y="19" fill="#e8f0fa" font-size="10" text-anchor="middle">智能仓储(成品AS/RS)</text>
+  <rect x="500" y="4" width="80" height="22" fill="#6b7683" fill-opacity="0.5" stroke="#6b7683"/>
+  <text x="540" y="19" fill="#e8f0fa" font-size="10" text-anchor="middle">原片堆场</text>
+  <!-- 拟改原片立式架区 (P2-1) -->
+  <rect x="150" y="4" width="120" height="22" fill="#3f8f5f" fill-opacity="0.35" stroke="#3f8f5f" stroke-dasharray="5 3"/>
+  <text x="210" y="19" fill="#9be0b0" font-size="10" text-anchor="middle">拟改:立式原片架区+取片车(P2-1)</text>
+
+  <!-- 五条产线 -->
+  <!-- 切割线 -->
+  <rect x="120" y="62" width="160" height="44" fill="#3f7fbf" fill-opacity="0.4" stroke="#3f7fbf"/>
+  <text x="200" y="80" fill="#e8f0fa" font-size="11" text-anchor="middle" font-weight="bold">切割线 (x=-36,z=-14)</text>
+  <text x="200" y="96" fill="#cfe0f2" font-size="9" text-anchor="middle">原片上片→CNC切割→激光打码→气浮掰片</text>
+  <!-- 磨边线 -->
+  <rect x="120" y="134" width="160" height="44" fill="#4aa87c" fill-opacity="0.4" stroke="#4aa87c"/>
+  <text x="200" y="152" fill="#e8f0fa" font-size="11" text-anchor="middle" font-weight="bold">磨边线 (x=-36,z=+4)</text>
+  <text x="200" y="168" fill="#cfe0f2" font-size="9" text-anchor="middle">四边磨边→玻璃清洗→自动下片</text>
+  <!-- 钢化线(中轴) -->
+  <rect x="262" y="160" width="76" height="80" fill="#d96c3f" fill-opacity="0.4" stroke="#d96c3f"/>
+  <text x="300" y="180" fill="#e8f0fa" font-size="11" text-anchor="middle" font-weight="bold">钢化线</text>
+  <text x="300" y="196" fill="#f2d6c5" font-size="9" text-anchor="middle">上片→加热炉</text>
+  <text x="300" y="210" fill="#f2d6c5" font-size="9" text-anchor="middle">→风栅急冷</text>
+  <text x="300" y="224" fill="#f2d6c5" font-size="9" text-anchor="middle">→下片→均质炉HST</text>
+  <!-- 中空线 -->
+  <rect x="120" y="222" width="160" height="44" fill="#8a6fbf" fill-opacity="0.4" stroke="#8a6fbf"/>
+  <text x="200" y="240" fill="#e8f0fa" font-size="11" text-anchor="middle" font-weight="bold">中空线 (x=-36,z=+26)</text>
+  <text x="200" y="256" fill="#e0d6f2" font-size="9" text-anchor="middle">除膜→清洗→灯检→上框→合片压合→翻转→打胶→固化</text>
+  <!-- 夹胶线 -->
+  <rect x="416" y="222" width="160" height="44" fill="#c05a6e" fill-opacity="0.4" stroke="#c05a6e"/>
+  <text x="496" y="240" fill="#e8f0fa" font-size="11" text-anchor="middle" font-weight="bold">夹胶线 (x=+34,z=+26)</text>
+  <text x="496" y="256" fill="#f2d6dd" font-size="9" text-anchor="middle">清洗干燥→合片室→真空辊压→高压釜</text>
+
+  <!-- 成品区 -->
+  <rect x="416" y="300" width="160" height="22" fill="#7a8b5f" fill-opacity="0.5" stroke="#7a8b5f"/>
+  <text x="496" y="315" fill="#e8f0fa" font-size="10" text-anchor="middle">成品区 / 发货月台</text>
+
+  <!-- 拟新增输送过桥 (P0) 红虚线 -->
+  <!-- P0-1 切割→磨边 过桥(沿+X后转+Z) -->
+  <path d="M280,84 L340,84 L340,134" fill="none" stroke="#ff5a4d" stroke-width="3" stroke-dasharray="6 4"/>
+  <text x="312" y="108" fill="#ff8a80" font-size="9" text-anchor="middle">P0-1</text>
+  <!-- P0-3 磨边→钢化 过桥(沿+X出后转+Z至钢化上片台北端) -->
+  <path d="M280,156 L340,156 L340,160" fill="none" stroke="#ff5a4d" stroke-width="3" stroke-dasharray="6 4"/>
+  <text x="312" y="152" fill="#ff8a80" font-size="9" text-anchor="middle">P0-3 磨边→钢化(经缓存)</text>
+  <!-- P0-4 钢化下片→中空/夹胶 分流 -->
+  <path d="M300,240 L200,240 L200,222" fill="none" stroke="#ff5a4d" stroke-width="3" stroke-dasharray="6 4"/>
+  <path d="M300,240 L496,240 L496,222" fill="none" stroke="#ff5a4d" stroke-width="3" stroke-dasharray="6 4"/>
+  <text x="350" y="234" fill="#ff8a80" font-size="9" text-anchor="middle">P0-4 钢化后分流→中空/夹胶</text>
+
+  <!-- 拟新增理片/缓存区 (P1) 黄框 -->
+  <rect x="280" y="134" width="40" height="22" fill="#c8a03c" fill-opacity="0.25" stroke="#c8a03c" stroke-dasharray="5 3"/>
+  <text x="300" y="148" fill="#f0d98a" font-size="8" text-anchor="middle">P1-2 钢化前排片</text>
+  <rect x="280" y="240" width="40" height="20" fill="#c8a03c" fill-opacity="0.25" stroke="#c8a03c" stroke-dasharray="5 3"/>
+  <text x="300" y="253" fill="#f0d98a" font-size="8" text-anchor="middle">P1-3 钢化后缓存</text>
+  <rect x="120" y="106" width="40" height="20" fill="#c8a03c" fill-opacity="0.25" stroke="#c8a03c" stroke-dasharray="5 3"/>
+  <text x="140" y="119" fill="#f0d98a" font-size="8" text-anchor="middle">P1-1 切割后理片笼</text>
+  <rect x="280" y="222" width="40" height="20" fill="#c8a03c" fill-opacity="0.25" stroke="#c8a03c" stroke-dasharray="5 3"/>
+  <text x="300" y="235" fill="#f0d98a" font-size="8" text-anchor="middle">P1-4 中空配对</text>
+
+  <!-- 拟新增环境设施 (P3) -->
+  <rect x="92" y="200" width="28" height="40" fill="#3f8f5f" fill-opacity="0.25" stroke="#3f8f5f" stroke-dasharray="5 3"/>
+  <text x="106" y="222" fill="#9be0b0" font-size="8" text-anchor="middle" transform="rotate(-90 106 222)">P3-1 沉淀池</text>
+  <rect x="92" y="120" width="28" height="28" fill="#3f8f5f" fill-opacity="0.25" stroke="#3f8f5f" stroke-dasharray="5 3"/>
+  <text x="106" y="137" fill="#9be0b0" font-size="8" text-anchor="middle" transform="rotate(-90 106 137)">P3-2 气站</text>
+
+  <!-- 工艺流向箭头 -->
+  <text x="588" y="350" fill="#8fa6bd" font-size="10" text-anchor="end">工艺流向：原片架 → 切割 → 磨边清洗 → (排片) → 钢化 → (缓存) → 中空/夹胶 → 成品</text>
+  <text x="92" y="350" fill="#8fa6bd" font-size="9">依据：R1~R10 真实工厂连线布局（一字型/L型，连续输送+理片缓存）</text>
+</svg>

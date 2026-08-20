@@ -1,0 +1,118 @@
+// 订单看板(T-051,M5 数据驾驶舱第六任务):当前订单进度、交期倒计时
+// 定位:M5"数据驾驶舱"第六块 —— 订单执行看板:把调度器订单池(T-044)组织成
+//     "每笔订单现在做到哪、还剩多少时间"的实时视图,演示讲解"订单交付管理"。
+// 架构:沿用"纯逻辑模块 + UI 组件 + main.js 驱动"三件套:
+//   · 本模块(OrderBoard)= 纯派生零状态(比 KpiSim 更简单,同 T-047 LineStatus):
+//     输入 = 调度器订单列表(orders)+ 状态机(flow:在制分布)+ 当前仿真时间(now),
+//     输出 = 看板快照,不持有任何内部状态,node 可直接测试;
+//   · src/ui/order-panel.js = 订单看板 DOM 组件(右上 KPI 下方,订单卡片竖排);
+//   · main.js = 0.25s 节流 refresh(scheduler.orders + glassFlow + glassFlow.time)。
+// 看板每行派生(见 snapshot):
+//   · 进度 progress = 完工数 ÷ 订单片数(进度条);
+//   · 交期倒计时 remain = 预计完工(eta)− 当前仿真时间(实时递减,0 封底);
+//   · 交期状态 lamp:完工(绿)/ 超期(红:eta 已过未完工)/ 紧张(橙:剩余时间不足
+//     按瓶颈节拍完工)/ 生产中(蓝:时间充裕)/ 计划(灰:未下发);
+//   · 当前工序 stage:该订单在制玻璃的状态分布取最多者(如"钢化 3 片"),
+//     无在制时按订单状态给"待进厂 / 流转间隙 / 已完工"。
+// 语义:与 T-045 时钟天然联动 —— now = glassFlow.time,暂停/重置随之冻结/复位;
+//     真实 telemetry 接入(T-055 数据接口抽象层)后 orders 由接口数据驱动。
+import { SIM } from '../config/simulation-config.js';
+import { bottleneck } from '../simulation/scheduler.js';
+
+// 交期倒计时展示文本:秒 → "MM:SS"(≤1 小时)/ "H:MM:SS"(超 1 小时),0 封底
+// (与 T-045 时钟条 fmtClock 同族格式;测试直接断言文本)
+export function fmtCountdown(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60) % 60;
+  const h = Math.floor(s / 3600);
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+export class OrderBoard {
+  constructor(cfg = SIM) {
+    this.cfg = cfg;
+  }
+
+  // 看板快照(纯派生,只取决于输入):
+  //   orders —— 调度器订单列表(scheduler.orders,带 done/count/status/eta/etaText);
+  //   flow   —— 状态机实例(需 pieces Map / order 数组 / time;测试可伪造同构对象);
+  //   now    —— 当前仿真时间(缺省取 flow.time;显式传入便于测试定格);
+  //   takt   —— 产线瓶颈节拍(秒/片,缺省现算与调度器同源;交期"紧张"判定分母)。
+  snapshot({ orders = [], flow = null, now = null, takt } = {}) {
+    const t = now === null && flow ? flow.time : now || 0;
+    const tk = takt || bottleneck(this.cfg).takt;
+    const rows = [];
+    for (const o of orders) {
+      rows.push(this._row(o, flow, t, tk));
+    }
+    const inProd = rows.filter((r) => r.lamp === 'prod' || r.lamp === 'tight' || r.lamp === 'over').length;
+    return {
+      total: rows.length,
+      planned: rows.filter((r) => r.lamp === 'plan').length,
+      inProd,
+      doneOrders: rows.filter((r) => r.lamp === 'done').length,
+      takt: +tk.toFixed(1),
+      rows,
+    };
+  }
+
+  // 单笔订单行派生(内部;orders/flow 同 snapshot 入参)
+  _row(o, flow, t, tk) {
+    const count = o.count || 0;
+    const done = Math.min(o.done || 0, count);
+    const progress = count > 0 ? done / count : 0;
+    // 在制分布(排除已完工):orderId 匹配 → 状态计数 → 主工序
+    const dist = {};
+    let inWip = 0;
+    if (flow) {
+      for (const id of flow.order || []) {
+        const p = flow.pieces && flow.pieces.get(id);
+        if (!p || p.orderId !== o.id || p.state === 'FINISHED') continue;
+        dist[p.state] = (dist[p.state] || 0) + 1;
+        inWip += 1;
+      }
+    }
+    let stageKey = null;
+    let stageCount = 0;
+    for (const k of Object.keys(dist)) {
+      if (dist[k] > stageCount) { stageCount = dist[k]; stageKey = k; }
+    }
+    // 当前工序展示文本:有在制 → "钢化 3 片"(其余在途合并);无在制按订单状态
+    let stageText;
+    if (stageKey) {
+      const nm = this.cfg.states[stageKey] || stageKey;
+      stageText = `${nm} ${stageCount} 片`;
+      if (inWip > stageCount) stageText += ` · 另 ${inWip - stageCount} 片在途`;
+    } else {
+      stageText = done >= count ? '已完工' : o.status === '生产中' ? '流转间隙' : '待进厂';
+    }
+    // 交期状态:完工 > 超期 > 紧张 > 生产中 > 计划
+    const remain = Math.max(0, o.eta - t);
+    let lamp;
+    let lampText;
+    if (done >= count) { lamp = 'done'; lampText = '已完工'; }
+    else if (o.eta < t) { lamp = 'over'; lampText = '超期'; }
+    else if (remain <= (count - done) * tk) { lamp = 'tight'; lampText = '紧张'; }
+    else if (o.status === '生产中' || inWip > 0 || done > 0) { lamp = 'prod'; lampText = '生产中'; }
+    else { lamp = 'plan'; lampText = '计划'; }
+    return {
+      id: o.id,
+      customer: o.customer,
+      type: o.type,
+      count,
+      done,
+      status: o.status,
+      progress: +progress.toFixed(3),
+      remain: +remain.toFixed(1),
+      remainText: fmtCountdown(remain),
+      overdue: lamp === 'over',
+      lamp,
+      lampText,
+      stageText,
+      inWip,
+      eta: +o.eta.toFixed(1),
+    };
+  }
+}

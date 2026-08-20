@@ -1,0 +1,250 @@
+// 中空线 Low-E 除膜机(T-097):中空线首站 —— 立式清洗前的边部除膜工序
+// 组成:① 底部基座板 + 立式输送轮组(轴沿 Z,承载玻璃下缘,玻璃竖直传送);
+//      ② 两侧除膜磨轮塔(玻璃左右边部各一组:塔体立柱 + 竖直金刚石磨轮
+//        (紧贴玻璃边部,磨削 LOW-E 镀膜边沿)+ 塔顶驱动电机);
+//      ③ 集尘接口(磨轮上方吸尘罩 + 集尘管,除膜粉尘接入北侧除尘管道);
+//      ④ 门架顶架(塔体立柱 + 顶部纵梁/横撑 + 半透明防护顶罩);
+//      ⑤ 电控柜(柜体 + 触控屏 + 三色信号灯,北侧出料端);
+//      ⑥ 立式玻璃(演示工件,边部除膜带示意:两侧边沿浅亮 = 已磨掉的镀膜区,
+//        竖直穿机,沿 X 往复模拟除膜)。
+// 依据(附录 B 本轮):韩江全自动中空玻璃生产线设备清单第 1 项
+//      "Low-E 除膜机 HJ-LFRM-2008:除膜宽度 10~150mm,除膜速度
+//      直线 0~25m/min,磨轮转速 0~2000rpm" —— Low-E 除膜是中空线
+//      立式清洗前对镀膜玻璃的标准预处理(边部去膜后丁基胶/密封胶
+//      才能与玻璃本体粘接),当前中空线从立式清洗开始,缺首站。
+// 去品牌化:参考行业主流立式除膜机(门架式机身 + 边部竖直磨轮)形态,不含品牌标识。
+// 关节(供 T-035 骨骼封装 / 巡检探针复用):joints.rollers[6] 输送轮滚动
+//      (轴沿 Z)、joints.wheels[2] 除膜磨轮旋转(竖直轴)、joints.glass 玻璃沿 X 往复。
+import * as THREE from 'three';
+import { DEEDGE } from '../../config/equipment-config.js';
+
+// ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
+function mesh(geo, mat, opts = {}) {
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = opts.castShadow ?? true;
+  m.receiveShadow = opts.receiveShadow ?? false;
+  return m;
+}
+
+// ---------- 材质 ----------
+function createMaterials() {
+  const d = DEEDGE;
+  return {
+    body: new THREE.MeshStandardMaterial({ color: d.frame.body, metalness: 0.55, roughness: 0.5 }),
+    leg: new THREE.MeshStandardMaterial({ color: d.frame.leg, metalness: 0.6, roughness: 0.45 }),
+    roller: new THREE.MeshStandardMaterial({ color: d.conveyor.color, roughness: 0.85 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x9aa7b3, metalness: 0.75, roughness: 0.3 }),
+    wheel: new THREE.MeshStandardMaterial({ color: d.wheel.wheel, metalness: 0.7, roughness: 0.35 }),
+    band: new THREE.MeshStandardMaterial({ color: d.wheel.band, metalness: 0.75, roughness: 0.3 }),
+    motor: new THREE.MeshStandardMaterial({ color: d.wheel.motor, metalness: 0.45, roughness: 0.4 }),
+    col: new THREE.MeshStandardMaterial({ color: d.wheel.col, metalness: 0.6, roughness: 0.45 }),
+    duct: new THREE.MeshStandardMaterial({ color: d.air.duct, metalness: 0.55, roughness: 0.5 }),
+    hood: new THREE.MeshStandardMaterial({
+      color: d.air.hood, transparent: true, opacity: 0.5, metalness: 0.3, roughness: 0.5, side: THREE.DoubleSide,
+    }),
+    panel: new THREE.MeshStandardMaterial({ color: d.cabinet.color, metalness: 0.4, roughness: 0.5 }),
+    screen: new THREE.MeshStandardMaterial({ color: d.cabinet.screen, emissive: 0x2c5f8a, emissiveIntensity: 0.5, roughness: 0.4 }),
+    tower: [0x2fae5e, 0xe0b53a, 0xd54b3a].map(
+      (c) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.7 }),
+    ),
+    glass: new THREE.MeshStandardMaterial({
+      color: d.glass.color,
+      transparent: true,
+      opacity: 0.5,
+      metalness: 0.05,
+      roughness: 0.08,
+      side: THREE.DoubleSide,
+    }),
+    edge: new THREE.MeshStandardMaterial({
+      color: d.glass.edge,
+      transparent: true,
+      opacity: 0.72,
+      metalness: 0.1,
+      roughness: 0.15,
+      side: THREE.DoubleSide,
+    }),
+  };
+}
+
+// ---------- ① 底部基座板 + 立式输送轮组(轴沿 Z,承载玻璃下缘) ----------
+function addBase(group, mats) {
+  const f = DEEDGE.frame;
+  const g = new THREE.Group();
+  g.name = '底部基座与输送轮';
+
+  // 基座板(沿 X 通长,输送轮与塔体立柱的落脚)
+  const plate = mesh(new THREE.BoxGeometry(0.9, f.baseH, f.len), mats.body, { receiveShadow: true });
+  plate.position.set(0, f.baseH / 2, 0);
+  g.add(plate);
+
+  group.add(g);
+}
+
+function addConveyor(group, mats) {
+  const c = DEEDGE.conveyor;
+  const g = new THREE.Group();
+  g.name = '立式输送轮(轴沿 Z)';
+  const rollers = [];
+
+  for (let i = 0; i < c.count; i++) {
+    const x = c.start + i * c.gap;
+    const axis = new THREE.Group();
+    axis.name = '输送轮(轴沿 Z)';
+    axis.rotation.x = Math.PI / 2; // 圆柱轴转至沿 Z(水平,滚动方向为 X)
+    const wheel = mesh(new THREE.CylinderGeometry(c.r, c.r, c.len, 14), mats.roller);
+    axis.add(wheel);
+    axis.position.set(x, DEEDGE.frame.topY - c.r, 0); // 轮顶 = 玻璃底缘承载面
+    g.add(axis);
+    rollers.push(wheel);
+  }
+
+  group.add(g);
+  return rollers;
+}
+
+// ---------- ② 两侧除膜磨轮塔(塔体立柱 + 竖直金刚石磨轮 + 驱动电机) ----------
+function addWheelTower(group, mats) {
+  const w = DEEDGE.wheel;
+  const g = new THREE.Group();
+  g.name = '除膜磨轮塔(左右边部各一组)';
+  const wheels = [];
+
+  for (const sz of [-1, 1]) {
+    // 塔体立柱 ×2(承载磨轮与顶架)
+    for (const cx of w.colX) {
+      const col = mesh(new THREE.BoxGeometry(0.12, w.colH, 0.12), mats.col);
+      col.position.set(cx, DEEDGE.frame.baseH + w.colH / 2, sz * w.zCol);
+      g.add(col);
+    }
+    // 竖直金刚石磨轮 ×2(轴沿 Y,紧贴玻璃左右边部;进料端/出料端交错覆盖)
+    w.xs.forEach((x, i) => {
+      const wheel = mesh(new THREE.CylinderGeometry(w.r, w.r, w.len, 16), mats.wheel);
+      wheel.name = '除膜磨轮';
+      wheel.position.set(x, w.y, sz * w.z);
+      g.add(wheel);
+      // 磨轮表面环带(拉丝金属带,示意金刚石磨削面)
+      const band = mesh(new THREE.CylinderGeometry(w.r + 0.005, w.r + 0.005, w.len * 0.35, 16), mats.band, { castShadow: false });
+      band.position.set(x, w.y, sz * w.z);
+      g.add(band);
+      // 磨轮轴(不锈钢)
+      const core = mesh(new THREE.CylinderGeometry(w.r * 0.25, w.r * 0.25, w.len + 0.06, 8), mats.steel, { castShadow: false });
+      core.position.set(x, w.y, sz * w.z);
+      g.add(core);
+      // 塔顶驱动电机(安全橙,高速磨削)
+      const motor = mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.16, 10), mats.motor);
+      motor.position.set(x, w.y + w.len / 2 + 0.1, sz * w.z);
+      g.add(motor);
+      wheels.push(wheel);
+    });
+    // 集尘罩(磨轮上方,除膜粉尘捕集)
+    const hood = mesh(new THREE.BoxGeometry(0.5, 0.18, 0.3), mats.hood, { castShadow: false });
+    hood.position.set(w.xs[1], DEEDGE.air.y, sz * (w.z + 0.18));
+    g.add(hood);
+  }
+
+  // 集尘管(北侧磨轮塔上沿,接入北侧除尘管道)
+  const duct = mesh(new THREE.CylinderGeometry(DEEDGE.air.r, DEEDGE.air.r, DEEDGE.frame.len * 0.8, 10), mats.duct);
+  duct.rotation.z = Math.PI / 2; // 沿 X
+  duct.position.set(0, DEEDGE.air.y + 0.05, -DEEDGE.wheel.zCol);
+  g.add(duct);
+
+  group.add(g);
+  return wheels;
+}
+
+// ---------- ③ 门架顶架(立柱 + 纵梁/横撑 + 半透明防护顶罩) ----------
+function addTower(group, mats) {
+  const t = DEEDGE.tower;
+  const g = new THREE.Group();
+  g.name = '门架与防护顶罩';
+
+  for (const sz of [-1, 1]) {
+    for (const cx of t.colX) {
+      const col = mesh(new THREE.BoxGeometry(0.12, t.colH, 0.12), mats.col);
+      col.position.set(cx, DEEDGE.frame.baseH + t.colH / 2, sz * t.z);
+      g.add(col);
+    }
+    // 顶部纵梁(沿 X,连接同侧两立柱)
+    const beam = mesh(new THREE.BoxGeometry(DEEDGE.frame.len, 0.12, 0.12), mats.body);
+    beam.position.set(0, t.topY, sz * t.z);
+    g.add(beam);
+  }
+  // 横撑(沿 Z,连接两侧纵梁)
+  const cross = mesh(new THREE.BoxGeometry(0.1, 0.12, t.z * 2), mats.body);
+  cross.position.set(-DEEDGE.frame.len / 2 + 0.4, t.topY, 0);
+  g.add(cross);
+  // 半透明防护顶罩(除膜段上方,集尘防护)
+  const hood = mesh(new THREE.BoxGeometry(DEEDGE.frame.len * 0.7, 0.02, 1.3), mats.hood, { castShadow: false });
+  hood.position.set(-0.3, t.topY - 0.1, 0);
+  g.add(hood);
+
+  group.add(g);
+}
+
+// ---------- ④ 电控柜(柜体 + 触控屏 + 三色信号灯,北侧出料端) ----------
+function addCabinet(group, mats) {
+  const c = DEEDGE.cabinet;
+  const g = new THREE.Group();
+  g.name = '电控柜';
+
+  const box = mesh(new THREE.BoxGeometry(c.w, c.h, c.d), mats.panel);
+  box.position.set(c.x, c.h / 2, c.z);
+  g.add(box);
+  // 触控屏(柜体北侧立面,自发光模拟点亮)
+  const screen = mesh(new THREE.BoxGeometry(0.02, 0.3, 0.36), mats.screen);
+  screen.position.set(c.x, c.h * 0.7, c.z - c.d / 2 - 0.011);
+  g.add(screen);
+  // 三色信号灯(柜顶,绿/黄/红)
+  const baseY = c.h + 0.06;
+  c.tower.forEach((color, i) => {
+    const light = mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.06, 8), mats.tower[i]);
+    light.position.set(c.x - 0.12 + i * 0.12, baseY, c.z);
+    g.add(light);
+  });
+
+  group.add(g);
+}
+
+// ---------- ⑤ 立式玻璃(边部除膜带示意:两侧边沿浅亮 = 已磨掉的镀膜区) ----------
+function addGlass(group, mats) {
+  const f = DEEDGE.frame;
+  const s = DEEDGE.glass;
+  const g = new THREE.Group();
+  g.name = '除膜玻璃(边部除膜带示意)';
+
+  // 玻璃主体(竖直,底缘搁输送轮)
+  const sheet = mesh(new THREE.BoxGeometry(s.len, s.h, s.t), mats.glass.clone());
+  sheet.position.set(s.baseX, f.topY + s.h / 2, 0);
+  g.add(sheet);
+
+  // 两侧边部除膜带(磨削掉镀膜区:沿 Z 每侧 edgeW 宽的浅亮条,覆盖玻璃主体高)
+  for (const sz of [-1, 1]) {
+    const edge = mesh(new THREE.BoxGeometry(s.len * 0.92, s.h * 0.9, s.edgeW), mats.edge.clone());
+    edge.position.set(s.baseX, f.topY + s.h / 2, sz * (s.t / 2 + s.edgeW / 2));
+    g.add(edge);
+  }
+
+  group.add(g);
+  return g; // joints.glass
+}
+
+// ---------- 入口:构建 Low-E 除膜机 ----------
+export function createEdgeDefilm(scene) {
+  const d = DEEDGE;
+  const root = new THREE.Group();
+  root.name = 'Low-E 除膜机';
+  const mats = createMaterials();
+
+  addBase(root, mats);
+  const rollers = addConveyor(root, mats);
+  const wheels = addWheelTower(root, mats);
+  addTower(root, mats);
+  addCabinet(root, mats);
+  const glass = addGlass(root, mats);
+
+  root.position.set(d.pos.x, 0, d.pos.z);
+  if (d.pos.ry) root.rotation.y = d.pos.ry;
+
+  scene.add(root);
+  return { root, joints: { rollers, wheels, glass } }; // 输送轮滚动 / 磨轮旋转 / 玻璃往复
+}
