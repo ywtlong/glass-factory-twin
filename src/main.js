@@ -3085,6 +3085,19 @@ function stationTick() {
 // 导航状态机在块外声明,供 T-045 全局重置回调引用。
 const agvNav = new AgvNav(SIM.agv); // AGV-01 导航状态机(南道产线转运)
 const agvNav2 = new AgvNav(SIM.agv2); // AGV-02 导航状态机(北道仓储上料,多车调度)
+// S-05 真实障碍物 LiDAR 联动:每车互相作为"对方 AGV"前方障碍(实时位姿,
+  //   每帧调用 getter 保证避障响应即时);静态障碍(堆场/墙/隔离栏)本演示
+  //   暂未启用,接口已留好(传 () => [] 或 null 即关闭静态源,零回归)。
+//   注:getter 用 agvPose(dist, route) 纯函数读对方 dist,避免在 update 内部
+//   递归调用 _snapshot()(确保首帧不依赖对端先 update,顺序无锁)。
+agvNav.setObstacles(
+  () => { const p = agvPose(agvNav2.dist, agvNav2.cfg.route); return [{ x: p.x, z: p.z, r: 0.6 }]; },
+  null,
+);
+agvNav2.setObstacles(
+  () => { const p = agvPose(agvNav.dist, agvNav.cfg.route); return [{ x: p.x, z: p.z, r: 0.6 }]; },
+  null,
+);
 const agvFleet = new AgvFleet([
   {
     id: 'AGV-01', name: '产线转运车',

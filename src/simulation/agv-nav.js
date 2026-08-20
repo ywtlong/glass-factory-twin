@@ -68,6 +68,65 @@ export function agvPose(dist, route) {
   return { x: p.x, z: p.z, ry: p.ry, dir, s };
 }
 
+// ---------- S-05 真实障碍物检测(纯函数) ----------
+// 真实 AGV 用激光雷达扫描前方障碍物并按距离平滑减速/停车 —— 与 T-042 周期
+// 虚拟"行人占用"并存(交叉口让行保留),本函数实现 LiDAR 风格实时避障:
+//   1. 障碍物 = 任意 {x, z, r=感知半径} 集合(其他 AGV / 静态物体);
+//   2. 仅检测 AGV 前方锥形区(正前方 ±coneHalf, 距离 ≤ range);
+//   3. 前方最近障碍物距离 d:
+//
+//      d ≥ range         → mul = 1.0(全速)
+//      hardStop ≤ d < range → mul = (d - hardStop) / (range - hardStop) 线性减速
+//      d < hardStop     → mul = 0(完全停车,与"等距 1.5m"安全余量吻合)
+//
+//   4. 返回 mul ∈ [0, 1],AGV 主循环乘入巡航速度(可与 avoid 让行叠加,二取小);
+//
+// 防御:障碍物数组非法(非数组 / 缺 x / NaN)→ 视为无障碍(mul=1,零崩溃)。
+
+// AGV 前方扇区最近障碍物距离(纯函数,便于单元测试):
+//   self = {x, z, ry}, obstacles = [{x, z, r?}], opts = {range, hardStop, coneHalf}
+//   返回最近前方障碍物的欧氏距离;无障碍返回 Infinity(主循环按 mul=1 全速处理)
+export function forwardObstacleDist(self, obstacles, opts) {
+  const range = opts?.range ?? 5;
+  const hardStop = opts?.hardStop ?? 1.5;
+  const coneHalf = opts?.coneHalf ?? Math.PI / 3; // 默认前方 60° 锥(±30°)
+  if (!Array.isArray(obstacles)) return Infinity;
+  let best = Infinity;
+  for (const o of obstacles) {
+    if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.z)) continue;
+    const dx = o.x - self.x;
+    const dz = o.z - self.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1e-6) continue; // 自身位置,忽略
+    if (d > range) continue; // 超出雷达范围
+    // 前方锥形判定:障碍向量与车头朝向(ry)夹角 < coneHalf
+    const ang = Math.atan2(dz, dx);
+    let diff = ang - self.ry;
+    // 归一化到 [-π, π]
+    while (diff > Math.PI) diff -= 2 * Math.PI;
+    while (diff < -Math.PI) diff += 2 * Math.PI;
+    if (Math.abs(diff) > coneHalf) continue; // 后方或侧面,不影响前进
+    // 障碍物半径(若有,扣减):o.r 表示障碍物感知半径,扣除后即"净距"
+    const clearance = Math.max(0, d - (Number.isFinite(o.r) ? o.r : 0));
+    if (clearance < best) best = clearance;
+  }
+  return best;
+}
+
+// 速度衰减因子(纯函数,基于最近前方障碍物距离):
+//   行为:
+//     d ≥ range         → 1.0
+//     hardStop ≤ d < range → 线性 0..1(smoothstep 可选,默认线性直观)
+//     d < hardStop      → 0.0
+//   返回 mul ∈ [0, 1]
+export function obstacleBrakeMul(d, opts) {
+  const range = opts?.range ?? 5;
+  const hardStop = opts?.hardStop ?? 1.5;
+  if (!Number.isFinite(d) || d >= range) return 1;
+  if (d <= hardStop) return 0;
+  return (d - hardStop) / (range - hardStop);
+}
+
 // ---------- ② 导航状态类(巡航 / 装卸 / 避让) ----------
 
 export class AgvNav {
@@ -85,12 +144,45 @@ export class AgvNav {
     this.speed = cfg.speed; // 当前速度(m/s)
     this.waiting = false; // 避让等待中
     this.loadVisible = true; // 货叉负载显隐(取货后载货 / 放货后空载)
+    // S-05 真实障碍物检测:外部通过 setObstacles() 注入;无注入时 _obstacles() 返回 [],
+    // 行为完全等同于 T-042 原版(零视觉/行为回归)。cfg.lidar 可选:{range, hardStop, coneHalf}。
+    this._peerGetter = null; // () => [{x, z, r?}]  返回本车之外的其他 AGV 位姿
+    this._staticGetter = null; // () => [{x, z, r?}]  返回固定障碍(堆场/墙/隔离栏等)
+    this._brakeMul = 1; // 当前 LiDAR 制动系数(0..1,1=无障碍全速),每帧重算
   }
 
   // 交叉口是否被"行人/会车"占用(周期窗口)
   _occupied() {
     const a = this.cfg.avoid;
     return (this.t % a.period) < a.window;
+  }
+
+  // S-05 注入障碍物源(纯 setter,运行时可多次重设):
+  //   peerGetter   = () => [{x, z, r?}]:其他 AGV 当前位姿(每帧调用,保证实时)
+  //   staticGetter = () => [{x, z, r?}]:静态障碍(每帧调用,通常返回固定数组)
+  //   任意参数缺省/null → 该来源视为空(零障碍),原版 T-042 行为完全保留
+  setObstacles(peerGetter, staticGetter) {
+    this._peerGetter = typeof peerGetter === 'function' ? peerGetter : null;
+    this._staticGetter = typeof staticGetter === 'function' ? staticGetter : null;
+    return this;
+  }
+
+  // 收集所有前方障碍物(合并 peer + static,无注入时返回 [])
+  _collectObstacles() {
+    const out = [];
+    if (this._peerGetter) {
+      try {
+        const arr = this._peerGetter();
+        if (Array.isArray(arr)) out.push(...arr);
+      } catch (_) { /* 防御:getter 异常 → 当帧无 peer 障碍 */ }
+    }
+    if (this._staticGetter) {
+      try {
+        const arr = this._staticGetter();
+        if (Array.isArray(arr)) out.push(...arr);
+      } catch (_) { /* 同上 */ }
+    }
+    return out;
   }
 
   // 查找可触发事件(T-089 扩展;AGV-01 旧事件零变化):
@@ -159,16 +251,23 @@ export class AgvNav {
       const av = cfg.avoid;
       const dA = Math.hypot(pose.x - av.x, pose.z - av.z);
       this.waiting = dA < av.radius && this._occupied();
+      // ③ S-05 真实障碍物 LiDAR 检测:前方锥形区按距离线性减速,极近硬停;
+      //    与交叉口让行并存(取小),二者都是"安全优先"语义
+      const obstacles = this._collectObstacles();
+      const dFwd = forwardObstacleDist(pose, obstacles, cfg.lidar);
+      this._brakeMul = obstacleBrakeMul(dFwd, cfg.lidar);
       if (this.waiting) {
         this.speed = 0;
       } else {
-        // ③ 巡航推进(折返取模)
-        this.speed = cfg.speed;
+        // ④ 巡航推进(折返取模),速度 = 基础速度 × 班制倍率 × LiDAR 制动系数
+        //    制动系数 = 1 时等价于原版(无障碍全速),零回归
+        const mul = (typeof this._userSpeedMul === 'number' ? this._userSpeedMul : 1) * this._brakeMul;
+        this.speed = cfg.speed * mul;
         this.dist += this.speed * delta;
         pose = agvPose(this.dist, cfg.route);
-        // ④ 独立布防事件远离触发点 → 重新布防(T-089)
+        // ⑤ 独立布防事件远离触发点 → 重新布防(T-089)
         this._rearm(pose);
-        // ⑤ 装卸事件触发(触发当帧即停车;独立布防触发即撤防)
+        // ⑥ 装卸事件触发(触发当帧即停车;独立布防触发即撤防)
         const hit = this._findEvent(pose, pose.dir);
         if (hit) {
           const ev = hit.ev;
@@ -196,6 +295,7 @@ export class AgvNav {
       actionLabel: this.actionLabel, // T-089:当前动作停靠点标签(任务语义精确化)
       dist: this.dist,
       loadVisible: this.loadVisible,
+      brakeMul: this._brakeMul, // S-05:LiDAR 制动系数(0..1,1=无障碍,0=前方硬停)
     };
   }
 
@@ -213,13 +313,15 @@ export class AgvNav {
     this.speed = this.cfg.speed;
     this.waiting = false;
     this.loadVisible = true;
+    this._brakeMul = 1; // S-05:重置后无障碍检测(下帧自然重算)
     return this;
   }
 
   // U-09 班制 AGV 速度联动:班次引擎每帧传入 agvMul(白班 1.0 / 夜班 0.7),
-  // 直接乘入当前 speed(巡航/装卸均生效),停车态(speed=0)不受影响
+  // 在 update() 中与 LiDAR 制动系数相乘,停车态(speed=0)不受影响;
+  // 旧版直接覆写 this.speed 的实现已弃用 —— 改为缓存"用户倍率"避免与 LiDAR 冲突。
   setSpeedMul(mul) {
-    const k = Math.max(0.01, Math.min(2, mul ?? 1));
-    this.speed = (this.cfg.speed || 1) * k;
+    const k = Math.max(0.01, Math.min(2, Number.isFinite(mul) ? mul : 1));
+    this._userSpeedMul = k;
   }
 }

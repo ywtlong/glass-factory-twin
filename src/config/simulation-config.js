@@ -282,6 +282,12 @@ export const SIM = {
     // 交叉口避让(钢化线下片台参观口,南主干道 x=0):周期"行人/会车"占用,
     // 每 period 秒占用 window 秒;AGV 距避让点 < radius 且占用期 → 停车等待
     avoid: { x: 0, z: 33, radius: 4.5, period: 16, window: 6 },
+    // S-05 真实障碍物 LiDAR 检测(与 avoid 让行并存,二取小,安全优先):
+    //   range     = 雷达扫描距离(m,前方 5m 内视为有效)
+    //   hardStop  = 硬停距离(m,前方 1.5m 内必停;安全余量,真实激光避障典型 1.0~2.0m)
+    //   coneHalf  = 锥形半角(rad,默认 π/3 = ±60°;激光雷达典型 180~270° 全向扫描,
+    //               真实厂区 AGV 多取前向 120~180° 锥,本演示用 60° 适配密集工位)
+    lidar: { range: 5, hardStop: 1.5, coneHalf: Math.PI / 3 },
     // 货叉高度(米):低位(贴地取放)/ 高位(运输);与 AGV.fork.baseY/maxY 匹配
     fork: { low: 0.32, high: 0.85 },
   },
@@ -338,6 +344,8 @@ export const SIM = {
     // 交叉口避让(中央纵道 x=0 与北道交叉处):周期"行人/会车"占用,
     // 每 period 秒占用 window 秒;AGV-02 距避让点 < radius 且占用期 → 停车等待
     avoid: { x: 0, z: -25, radius: 4.5, period: 20, window: 5 },
+    // S-05 真实障碍物 LiDAR 检测(同 AGV-01,与 avoid 让行并存)
+    lidar: { range: 5, hardStop: 1.5, coneHalf: Math.PI / 3 },
     // 货叉高度(米):与 AGV-01 同型(AGV.fork.baseY/maxY 匹配)
     fork: { low: 0.32, high: 0.85 },
   },
