@@ -21,6 +21,7 @@ import { createRenderer } from './core/renderer.js';
 import { createEnvironmentMap } from './core/environment-map.js';
 import { createLights } from './core/lights.js';
 import { createControls } from './core/controls.js';
+import { shareMaterials } from './core/material-cache.js'; // 全局材质共享缓存(同色+同参数材质引用合并,降 materialInstances)
 import { createEnvironment } from './factory/environment.js';
 import { createBuilding } from './factory/building.js';
 import { createLayoutZones } from './factory/layout.js';
@@ -4133,6 +4134,22 @@ const _autoInstGroups = [
   .filter((g) => g && typeof g.traverse === 'function');
 const _autoInstStat = autoInstanceGroups(_autoInstGroups, { minCount: 4 });
 window.__AUTOINST__ = _autoInstStat; // T-102 调试钩子:自动实例化统计(instanced/removed)
+
+// 全局材质共享缓存(扫描全场景 → 合并同色+同 PBR 参数的 MeshStandardMaterial
+// 引用,降 materialInstances;与 T-102 互补:T-102 合并几何+材质,本步骤合并剩余的
+// 参数相同但引用不同的材质)。
+// 注意:必须在设备故障注入/状态灯初始化之后,主循环动画启动之前调用 —— 否则会
+// 拦截不到活动材质(本逻辑已自动跳过 emissive 非黑材质,见 _isShareable)。
+const _matShareStat = shareMaterials(scene);
+window.__MATSHARE__ = _matShareStat; // 调试钩子:合并前总数/共享数/实际替换数
+
+// 第二遍自动实例化:在材质共享后跑,捕获"几何相同但 material 实例不同(参数
+// 相同)"的剩余重复。第一遍在 shareMaterials 前,这些 mesh 的 material uuid
+// 不同被分到不同桶;第二遍在 shareMaterials 后,材质引用已被合并,再分组
+// 时会进入同一桶 → 进一步降 draw call。
+const _autoInstStat2 = autoInstanceGroups(_autoInstGroups, { minCount: 4 });
+window.__AUTOINST2__ = _autoInstStat2; // 第二遍实例化统计
+
 bootDone(); // T-099 加载过程可视化:全部装配完成,淡出加载遮罩进入演示
 animate();
 
