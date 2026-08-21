@@ -1369,9 +1369,8 @@ washing.setIdle((t) => {
   washing.joints.brushes.forEach((b, i) => {
     b.rotation.y = t * wg.brushSpin * (i % 2 === 0 ? 1 : -1);
   });
-  washing.joints.rollers.forEach((r) => {
-    r.rotation.y = t * wg.rollerSpeed; // 输送辊在轴组内(轴已转至 Z),绕圆柱轴滚动
-  });
+  // 性能:13 根输送辊合 1 InstancedMesh(轴沿 Z),rotation.y 单赋值同步滚动
+  washing.joints.rollers.rotation.y = t * wg.rollerSpeed;
   washing.joints.squeezes.forEach(({ roller, dir }) => {
     roller.rotation.y = t * wg.rollerSpeed * dir; // 挤水辊上/下反向对滚,挤压脱水
   });
@@ -1398,9 +1397,8 @@ const flipEase = (p) => p * p * (3 - 2 * p);
 uptable.setIdle((t, delta) => {
   const ut = UPTABLE.idle;
   const dl = UPTABLE.link.deliver || { enabled: false };
-  uptable.joints.rollers.forEach((r) => {
-    r.rotation.y = t * ut.rollerSpeed; // 辊在轴组内(轴已转至 X),绕圆柱轴滚动
-  });
+  // 性能:11 根上片辊合 1 InstancedMesh(轴沿 X),rotation.x 单赋值同步滚动
+  uptable.joints.rollers.rotation.x = t * ut.rollerSpeed;
   // 联动检测:AGV-02 上片台停靠动作(取空架)启动 → 触发一次接料节拍
   // (动作进行中保持 lastNav2Action=true,只在"无→有"边沿触发一次)
   const n2 = agvNav2.action;
@@ -1517,9 +1515,8 @@ quench.setIdle((t) => {
   quench.joints.fans.forEach((imp) => {
     imp.rotation.y = t * qn.fanSpin; // 叶轮绕 Y 高速旋转(风筒内)
   });
-  quench.joints.rollers.forEach((r) => {
-    r.rotation.y = t * qn.rollerSpeed; // 辊在轴组内(轴已转至 X),绕圆柱轴滚动
-  });
+  // 性能:急冷段辊道合 1 InstancedMesh(轴沿 X),rotation.x 单赋值同步滚动
+  quench.joints.rollers.rotation.x = t * qn.rollerSpeed;
   const qTravel = QUENCH.frame.len - QUENCH.glass.len - 1.2;
   quench.joints.glass.position.z = -QUENCH.frame.len / 2 + 0.6 + ((t * qn.feedSpeed) % qTravel);
   const nzs = QUENCH.nozzle;
@@ -1532,9 +1529,8 @@ quench.setIdle((t) => {
 // T-013 待机演示:辊道滚动 + 玻璃沿 Z 送进(出炉 → 取片位)+ 卸片机械手"取片→提升→摆向 A 架→翻倾斜→放下→回台面"循环
 downTable.setIdle((t) => {
   const dt = DOWNTABLE.idle;
-  downTable.joints.rollers.forEach((r) => {
-    r.rotation.y = t * dt.rollerSpeed; // 辊在轴组内(轴已转至 X),绕圆柱轴滚动
-  });
+  // 性能:下片台辊道合 1 InstancedMesh(轴沿 X),rotation.x 单赋值同步滚动
+  downTable.joints.rollers.rotation.x = t * dt.rollerSpeed;
   downTable.joints.glass.position.z = dt.travelMin + ((t * dt.feedSpeed) % (dt.travelMax - dt.travelMin));
   const s = 0.5 + 0.5 * Math.sin(t * dt.cycleSpeed); // 卸片循环相位
   downTable.joints.arm.rotation.y = -dt.armMax * s; // 悬臂:台面 → A 架(南向)
@@ -1582,9 +1578,8 @@ hstfurnace.setIdle((t) => {
 // T-014 待机演示:输送轮滚动 + 刷辊旋转(竖直轴,相邻反向)+ 干燥风机叶轮旋转 + 玻璃沿 X 往复(立式玻璃竖直穿机)
 vwash.setIdle((t) => {
   const vw = VWASH.idle;
-  vwash.joints.rollers.forEach((r) => {
-    r.rotation.y = t * vw.rollerSpeed; // 输送轮在轴组内(轴已转至 Z),绕圆柱轴滚动
-  });
+  // 性能:立式清洗输送轮合 1 InstancedMesh(轴沿 Z),rotation.y 单赋值同步滚动
+  vwash.joints.rollers.rotation.y = t * vw.rollerSpeed;
   vwash.joints.brushes.forEach((b, i) => {
     b.rotation.y = t * vw.brushSpin * (i % 2 === 0 ? 1 : -1); // 竖直刷辊绕自身轴旋转(相邻反向)
   });
@@ -1597,9 +1592,8 @@ vwash.setIdle((t) => {
 //   参数见 config/DEEDGE.idle;玻璃边部除膜带(浅亮区)随玻璃整体平移
 deedgem.setIdle((t) => {
   const de = DEEDGE.idle;
-  deedgem.joints.rollers.forEach((r) => {
-    r.rotation.y = t * de.rollerSpeed; // 输送轮在轴组内(轴已转至 Z),绕圆柱轴滚动
-  });
+  // 性能:磨边下片台输送轮合 1 InstancedMesh(轴沿 Z),rotation.y 单赋值同步滚动
+  deedgem.joints.rollers.rotation.y = t * de.rollerSpeed;
   deedgem.joints.wheels.forEach((b, i) => {
     b.rotation.y = t * de.wheelSpin * (i % 2 === 0 ? 1 : -1); // 竖直磨轮绕自身轴高速旋转(相邻反向)
   });
@@ -1757,9 +1751,8 @@ glue.setIdle((t) => {
       if (bd.def.axis === 'x') bd.group.scale.x = 0; else bd.group.scale.z = 0;
     }
   }
-  glue.joints.rollers.forEach((r) => {
-    r.rotation.y = t * gl.rollerSpeed; // 输送辊在轴组内(轴已转至 Z),绕圆柱轴滚动
-  });
+  // 性能:打胶机输送辊合 1 InstancedMesh(轴沿 Z),rotation.y 单赋值同步滚动
+  glue.joints.rollers.rotation.y = t * gl.rollerSpeed;
   // T-149 A/B 桶液位推进:按 wall-clock t 推进 glueLevel → 驱动 levelA/B.fluid.scale.y
   //   消耗率与是否在打胶无关(演示级持续慢消耗, 真实生产中也是不论工位状态都
   //   按"操作工不在就停泵", 演示级简化为持续慢消耗以让观众看见液位下降)
@@ -1871,9 +1864,9 @@ let igoutCureSlots = null; // T-146 库位状态机快照(主循环每帧更新)
 igout.setIdle((t) => {
   const id = IGOUT.idle;
   // 辊道滚动(慢速,承接输出)
-  igout.joints.rollers.forEach((r, i) => {
-    r.rotation.y += t * id.rollerSpeed * (i % 2 === 0 ? 1 : 1); // 同向滚动(输送方向一致)
-  });
+  // 性能:固化输出辊道合 1 InstancedMesh,rotation.y 单赋值同步滚动
+  //   物理修正:原 (i % 2 === 0 ? 1 : 1) 始终为 1,实际所有辊同相 → 单次赋值即可
+  igout.joints.rollers.rotation.y += t * id.rollerSpeed;
   // 输出玻璃沿 X 缓慢往复(输出节拍;往复模拟"来一片送一片")
   const gx = Math.sin(t * id.glassSpeed * Math.PI * 2) * id.glassAmp;
   igout.joints.glass.position.x = gx;
@@ -1907,7 +1900,7 @@ igout.setIdle((t) => {
 
   // 调试钩子(自动化验证:辊道滚动/玻璃位置/库位状态/计数)
   window.__IGOUT__ = {
-    rollerSpin: +igout.joints.rollers[0].rotation.y.toFixed(3), // 首辊滚动角(rad)
+    rollerSpin: +igout.joints.rollers.rotation.y.toFixed(3), // 辊道滚动角(rad;InstancedMesh 整体)
     glassX: +gx.toFixed(3), // 输出玻璃 X 偏移
     glassAmp: id.glassAmp,
     rackOk: igout.joints.rack ? 1 : 0, // 固化缓存架就位
@@ -2244,9 +2237,9 @@ edgedown.setIdle((t) => {
   const { feed, rise, swing, drop, phase: ph } = downCycle(t, id); // 节拍纯函数
   // 辊道滚动(送片/回位段滚动,摆架/放片段停辊)
   const roll = swing >= 1 && drop <= 0 ? 1 : 1 - swing; // 简化:全周期低速滚动(演示级)
-  edgedown.joints.rollers.forEach((r, i) => {
-    r.rotation.x = t * 2.2 + i * 0.35; // 辊面滚动示意
-  });
+  // 物理+性能:9 根辊合 1 InstancedMesh,物理修正(真实同步带/齿轮驱动,所有辊同相)
+  //   原 i * 0.35 错相位是视觉假象,实际橡胶辊应同步转(共享传动),删错相位后单赋值即可
+  edgedown.joints.rollers.rotation.y = t * 2.2;
   // 玻璃沿 X 送进(台内往复,模拟清洗机逐片来料)
   const g = EDGEDOWN.glass;
   edgedown.joints.glass.position.x = g.baseX + Math.sin(t * id.glassSpeed * 2.2) * 1.1;
@@ -2292,9 +2285,8 @@ lamwash.setIdle((t) => {
   lamwash.joints.brushes.forEach((b, i) => {
     b.rotation.y = t * id.brushSpin * (i % 2 === 0 ? 1 : -1); // 刷辊自转(相邻反向)
   });
-  lamwash.joints.rollers.forEach((r) => {
-    r.rotation.y = t * id.rollerSpeed; // 输送辊滚动(轴组内,绕圆柱轴)
-  });
+  // 性能:夹胶清洗辊道合 1 InstancedMesh(轴沿 Z),rotation.y 单赋值
+  lamwash.joints.rollers.rotation.y = t * id.rollerSpeed;
   // 挤水辊对滚(上/下反向,挤压脱水,与磨边线卧式清洗机 T-009/T-165 一致)
   if (lamwash.joints.squeezes) {
     lamwash.joints.squeezes.forEach(({ roller, dir }) => {
@@ -2423,9 +2415,8 @@ vacpress.setIdle((t) => {
 //   沿 X 往复微动(高速转送离室 → 变速与辊压机同速进机的输送语义;参数见 config/TRANSFER)
 transfer.setIdle((t) => {
   const id = TRANSFER.idle;
-  transfer.joints.rollers.forEach((roll) => {
-    roll.rotation.x = t * id.rollerSpeed; // 辊道滚动(轴沿 Z,绕 X 转)
-  });
+  // 性能:过渡辊道 9 根合 1 InstancedMesh(轴沿 Z,绕 X 转),rotation.x 单赋值
+  transfer.joints.rollers.rotation.x = t * id.rollerSpeed;
   // 台上玻璃沿 X 往复(演示级输送微动,幅度 ≤ 台面主要区段,不越护栏)
   transfer.joints.glass.position.x = Math.sin(t * id.glassSpeed * Math.PI * 2) * id.glassAmp;
 });
@@ -2531,9 +2522,8 @@ const stackerOp = new StackerOp(stackerCfg);
     asrs.joints.forkTop.position.z = snap.z;
     asrs.joints.carry.visible = snap.carry; // 取货托起后载货 / 放货放下后空载
     // ② 出入库输送线保持演示(辊道滚动 + 托盘沿 Z 往复送料)
-    asrs.joints.rollers.forEach((r) => {
-      r.rotation.y += delta * ASRS.conveyor.rollerSpeed; // 输送辊在轴组内(轴已转至 X),绕辊轴滚动
-    });
+    // 性能:堆垛机辊道合 1 InstancedMesh(轴沿 X,绕 Y 转),rotation.y 单赋值
+    asrs.joints.rollers.rotation.y += delta * ASRS.conveyor.rollerSpeed;
     asrs.joints.pallet.position.z = ASRS.conveyor.baseZ + Math.sin(t * ASRS.conveyor.palletSpeed) * ASRS.conveyor.amp;
     // ③ 调试钩子(自动化验证:任务/货位/位姿/货叉/载货显隐)
     window.__ASRS_ANIM__ = {

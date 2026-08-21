@@ -16,6 +16,7 @@
 //      升降、joints.flip 吸盘架绕 X 翻转(与 arm 同相联动成取放循环)。
 import * as THREE from 'three';
 import { EDGEDOWN } from '../../config/equipment-config.js';
+import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -87,28 +88,33 @@ function addFrame(group, mats) {
   group.add(g);
 }
 
-// ---------- ② 辊道(橡胶辊 ×N,轴沿 X,顶面 = topY 承载玻璃) ----------
+// ---------- ② 辊道(InstancedMesh:同型橡胶辊 ×9 同步滚动,玻璃沿 X 行进) ----------
+// 物理特例:edge-down 玻璃沿 X 移动,圆柱轴沿 X(垂直于玻璃的厚度方向),
+//   辊子沿 X 等距排布 — 与钢化/磨边线(玻璃沿 Z)的排布不同(那边圆柱轴 X,沿 Z 排布)
+// 性能:9 根合 1 InstancedMesh,主循环 im.rotation.y = t * speed(轴 X → 绕 Y 转 = 滚动)
 function addConveyor(group, mats) {
   const f = EDGEDOWN.frame;
   const c = EDGEDOWN.conveyor;
   const g = new THREE.Group();
-  g.name = '辊道(轴沿 X)';
-  const rollers = [];
-
+  g.name = '辊道(InstancedMesh)';
+  // 特例构造:圆柱轴 X + 沿 X 排布
+  const geom = new THREE.CylinderGeometry(c.rollerR, c.rollerR, c.rollerLen, 12);
+  const im = new THREE.InstancedMesh(geom, mats.roller, c.rollerCount);
+  im.name = '输送辊(轴沿 X)';
+  im.castShadow = false; im.receiveShadow = false;
+  const m = new THREE.Matrix4();
+  const trans = new THREE.Matrix4();
+  const rotZ = new THREE.Matrix4().makeRotationZ(Math.PI / 2); // 圆柱本地 Y → X
   for (let i = 0; i < c.rollerCount; i++) {
     const rx = c.rollerStart + i * c.rollerGap;
-    const axis = new THREE.Group();
-    axis.name = '输送辊(轴沿 X)';
-    axis.rotation.z = Math.PI / 2; // 圆柱轴转至沿 X
-    const roller = mesh(new THREE.CylinderGeometry(c.rollerR, c.rollerR, c.rollerLen, 12), mats.roller);
-    axis.add(roller);
-    axis.position.set(rx, f.topY - c.rollerR, 0); // 辊顶面 = topY,与其他线等高
-    g.add(axis);
-    rollers.push(roller);
+    trans.makeTranslation(rx, f.topY - c.rollerR, 0);
+    m.copy(trans).multiply(rotZ);
+    im.setMatrixAt(i, m);
   }
-
+  im.instanceMatrix.needsUpdate = true;
+  g.add(im);
   group.add(g);
-  return rollers;
+  return im;
 }
 
 // ---------- ③ 东端定位挡块(支脚 + 挡板 + 橡胶缓冲条 + 顶沿警示条) ----------

@@ -16,6 +16,7 @@
 //      往复(清洗动线)、joints.hood 上罩(绕铰链维护掀落)。
 import * as THREE from 'three';
 import { LAMWASH } from '../../config/equipment-config.js';
+import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -92,28 +93,22 @@ function addFrame(group, mats) {
   group.add(g);
 }
 
-// ---------- ② 输送辊道(橡胶辊 ×N,顶面 = topY 承载玻璃) ----------
+// ---------- ② 输送辊道(InstancedMesh:N 根橡胶辊合 1 mesh,同步滚动) ----------
+// 物理:玻璃沿 X 移动,圆柱轴沿 Z(滚动方向 = X);轮顶 = 玻璃承载面
+// 性能:count 根合 1 InstancedMesh,主循环 im.rotation.y = t * speed
 function addConveyor(group, mats) {
   const f = LAMWASH.frame;
   const c = LAMWASH.conveyor;
   const g = new THREE.Group();
-  g.name = '输送辊道';
-  const rollers = [];
-
-  for (let i = 0; i < c.rollerCount; i++) {
-    const rx = -f.len / 2 + c.rollerStart + i * c.rollerGap;
-    const axis = new THREE.Group();
-    axis.name = '输送辊(轴沿 Z)';
-    axis.rotation.x = Math.PI / 2; // 圆柱轴转至沿 Z
-    const roller = mesh(new THREE.CylinderGeometry(c.rollerR, c.rollerR, c.rollerLen, 12), mats.roller);
-    axis.add(roller);
-    axis.position.set(rx, f.topY - c.rollerR, 0); // 辊顶面 = topY
-    g.add(axis);
-    rollers.push(roller);
-  }
-
+  g.name = '输送辊道(InstancedMesh)';
+  const im = createRollerInstanced({
+    r: c.rollerR, len: c.rollerLen, count: c.rollerCount,
+    gap: c.rollerGap, start: -f.len / 2 + c.rollerStart,
+    topY: f.topY, axis: 'z', mat: mats.roller, segments: 12,
+  });
+  g.add(im);
   group.add(g);
-  return rollers;
+  return im;
 }
 
 // ---------- ③ 毛刷辊段(上/下刷辊 ×3 对) ----------

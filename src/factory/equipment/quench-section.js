@@ -25,6 +25,7 @@
 //      joints.liftScrew {screws[4], nuts[4], motors[4]} 丝杆升降机组(T-084)。
 import * as THREE from 'three';
 import { QUENCH } from '../../config/equipment-config.js';
+import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 import { brushedMetal, paintedMetal, glassMaterial } from '../materials.js'; // T-021 材质库
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
@@ -126,29 +127,21 @@ function makeNameplateTexture() {
   return tex;
 }
 
-// ---------- ① 输送辊道(陶瓷辊,轴沿 X,顶面 = topY,全长可见) ----------
+// ---------- ① 输送辊道(InstancedMesh:陶瓷辊 ×N 同步滚动) ----------
+// 性能:陶瓷辊 r.count 根合 1 InstancedMesh,主循环 rotation.x 单赋值
 function addRollers(group, mats) {
   const f = QUENCH.frame;
   const r = QUENCH.roller;
   const g = new THREE.Group();
-  g.name = '输送辊道(急冷段)';
-  const rollers = [];
-
-  const start = -(r.count - 1) * r.gap / 2;
-  for (let i = 0; i < r.count; i++) {
-    const z = start + i * r.gap;
-    const axis = new THREE.Group();
-    axis.name = '输送辊(轴沿 X)';
-    axis.rotation.z = Math.PI / 2; // 圆柱轴转至沿 X
-    const roller = mesh(new THREE.CylinderGeometry(r.r, r.r, r.len, 10), mats.roller);
-    axis.add(roller);
-    axis.position.set(0, f.topY - r.r, z); // 辊顶面 = topY,与炉内等高
-    g.add(axis);
-    rollers.push(roller);
-  }
-
+  g.name = '输送辊道(急冷段 InstancedMesh)';
+  const im = createRollerInstanced({
+    r: r.r, len: r.len, count: r.count,
+    gap: r.gap, start: -(r.count - 1) * r.gap / 2,
+    topY: f.topY, axis: 'x', mat: mats.roller, segments: 10,
+  });
+  g.add(im);
   group.add(g);
-  return rollers;
+  return im;
 }
 
 // ---------- 喷嘴阵列(合金喷嘴板,InstancedMesh 密集规则阵列) ----------

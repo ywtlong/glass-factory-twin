@@ -23,6 +23,7 @@
 //      joints.pallet 输送线上托盘(沿 Z 送进)。
 import * as THREE from 'three';
 import { ASRS } from '../../config/equipment-config.js';
+import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 import { brushedMetal, paintedMetal, glassMaterial, rubberMaterial } from '../materials.js'; // T-021 材质库
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
@@ -505,20 +506,14 @@ function addConveyor(group, mats) {
       g.add(leg);
     }
   }
-  // 输送辊 ×N(轴沿 X:轴组 rotation.z=PI/2 把圆柱轴(本地 Y)转到世界 X;
-  // 子件 mesh.rotation.y 即绕辊轴滚动,与各产线输送辊同构)
-  const rollers = [];
-  for (let i = 0; i < c.rollerCount; i++) {
-    const axis = new THREE.Group();
-    axis.rotation.z = Math.PI / 2;
-    axis.position.set(0, c.topY, c.zTo + 0.3 + i * c.rollerGap);
-    const roller = mesh(new THREE.CylinderGeometry(c.rollerR, c.rollerR, c.rollerLen, 14), mats.roller, {
-      castShadow: false,
-    });
-    axis.add(roller);
-    g.add(axis);
-    rollers.push(roller);
-  }
+  // 输送辊 ×N(InstancedMesh):轴沿 X,沿 Z 排布;主循环 im.rotation.y = t * speed
+  //   性能:N 根同型 CylinderGeometry 共享,主循环单赋值
+  const rollersIM = createRollerInstanced({
+    r: c.rollerR, len: c.rollerLen, count: c.rollerCount,
+    gap: c.rollerGap, start: c.zTo + 0.3,
+    topY: c.topY, axis: 'x', mat: mats.roller, segments: 14,
+  });
+  g.add(rollersIM);
   // 线上入库玻璃托盘(可动,沿 Z 往复送料;样式与 AGV 负载同款)
   const pallet = new THREE.Group();
   pallet.name = '入库玻璃托盘';
@@ -536,7 +531,7 @@ function addConveyor(group, mats) {
   g.add(pallet);
 
   group.add(g);
-  return { rollers, pallet };
+  return { rollers: rollersIM, pallet };
 }
 
 // ---------- ④ 中文铭牌(南排货架南立面,面朝北主干道) ----------

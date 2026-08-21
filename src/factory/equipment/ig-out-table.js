@@ -13,6 +13,7 @@
 //      joints.rack 固化缓存架(静止,固化语义;架上玻璃为架子对象)。
 import * as THREE from 'three';
 import { IGOUT } from '../../config/equipment-config.js';
+import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -196,21 +197,21 @@ function addFrame(group, mats) {
   group.add(g);
 }
 
-// ---------- ② 输送辊道(橡胶辊 ×5,轴沿 Z)----------
+// ---------- ② 输送辊道(InstancedMesh:5 根橡胶辊合 1 mesh,同步滚动) ----------
+// 性能:5 根同型 CylinderGeometry 共享,主循环 im.rotation.y = t * speed(轴 Z → 绕 Y 转 = 滚动)
 function addRollers(group, mats) {
   const c = IGOUT.conveyor;
   const f = IGOUT.frame;
   const g = new THREE.Group();
-  g.name = '输送辊道';
-  for (let i = 0; i < c.rollerCount; i++) {
-    const x = c.rollerStart + i * c.rollerGap;
-    const roll = mesh(new THREE.CylinderGeometry(c.rollerR, c.rollerR, c.rollerLen, 14), mats.roller);
-    roll.rotation.x = Math.PI / 2; // 轴沿 Z
-    roll.position.set(x, f.topY - c.rollerR, 0);
-    roll.name = `输送辊${i + 1}`;
-    g.add(roll);
-  }
+  g.name = '输送辊道(InstancedMesh)';
+  const im = createRollerInstanced({
+    r: c.rollerR, len: c.rollerLen, count: c.rollerCount,
+    gap: c.rollerGap, start: c.rollerStart,
+    topY: f.topY, axis: 'z', mat: mats.roller, segments: 14,
+  });
+  g.add(im);
   group.add(g);
+  return im; // joints.rollers = im(替代原命名收集)
 }
 
 // ---------- ③ 东端到位挡块(安全警示黄)----------
@@ -415,7 +416,7 @@ export function createIgOutTable(scene) {
   const mats = createMaterials();
 
   addFrame(group, mats);
-  addRollers(group, mats);
+  const rollersIM = addRollers(group, mats);
   addStop(group, mats);
   addRack(group, mats);
   addCabinet(group, mats);
@@ -436,10 +437,7 @@ export function createIgOutTable(scene) {
 
   // 关节(供骨骼封装 / 动画驱动 / 探针)
   const joints = {};
-  joints.rollers = [];
-  group.traverse((o) => {
-    if (o.name && /^输送辊\d+$/.test(o.name)) joints.rollers.push(o);
-  });
+  joints.rollers = rollersIM; // 单个 InstancedMesh
   joints.glass = gGlass;
   // 固化架(含架上 6 库位 + 状态灯 + 铭牌 + WMS 看板)
   let rack = null;

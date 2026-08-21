@@ -15,6 +15,7 @@
 //      joints.rollers 辊道滚动(×9)、joints.glass 台上过渡玻璃(沿 X 输送微动)。
 import * as THREE from 'three';
 import { TRANSFER } from '../../config/equipment-config.js';
+import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -93,21 +94,23 @@ function addFrame(group, mats) {
   group.add(g);
 }
 
-// ---------- ② 输送辊道(橡胶辊 ×9,轴沿 Z)----------
+// ---------- ② 输送辊道(InstancedMesh:9 根橡胶辊合 1 mesh,同步滚动) ----------
+// 性能:9 根同型 CylinderGeometry 共享,主循环 im.rotation.y = t * speed(轴 Z → 绕 Y 转 = 滚动)
+//   原逐 mesh 收集 joints.rollers 的模式不再适用(InstancedMesh 整体 1 个引用),
+//   改在 createTransfer 处直接把 addRollers 返回值赋给 joints.rollers
 function addRollers(group, mats) {
   const c = TRANSFER.conveyor;
   const f = TRANSFER.frame;
   const g = new THREE.Group();
-  g.name = '过渡输送辊道';
-  for (let i = 0; i < c.rollerCount; i++) {
-    const x = c.rollerStart + i * c.rollerGap;
-    const roll = mesh(new THREE.CylinderGeometry(c.rollerR, c.rollerR, c.rollerLen, 14), mats.roller);
-    roll.rotation.x = Math.PI / 2; // 轴沿 Z
-    roll.position.set(x, f.topY - c.rollerR, 0);
-    roll.name = `过渡辊${i + 1}`;
-    g.add(roll);
-  }
+  g.name = '过渡输送辊道(InstancedMesh)';
+  const im = createRollerInstanced({
+    r: c.rollerR, len: c.rollerLen, count: c.rollerCount,
+    gap: c.rollerGap, start: c.rollerStart,
+    topY: f.topY, axis: 'z', mat: mats.roller, segments: 14,
+  });
+  g.add(im);
   group.add(g);
+  return im; // joints.rollers 直接 = im(替代原 traverse 收集)
 }
 
 // ---------- ③ 两侧护栏(安全警示黄,沿 X 通长 + 端部短段)----------
@@ -188,7 +191,7 @@ export function createTransitionConveyor(scene) {
   const mats = createMaterials();
 
   addFrame(group, mats);
-  addRollers(group, mats);
+  const rollersIM = addRollers(group, mats);
   addGuardrails(group, mats);
   const gGlass = addStack(group, mats); // 台上过渡夹层单元(返回组)
   addCabinet(group, mats);
@@ -201,10 +204,7 @@ export function createTransitionConveyor(scene) {
 
   // 关节(供骨骼封装 / 动画驱动 / 探针)
   const joints = {};
-  joints.rollers = [];
-  group.traverse((o) => {
-    if (o.name && /^过渡辊\d+$/.test(o.name)) joints.rollers.push(o);
-  });
+  joints.rollers = rollersIM; // 单个 InstancedMesh(原 9 个 mesh 数组)
   joints.glass = gGlass;
 
   return { root: group, joints, scene };

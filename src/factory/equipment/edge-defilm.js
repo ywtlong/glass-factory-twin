@@ -17,6 +17,7 @@
 //      (轴沿 Z)、joints.wheels[2] 除膜磨轮旋转(竖直轴)、joints.glass 玻璃沿 X 往复。
 import * as THREE from 'three';
 import { DEEDGE } from '../../config/equipment-config.js';
+import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -80,26 +81,20 @@ function addBase(group, mats) {
   group.add(g);
 }
 
+// ---------- 立式输送轮(InstancedMesh:count 根橡胶轮合 1 mesh,同步滚动) ----------
+// 性能:玻璃沿 X 移动,圆柱轴沿 Z(滚动方向 = X);主循环 im.rotation.y = t * speed
 function addConveyor(group, mats) {
   const c = DEEDGE.conveyor;
   const g = new THREE.Group();
-  g.name = '立式输送轮(轴沿 Z)';
-  const rollers = [];
-
-  for (let i = 0; i < c.count; i++) {
-    const x = c.start + i * c.gap;
-    const axis = new THREE.Group();
-    axis.name = '输送轮(轴沿 Z)';
-    axis.rotation.x = Math.PI / 2; // 圆柱轴转至沿 Z(水平,滚动方向为 X)
-    const wheel = mesh(new THREE.CylinderGeometry(c.r, c.r, c.len, 14), mats.roller);
-    axis.add(wheel);
-    axis.position.set(x, DEEDGE.frame.topY - c.r, 0); // 轮顶 = 玻璃底缘承载面
-    g.add(axis);
-    rollers.push(wheel);
-  }
-
+  g.name = '立式输送轮(InstancedMesh)';
+  const im = createRollerInstanced({
+    r: c.r, len: c.len, count: c.count,
+    gap: c.gap, start: c.start,
+    topY: DEEDGE.frame.topY, axis: 'z', mat: mats.roller, segments: 14,
+  });
+  g.add(im);
   group.add(g);
-  return rollers;
+  return im;
 }
 
 // ---------- ② 两侧除膜磨轮塔(塔体立柱 + 竖直金刚石磨轮 + 驱动电机) ----------

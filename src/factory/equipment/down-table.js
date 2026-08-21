@@ -14,6 +14,7 @@
 //      joints.flip 吸盘架绕 X 翻转(与 arm 同相联动成取放循环)。
 import * as THREE from 'three';
 import { DOWNTABLE } from '../../config/equipment-config.js';
+import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -85,28 +86,21 @@ function addFrame(group, mats) {
   group.add(g);
 }
 
-// ---------- ② 辊道(橡胶辊 ×N,轴沿 X,顶面 = topY 承载玻璃) ----------
+// ---------- ② 辊道(InstancedMesh:N 根橡胶辊合 1 mesh,同步滚动) ----------
+// 性能:玻璃沿 Z 移动,圆柱轴沿 X(滚动方向 = Z);主循环 im.rotation.x = t * speed
 function addConveyor(group, mats) {
   const f = DOWNTABLE.frame;
   const c = DOWNTABLE.conveyor;
   const g = new THREE.Group();
-  g.name = '辊道(轴沿 X)';
-  const rollers = [];
-
-  for (let i = 0; i < c.rollerCount; i++) {
-    const rz = c.rollerStart + i * c.rollerGap;
-    const axis = new THREE.Group();
-    axis.name = '输送辊(轴沿 X)';
-    axis.rotation.z = Math.PI / 2; // 圆柱轴转至沿 X
-    const roller = mesh(new THREE.CylinderGeometry(c.rollerR, c.rollerR, c.rollerLen, 12), mats.roller);
-    axis.add(roller);
-    axis.position.set(0, f.topY - c.rollerR, rz); // 辊顶面 = topY,与其他线等高
-    g.add(axis);
-    rollers.push(roller);
-  }
-
+  g.name = '辊道(InstancedMesh)';
+  const im = createRollerInstanced({
+    r: c.rollerR, len: c.rollerLen, count: c.rollerCount,
+    gap: c.rollerGap, start: c.rollerStart,
+    topY: f.topY, axis: 'x', mat: mats.roller, segments: 12,
+  });
+  g.add(im);
   group.add(g);
-  return rollers;
+  return im;
 }
 
 // ---------- ③ 北端定位挡块(支脚 + 挡板 + 橡胶缓冲条 + 顶沿警示条) ----------

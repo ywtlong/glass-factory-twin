@@ -26,6 +26,7 @@
 //      (T-041 起由工位玻璃显隐接管:有状态机玻璃时隐藏静态工件)。
 import * as THREE from 'three';
 import { GLUE } from '../../config/equipment-config.js';
+import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 import { brushedMetal, paintedMetal, glassMaterial, rubberMaterial, plasticMaterial } from '../materials.js';
 import { addSpacerFrame } from './spacer-station.js';
 
@@ -76,8 +77,6 @@ function addTable(group, mats) {
   const t = GLUE.table;
   const g = new THREE.Group();
   g.name = '辊道输送台';
-  const rollers = [];
-
   // 两侧长侧板(沿 X,不锈钢)
   const side = mesh(new THREE.BoxGeometry(t.len, 0.14, 0.06), mats.top, { receiveShadow: true });
   side.position.set(0, t.topY - 0.1, -(t.wid / 2 - 0.04));
@@ -102,21 +101,17 @@ function addTable(group, mats) {
     }
   }
 
-  // 输送辊 ×7(轴沿 Z,顶面 = topY 承载中空玻璃单元;轴组 rotation.x=PI/2)
-  for (let i = 0; i < t.rollerCount; i++) {
-    const axle = new THREE.Group();
-    axle.name = `输送辊${i + 1}`;
-    axle.rotation.x = Math.PI / 2; // 圆柱轴 Y → 世界 Z
-    const roller = mesh(new THREE.CylinderGeometry(t.rollerR, t.rollerR, t.rollerLen, 12), mats.rubber);
-    roller.name = '辊体';
-    axle.add(roller);
-    axle.position.set(t.rollerStart + i * t.rollerGap, t.topY - t.rollerR, 0);
-    g.add(axle);
-    rollers.push(roller);
-  }
+  // 输送辊 ×7(InstancedMesh:轴沿 Z,7 根合 1 mesh,主循环 im.rotation.y = t * speed)
+  //   性能:7 根同型 CylinderGeometry 共享,主循环单赋值
+  const rollersIM = createRollerInstanced({
+    r: t.rollerR, len: t.rollerLen, count: t.rollerCount,
+    gap: t.rollerGap, start: t.rollerStart,
+    topY: t.topY, axis: 'z', mat: mats.rubber, segments: 12,
+  });
+  g.add(rollersIM);
 
   group.add(g);
-  return rollers;
+  return rollersIM;
 }
 
 // ---------- ② 中空玻璃单元(下玻璃 + 铝间隔框 + 上玻璃) ----------

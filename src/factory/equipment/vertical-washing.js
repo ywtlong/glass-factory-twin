@@ -15,6 +15,7 @@
 //      joints.fan 干燥风机叶轮旋转。
 import * as THREE from 'three';
 import { VWASH } from '../../config/equipment-config.js';
+import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -67,26 +68,21 @@ function addBase(group, mats) {
   group.add(g);
 }
 
+// ---------- 立式输送轮(InstancedMesh:同型橡胶轮 ×N 同步滚动,玻璃沿 X 移动) ----------
+// 物理:玻璃沿 X 移动,圆柱轴沿 Z(滚动方向 = X);轮顶 = 玻璃底缘承载面
+// 性能:count 根合 1 InstancedMesh,主循环 im.rotation.y = t * speed(轴 Z → 绕 Y 转 = 滚动)
 function addConveyor(group, mats) {
   const c = VWASH.conveyor;
   const g = new THREE.Group();
-  g.name = '立式输送轮(轴沿 Z)';
-  const rollers = [];
-
-  for (let i = 0; i < c.count; i++) {
-    const x = c.start + i * c.gap;
-    const axis = new THREE.Group();
-    axis.name = '输送轮(轴沿 Z)';
-    axis.rotation.x = Math.PI / 2; // 圆柱轴转至沿 Z(水平,滚动方向为 X)
-    const wheel = mesh(new THREE.CylinderGeometry(c.r, c.r, c.len, 14), mats.roller);
-    axis.add(wheel);
-    axis.position.set(x, VWASH.frame.topY - c.r, 0); // 轮顶 = 玻璃底缘承载面
-    g.add(axis);
-    rollers.push(wheel);
-  }
-
+  g.name = '立式输送轮(InstancedMesh)';
+  const im = createRollerInstanced({
+    r: c.r, len: c.len, count: c.count,
+    gap: c.gap, start: c.start,
+    topY: VWASH.frame.topY, axis: 'z', mat: mats.roller, segments: 14,
+  });
+  g.add(im);
   group.add(g);
-  return rollers;
+  return im;
 }
 
 // ---------- ② 两侧刷辊塔(塔体立柱 + 竖直刷辊 + 驱动电机 + 喷淋竖管) ----------
