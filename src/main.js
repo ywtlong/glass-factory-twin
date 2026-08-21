@@ -4137,7 +4137,9 @@ const _factorySysGroups = [
 ].map((s) => s && (s.root || s.group || (typeof s.traverse === 'function' ? s : null)))
   .filter((g) => g && typeof g.traverse === 'function');
 const _equipmentGroups = [
+  // 静齿牙/活塞/螺栓/标尺等静态子部件(可安全合批)
   igpress, autoclave, asrs, lamination,
+  cutting, edging, quench, furnace, washing, downTable, uptable, vwash, deedgem,
 ].map((e) => e && (e.devRoot || e.root)).filter((g) => g && typeof g.traverse === 'function');
 const _autoInstGroups = [..._factorySysGroups, ..._equipmentGroups];
 const _autoInstStat = autoInstanceGroups(_factorySysGroups, { minCount: 4 });
