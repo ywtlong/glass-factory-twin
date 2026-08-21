@@ -247,7 +247,7 @@ function addFurnaceFlue(group, cfg, mats, onPart) {
 
   // 支架(筒体两侧斜撑,锚屋面)
   for (const sx of [-1, 1]) {
-    const brace = mark(new THREE.Mesh(new THREE.BoxGeometry(0.06, fl.stackH * 0.7, 0.06), mats.dark));
+    const brace = mark(new THREE.Mesh(new THREE.BoxGeometry(0.06, stackH * 0.7, 0.06), mats.dark));
     brace.position.set(fl.x + sx * 0.5, fl.roofY + stackH * 0.35, fl.z);
     brace.rotation.z = sx * 0.25;
     g.add(brace); onPart();

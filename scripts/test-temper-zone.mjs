@@ -1,5 +1,5 @@
 // S-07 钢化炉分区着色 —— 纯逻辑测试(零 THREE 依赖,可直接 node 运行)
-// 验证:zoneHeat 分区温度梯度(预热620/高温700/均热720/保温680℃) +
+// 验证:zoneHeat 分区温度梯度(预热550/高温710/均热730/保温680℃) +
 //       zoneIdxAt 分区索引 + heatColorByZone 分区加热色 + 防御性退回 + 向后兼容
 import {
   temperFactor,
@@ -23,7 +23,7 @@ const cfg = {
   hot: { r: 1.0, g: 0.4, b: 0.15 },
   glowBright: 0.12,
 };
-const temps = [620, 700, 720, 680]; // 四分区设定温度
+const temps = [550, 710, 730, 680]; // 四分区设定温度(物理合规后)
 const n = temps.length;
 const span = cfg.furnace.end - cfg.furnace.start; // 17.0
 const zoneW = span / n; // 4.25
@@ -51,9 +51,9 @@ const h3 = zoneHeat(zoneCenterD(3), cfg, temps);
 console.log(`     分区强度: 预热=${h0.toFixed(3)} 高温=${h1.toFixed(3)} 均热=${h2.toFixed(3)} 保温=${h3.toFixed(3)}`);
 assert(h0 < h1 && h1 < h2, '分区强度单调递增(预热<高温<均热)');
 assert(h2 > h3, '均热区最亮、保温区略降(分区梯度)');
-// 均热区(720℃)接近满强度(≈1.0,最高温区)
+// 均热区(730℃)接近满强度(≈1.0,最高温区)
 assert(h2 > 0.95, '均热区强度≈满(>0.95)');
-// 预热区(620℃)明显低于均热区
+// 预热区(550℃)明显低于均热区
 assert(h0 < h2 - 0.3, '预热区显著低于均热区(温差可见)');
 
 // 5. 首分区从冷态(0)升温到该区目标
@@ -88,7 +88,7 @@ assert(col.r >= 0 && col.r <= 1 && col.g >= 0 && col.g <= 1 && col.b >= 0 && col
 const fb = zoneHeat(zoneCenterD(2), cfg, []); // 空数组
 const tfEquiv = temperFactor(zoneCenterD(2), cfg);
 assert(Number.isFinite(fb) && Math.abs(fb - tfEquiv) < 1e-9, '空 temps 退回 temperFactor');
-assert(Number.isFinite(zoneHeat(zoneCenterD(1), cfg, [NaN, 620, 700, 720])), '含 NaN temps 退回 temperFactor(有限值)');
+assert(Number.isFinite(zoneHeat(zoneCenterD(1), cfg, [NaN, 550, 710, 730])), '含 NaN temps 退回 temperFactor(有限值)');
 assert(Number.isFinite(zoneHeat(NaN, cfg, temps)), 'D=NaN 不崩溃(有限值)');
 
 // 10. 向后兼容:原 temperFactor / heatColor 仍可用

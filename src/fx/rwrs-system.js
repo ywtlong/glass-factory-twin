@@ -256,7 +256,7 @@ function buildDownPipe(group, d, colors) {
 // ---------- ② 初期弃流装置 ----------
 function buildInitialDiverter(group, d, colors) {
   if (!d) return 0;
-  const { pos, w, depth, h, name } = d;
+  const { pos, w, depth = d.d, h, name } = d;
   const sub = new THREE.Group();
   sub.position.set(pos.x, 0, pos.z);
   // 主体箱体(立式, GB 50400 §5.3 弃流量 1~3m³)
@@ -309,7 +309,7 @@ function buildInitialDiverter(group, d, colors) {
 // ---------- ③ 雨水过滤装置(砂滤 + 消毒) ----------
 function buildFilterUnit(group, f, colors) {
   if (!f) return 0;
-  const { pos, w, depth, h, name } = f;
+  const { pos, w, depth = f.d, h, name } = f;
   const sub = new THREE.Group();
   sub.position.set(pos.x, 0, pos.z);
   // 砂滤罐(立式圆柱 ¢0.4 h=1.0)
@@ -379,7 +379,7 @@ function buildFilterUnit(group, f, colors) {
 // ---------- ④ 雨水调蓄池(地下混凝土池) ----------
 function buildCistern(group, c, colors) {
   if (!c) return 0;
-  const { pos, w, depth, h, name } = c;
+  const { pos, w, depth = c.depth ?? c.d, h, name } = c;
   const sub = new THREE.Group();
   sub.position.set(pos.x, 0, pos.z);
   // 池壁(四面, 0.06m 厚, 露出地面 0.05m, 总高 h)
@@ -392,7 +392,7 @@ function buildCistern(group, c, colors) {
     { depth, dx: -w / 2, dz: 0, rot: Math.PI / 2 },
   ]) {
     const wall = new THREE.Mesh(
-      new THREE.BoxGeometry(side.w + 0.12, wallH, 0.06),
+        new THREE.BoxGeometry((Number.isFinite(side.w) ? side.w : 0) + 0.12, wallH, 0.06),
       new THREE.MeshStandardMaterial({ color: colors.cisternWall, roughness: 0.7 }),
     );
     wall.position.set(side.dx, wallH / 2 - 0.05, side.dz);
@@ -473,7 +473,7 @@ function buildCistern(group, c, colors) {
 // ---------- ⑤ 雨水回用泵房 ----------
 function buildPumpRoom(group, r, colors) {
   if (!r) return 0;
-  const { pos, w, depth, h, name } = r;
+  const { pos, w, depth = r.d, h, name } = r;
   const sub = new THREE.Group();
   sub.position.set(pos.x, 0, pos.z);
   // 半透墙体(四面 0.04m 厚, 深钢灰)
@@ -484,7 +484,7 @@ function buildPumpRoom(group, r, colors) {
     { depth, dx: -w / 2, dz: 0, rot: Math.PI / 2 },
   ]) {
     const wall = new THREE.Mesh(
-      new THREE.BoxGeometry(side.w + 0.08, h, 0.04),
+      new THREE.BoxGeometry((Number.isFinite(side.w) ? side.w : 0) + 0.08, h, 0.04),
       new THREE.MeshStandardMaterial({
         color: colors.cisternWall, roughness: 0.6, metalness: 0.2, transparent: true, opacity: 0.85,
       }),
@@ -576,7 +576,7 @@ function buildPumpRoom(group, r, colors) {
 // ---------- ⑥ 雨水自控柜 ----------
 function buildControlCabinet(group, c, colors) {
   if (!c) return 0;
-  const { pos, w, depth, h, name } = c;
+  const { pos, w, depth = c.depth ?? c.d, h, name } = c;
   const sub = new THREE.Group();
   sub.position.set(pos.x, 0, pos.z);
   // 柜体
@@ -703,7 +703,7 @@ function buildInfiltrationWell(group, w, colors) {
 
 // ---------- ⑧ 透水铺装区(透水砖 + 网格缝) ----------
 function buildPermeablePaver(group, p, colors) {
-  const { pos, w, depth, name } = p;
+  const { pos, w, depth = p.d, name } = p;
   const sub = new THREE.Group();
   sub.position.set(pos.x, 0.02, pos.z);
   // 透水砖面

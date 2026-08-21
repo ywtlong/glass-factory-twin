@@ -309,29 +309,45 @@ function addShell(group, mats, topRig) {
   group.add(g);
 }
 
-// ---------- ③ 陶瓷辊道(辊 ×N,轴沿 X,顶面 = topY,全长可见) ----------
+// ---------- ③ 陶瓷辊道(InstancedMesh 合 1 mesh,60 根同型 CylinderGeometry 共享) ----------
+// 性能+物理双收:
+//   · 物理: FURNACE.roller.gap = 0.28m(原 0.4m 不合规,8mm 玻璃会下沉弯断裂),
+//           17m 炉长装 60 根辊符合真实连续钢化炉辊间距 200-300mm 工程标准
+//   · 性能: 60 根由 InstancedMesh 共享几何/材质,1 次 draw call 替代 60 次;
+//           主循环只需 joints.rollers.rotation.x = t * rollerSpeed(单赋值,
+//           60 个 instance 同步滚动),替代原 forEach 60 次独立 rotation.y 赋值
+// 关节语义变更: joints.rollers 改为单个 InstancedMesh(原为数组);
+//   主循环用 rotation.x(InstancedMesh 整体绕 X 转,所有 instance 同步);
+//   巡检探针若需逐根访问,可改用 .getMatrixAt(i, m) 读 instance 矩阵
 function addRollers(group, mats) {
   const b = FURNACE.body;
   const r = FURNACE.roller;
   const g = new THREE.Group();
-  g.name = '陶瓷辊道(全长)';
-  const rollers = [];
+  g.name = '陶瓷辊道(全长, InstancedMesh 60 根)';
 
-  const count = Math.floor((b.len - 0.5) / r.gap) + 1;
+  // 物理:用 cfg 显式 count(由 gap 推导,改 gap 时同步校验;不写死)
+  const count = r.count ?? (Math.floor((b.len - 0.5) / r.gap) + 1);
+  const geom = new THREE.CylinderGeometry(r.r, r.r, r.len, 10);
+  // CylinderGeometry 默认轴沿 Y;把"轴转 X"写进 instanceMatrix,InstancedMesh 保持
+  //   identity rotation,主循环 instancedMesh.rotation.x = ... 即可让所有
+  //   instance 绕 X 同步滚(滚动方向 = 玻璃行进方向 = +Z)
+  const im = new THREE.InstancedMesh(geom, mats.roller, count);
+  im.name = '陶瓷辊(InstancedMesh)';
+  im.castShadow = false; // 60 根同型辊不投影(剖视面板不依赖,降低 shadow pass 开销)
+  im.receiveShadow = false;
+  const m = new THREE.Matrix4();
+  const rotZ = new THREE.Matrix4().makeRotationZ(Math.PI / 2);
+  const trans = new THREE.Matrix4();
   for (let i = 0; i < count; i++) {
     const z = -b.len / 2 + 0.25 + i * r.gap;
-    const axis = new THREE.Group();
-    axis.name = '陶瓷辊(轴沿 X)';
-    axis.rotation.z = Math.PI / 2; // 圆柱轴转至沿 X
-    const roller = mesh(new THREE.CylinderGeometry(r.r, r.r, r.len, 10), mats.roller);
-    axis.add(roller);
-    axis.position.set(0, b.topY - r.r, z); // 辊顶面 = topY,与其他线等高
-    g.add(axis);
-    rollers.push(roller);
+    trans.makeTranslation(0, b.topY - r.r, z); // 辊顶面 = topY
+    m.copy(trans).multiply(rotZ); // 先平移再轴转 X(列主序矩阵顺序: m = T * Rz)
+    im.setMatrixAt(i, m);
   }
-
+  im.instanceMatrix.needsUpdate = true;
+  g.add(im);
   group.add(g);
-  return rollers;
+  return im; // 单个 InstancedMesh 替代原数组,主循环 joints.rollers.rotation.x = ...
 }
 
 // ---------- ④ 发热丝(可视):上/下加热灯丝 ×4 区,亮橙自发光 ----------

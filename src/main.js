@@ -1489,9 +1489,9 @@ uptable.setIdle((t, delta) => {
 furnace.setIdle((t) => {
   const fu = FURNACE.idle;
   const wt = FURNACE.wire.tempFactor || { minT: 450, refT: 700, dim: 0.35 };
-  furnace.joints.rollers.forEach((r) => {
-    r.rotation.y = t * fu.rollerSpeed; // 辊在轴组内(轴已转至 X),绕圆柱轴滚动
-  });
+  // 物理+性能:60 根陶瓷辊已合为单个 InstancedMesh(S-物理-钢化辊),
+  //   rotation.x 单次更新让 60 个 instance 同步绕 X 滚动(原 forEach 60 次独立赋值)
+  furnace.joints.rollers.rotation.x = t * fu.rollerSpeed;
   const travel = FURNACE.body.len - FURNACE.glass.len - 1.2;
   furnace.joints.glass.position.z = -FURNACE.body.len / 2 + 0.6 + ((t * fu.feedSpeed) % travel);
   // T-143 分区脉动节拍(各区独立占空比 + 周期 + 相位错开)

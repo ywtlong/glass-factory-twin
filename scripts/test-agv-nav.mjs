@@ -38,14 +38,14 @@ console.log('① 路径几何(route = [(14,33)→(56,33)→(-45,33)],total = 42+
   ok(near(pLoop.x, 14) && near(pLoop.dir, 1), `dist=286(2×total) → 回到起点 (14,33) dir=1(实际 ${JSON.stringify({ x: +pLoop.x.toFixed(2), dir: pLoop.dir })})`);
 }
 
-console.log('② 巡航推进(初始高位载货、speed=2.2)');
+console.log('② 巡航推进(初始高位载货、speed=1.5 物理合规后)');
 {
   const nav = new AgvNav(cfg);
   const s0 = nav.update(0);
   ok(near(s0.pose.x, 14) && near(s0.speed, cfg.speed), `初始位姿 (14,33)、巡航速度(实际 ${JSON.stringify({ x: +s0.pose.x.toFixed(2), speed: +s0.speed.toFixed(2) })})`);
   ok(near(s0.forkH, cfg.fork.high, 1e-9) && s0.loadVisible === true, `初始货叉高位(0.85)、载货(实际 forkH=${s0.forkH}, load=${s0.loadVisible})`);
   const s1 = nav.update(1);
-  ok(near(s1.dist, 2.2, 1e-9) && near(s1.pose.x, 16.2, 1e-9), `update(1) → dist=2.2、x=16.2(实际 dist=${+s1.dist.toFixed(3)}, x=${+s1.pose.x.toFixed(3)})`);
+  ok(near(s1.dist, 1.5, 1e-9) && near(s1.pose.x, 15.5, 1e-9), `update(1) → dist=1.5、x=15.5(实际 dist=${+s1.dist.toFixed(3)}, x=${+s1.pose.x.toFixed(3)})`);
 }
 
 console.log('③ 装卸事件(load/unload 交替触发、停车动作、货叉节拍、负载显隐)');
