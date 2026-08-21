@@ -4124,15 +4124,23 @@ function animate() {
 }
 // T-102 性能优化:厂级系统静态重复几何自动实例化(同父+同几何+同材质的静态小件
 // 合批成 InstancedMesh,显著降 draw calls;跳过发光材质防 per-instance 动画失效)。
-// 仅处理厂级系统/环境层(名字含"系统/示意/层"的顶层组),核心设备组不碰(有活动部件动画)。
-const _autoInstGroups = [
+// 处理两类:
+//   ① 厂级系统/环境层(系统名含"系统/示意/层"的顶层组);
+//   ② 设备组(齿轮/齿牙/液压缸活塞等静态子部件)—— 设备 update 只动 joints 父组的
+//      transform,不动子 mesh 的矩阵,所以子部件可安全合批;minCount 提到 6 进一步
+//      降低误合批风险。
+const _factorySysGroups = [
   cctvSystem, lightningSystem, accessSystem, networkSystem, emergencyPower,
   paSystem, hvacSystem, lightingSystem, fasSystem, emsSystem, pvSystem,
   andonSystem, gdasSystem, roadTrafficSystem, rwrsSystem,
   fireSafety, envd, visitor, finished, decals, yard,
 ].map((s) => s && (s.root || s.group || (typeof s.traverse === 'function' ? s : null)))
   .filter((g) => g && typeof g.traverse === 'function');
-const _autoInstStat = autoInstanceGroups(_autoInstGroups, { minCount: 4 });
+const _equipmentGroups = [
+  igpress, autoclave, asrs, lamination,
+].map((e) => e && (e.devRoot || e.root)).filter((g) => g && typeof g.traverse === 'function');
+const _autoInstGroups = [..._factorySysGroups, ..._equipmentGroups];
+const _autoInstStat = autoInstanceGroups(_factorySysGroups, { minCount: 4 });
 window.__AUTOINST__ = _autoInstStat; // T-102 调试钩子:自动实例化统计(instanced/removed)
 
 // 全局材质共享缓存(扫描全场景 → 合并同色+同 PBR 参数的 MeshStandardMaterial
@@ -4147,8 +4155,11 @@ window.__MATSHARE__ = _matShareStat; // 调试钩子:合并前总数/共享数/�
 // 相同)"的剩余重复。第一遍在 shareMaterials 前,这些 mesh 的 material uuid
 // 不同被分到不同桶;第二遍在 shareMaterials 后,材质引用已被合并,再分组
 // 时会进入同一桶 → 进一步降 draw call。
-const _autoInstStat2 = autoInstanceGroups(_autoInstGroups, { minCount: 4 });
-window.__AUTOINST2__ = _autoInstStat2; // 第二遍实例化统计
+// 设备组 minCount 提到 6,误合批风险更小(设备子部件动辄 8~50 个齿牙/活塞/螺栓)。
+const _autoInstStat2 = autoInstanceGroups(_factorySysGroups, { minCount: 4 });
+const _autoInstStat2eq = autoInstanceGroups(_equipmentGroups, { minCount: 6 });
+window.__AUTOINST2__ = _autoInstStat2; // 第二遍实例化统计(厂级系统)
+window.__AUTOINST2_EQ__ = _autoInstStat2eq; // 第二遍实例化统计(设备组)
 
 bootDone(); // T-099 加载过程可视化:全部装配完成,淡出加载遮罩进入演示
 animate();
