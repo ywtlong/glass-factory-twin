@@ -227,7 +227,7 @@ bootText('正在构建厂房与产线设备…');
 createEnvironmentMap(scene, renderer); // 环境贴图(IBL):PBR 环境反射,提升金属/玻璃质感(T-005)
 const lights = createLights(scene); // T-057 环境光照:主光(投影)+ 天窗光 ×2 + 室内补光 ×11
 createEnvironment(scene);
-createBuilding(scene);
+const building = createBuilding(scene); // 钢结构厂房(返回 group 供 T-102 自动实例化)
 createLayoutZones(scene); // 厂区布局标识层(产线/仓储/AGV 区域,参数见 config/factory-layout.js)
 createSafetyMarkings(scene); // T-030 厂区安全标识层(墙脚黄黑警示线 + 绿色安全通道 + 人行横道 + 安全出口标识)
 const fireSafety = createFireSafety(scene); // T-122 厂房消防设施(室内消火栓 + 灭火器箱 + 疏散指示 + 应急照明,安监强制项)
@@ -4134,6 +4134,10 @@ const _factorySysGroups = [
   paSystem, hvacSystem, lightingSystem, fasSystem, emsSystem, pvSystem,
   andonSystem, gdasSystem, roadTrafficSystem, rwrsSystem,
   fireSafety, envd, visitor, finished, decals, yard,
+  building, // 钢结构厂房:13 类钢构件(立柱/横梁/桁架),大部分 mesh 数 2-3 个,合批价值有限但能合并相邻跨同型构件
+  harpRacks, // T-108 立式理片笼(钢结构笼体,合并同型立柱/横档/底座)
+  waterPlants, // T-109 三级沉淀池+循环水泵房(同型水泵/管道/阀门)
+  ...bridges, // T-107 过桥输送辊道(4 座桥,各 ~169 mesh,合并同型护栏/支架/底座)
 ].map((s) => s && (s.root || s.group || (typeof s.traverse === 'function' ? s : null)))
   .filter((g) => g && typeof g.traverse === 'function');
 const _equipmentGroups = [
