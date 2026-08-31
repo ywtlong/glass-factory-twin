@@ -78,7 +78,7 @@ function samplePerf() {
 
 function wait(ms) { ab(['wait', String(ms)]); }
 
-console.log(`性能预算基线 · 真实 fps 实测(采样 ${SECS}s / 三档=${DO_TIERS ? '是' : '否'})`);
+console.log(`性能预算基线 · 无头软渲染 fps 采样(采样 ${SECS}s / 三档=${DO_TIERS ? '是' : '否'})`);
 console.log(`目标 host:${BASE}\n`);
 
 // ① 打开 + 就绪检查
@@ -159,7 +159,7 @@ console.log(`══════════════════════�
 
 // ⑥ 写入报告(追加到 docs/performance-report.md,按时间戳留档)
 const ts = new Date().toISOString().slice(0, 19).replace('T', ' ');
-const report = `\n## ${ts} · 真实 fps 实测(采样 ${SECS}s)\n` +
+const report = `\n## ${ts} · 无头软渲染 fps 采样(采样 ${SECS}s)\n` +
   `- 基线档窗口 fps=${baseFps} avg=${base.avgFps} min=${base.minFps} max=${base.maxFps}\n` +
   (perfBase ? `- 静态基线 mesh=${perfBase.meshes} / IM=${perfBase.instanced} / instances=${perfBase.instances} / drawCalls=${perfBase.drawCalls}\n` : '') +
   (DO_TIERS ? results.map((m) => `- ${m.label}: fps=${m.fps} avg=${m.avgFps}\n`).join('') : '') +

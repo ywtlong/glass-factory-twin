@@ -4206,6 +4206,10 @@ function animate() {
   furnaceDoor.update(rawDelta);
 
   controls.update();
+  // A3 性能度量修正:整帧渲染前手动清零统计(配合 renderer.info.autoReset=false),
+  // 使 drawCalls/triangles 累积本帧全部 pass(场景 pass + 后处理链)而非只剩最后一个
+  // 全屏 pass。时机必须在 postfx.render 之前 —— 之后清零会把整帧数据抹掉。
+  renderer.info.reset();
   // T-058 后期处理:暂停状态 → TAA 累积策略;渲染经 composer(开)或直接渲染(关)
   postfx.setPaused(clock.paused);
   postfx.render(rawDelta);

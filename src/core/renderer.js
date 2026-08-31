@@ -19,5 +19,12 @@ export function createRenderer() {
   // 通道(three 按相机复用 transmissionRenderTarget),降采样换性能(肉眼难辨,
   // 60fps 基线保障;精细档位留 T-075 性能档位切换)
   renderer.transmissionResolutionScale = 0.5;
+  // A3 性能度量修正:关闭 info 自动重置。
+  // 原因:项目渲染走 EffectComposer(多 pass),three 默认 renderer.info.autoReset=true
+  // 会在每次 renderer.render() 后清零统计,导致 __PERF__ 读到的 drawCalls/triangles
+  // 只反映最后一个全屏 pass(实测恒为 1/1),完全失真 —— 而 frame 计数不受重置影响
+  // (实测 10706),形成"帧数在涨、draw call 恒为 1"的自相矛盾读数。
+  // 改为手动管理:每帧渲染前由主循环调用 renderer.info.reset(),统计累积整帧全部 pass。
+  renderer.info.autoReset = false;
   return renderer;
 }
