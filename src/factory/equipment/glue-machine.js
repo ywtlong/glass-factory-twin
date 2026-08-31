@@ -527,7 +527,12 @@ function addLevelGauge(group, mats, b, kind) {
     color: fluidColor, roughness: 0.6, metalness: 0.05,
     transparent: true, opacity: lg.fluidAlpha, emissive: fluidColor, emissiveIntensity: 0.15,
   });
-  const fluidGeo = new THREE.PlaneGeometry(w * 0.85, b.h * 0.96);
+  const fluidH = b.h * 0.96;
+  // 几何原点平移到"底部",令 scale.y 从桶底(0)向上增长 —— 否则 PlaneGeometry 以中心为原点,
+  //   液位下半平面会垂到地面下(穿地)。修正后:几何上移 +fluidH/2 使本地区间为 [0, fluidH],
+  //   底部恒锚定桶底,只向上生长,最低点恒 ≥ 桶底高 > 0(不穿地)。
+  const fluidGeo = new THREE.PlaneGeometry(w * 0.85, fluidH);
+  fluidGeo.translate(0, fluidH / 2, 0);
   const fluid = new THREE.Mesh(fluidGeo, fluidMat);
   fluid.castShadow = false;
   fluid.receiveShadow = false;

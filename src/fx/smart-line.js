@@ -57,6 +57,10 @@ function addArrow(group, a, b, size, mat) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.copy(a).add(b).multiplyScalar(0.5);
   mesh.quaternion.setFromUnitVectors(_Y, dir.clone().normalize());
+  // 箭头是地面流向标记,锥轴沿行进方向水平放置 → 锥底圆盘为竖直圆,
+  //   其最低点 = 中心 y - 底半径。原实现中心 y≈cfg.y=0.06,底半径 0.25 → 穿地 -0.19。
+  //   抬升中心到「底半径」高度,使锥底圆盘最低点恰落在 y=0 地坪上(不穿地)。
+  mesh.position.y = Math.max(mesh.position.y, size * 0.5);
   mesh.userData.diagram = true;
   group.add(mesh);
 }

@@ -157,19 +157,24 @@ function addHoses(group, mats) {
   for (let i = 0; i < h.n; i += 1) {
     const hose = mesh(new THREE.CylinderGeometry(h.r, h.r, h.len, 8), mats.hose);
     hose.name = '充气软管';
-    // 自柜体南侧引出,前段下垂至柜高 1/3、末端朝南指向中空线(充气枪压接玻璃边条)
-    hose.rotation.z = Math.PI / 2 + (i % 2 === 0 ? -0.35 : 0.35) * (1 - i / h.n);
-    hose.position.set(c.w * 0.3 + i * 0.14 - c.w * 0.2, c.h * 0.55 - i * 0.05, c.d / 2 + h.len * 0.4);
+    // 自柜体南侧(+Z)引出,水平前伸朝中空线;枪头压接线边玻璃(约 0.9m 高)。
+    // 圆柱默认轴沿 Y,rotation.x=π/2 使其转为沿 Z 水平前伸;再绕 Y 微偏分束。
+    const fan = (i % 2 === 0 ? -1 : 1) * (0.12 + 0.06 * i); // 分束偏角(±0.12~0.30 rad)
+    hose.rotation.x = Math.PI / 2; // 水平沿 Z
+    hose.rotation.y = fan; // 绕 Y 偏转分束
+    const hx = c.w * 0.3 + i * 0.14 - c.w * 0.2;
+    const hy = c.h * 0.55 - i * 0.05; // 自柜体中部偏高引出(保持 > 0.5m)
+    const hz = c.d / 2 + h.len * 0.42; // 前伸出柜体南侧
+    hose.position.set(hx, hy, hz);
     g.add(hose);
     // 充气枪/充气嘴(软管末端,安全橙 —— 压接中空玻璃边条充气孔)
     const tip = mesh(new THREE.CylinderGeometry(h.r * 1.6, h.r * 1.6, 0.09, 8), mats.tip);
     tip.name = '充气枪';
-    tip.rotation.z = hose.rotation.z;
-    tip.position.set(
-      c.w * 0.3 + i * 0.14 - c.w * 0.2 + Math.sin(hose.rotation.z - Math.PI / 2) * h.len,
-      c.h * 0.55 - i * 0.05 - Math.cos(hose.rotation.z - Math.PI / 2) * h.len,
-      c.d / 2 + h.len * 0.4
-    );
+    tip.rotation.x = Math.PI / 2;
+    tip.rotation.y = fan;
+    // 枪头从软管末端沿 +Z 微降至线边玻璃高(保持 > 0,不穿地)
+    const drop = Math.cos(fan) * h.len * 0.06; // 微小俯降(< 0.1m)
+    tip.position.set(hx + Math.sin(fan) * h.len, hy - drop, hz + Math.cos(fan) * h.len * 0.9);
     g.add(tip);
   }
   group.add(g);

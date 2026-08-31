@@ -225,11 +225,15 @@ function addClamp(group, mats) {
   // 压脚组(上下夹紧玻璃边缘,钻孔时固定)
   const feet = new THREE.Group();
   feet.name = '压脚';
+  // 上下压脚须夹持台面高度(topY=0.92)处的玻璃边缘 —— 玻璃中心高 sheet.y≈0.945,
+  //   上压脚在下压侧、下压脚在玻璃下缘托持,二者都锚定于台面高度,禁止落到地面下。
+  const glassY = DRILL.sheet.y; // 玻璃中心高(台面之上)
+  const gapY = (c.gap || 0.07) + c.footH / 2; // 压脚面与玻璃面的间隙换算为中心偏移
   const upperFoot = mesh(new THREE.BoxGeometry(c.footW, c.footH, c.footD), mats.foot);
-  upperFoot.position.set(c.x + 0.1, 0.5, c.z);
+  upperFoot.position.set(c.x + 0.1, glassY + gapY, c.z);
   feet.add(upperFoot);
   const lowerFoot = mesh(new THREE.BoxGeometry(c.footW, c.footH, c.footD), mats.foot);
-  lowerFoot.position.set(c.x + 0.1, -0.5, c.z);
+  lowerFoot.position.set(c.x + 0.1, glassY - gapY, c.z);
   feet.add(lowerFoot);
   g.add(feet);
   group.add(g);

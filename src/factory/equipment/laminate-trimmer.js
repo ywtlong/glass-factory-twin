@@ -144,7 +144,9 @@ function addTrimHead(group, mats) {
   // 刀臂(自箱体下伸至台面边)
   const arm = mesh(new THREE.BoxGeometry(hd.armW, hd.armH, hd.armW), mats.arm);
   arm.name = '修边刀臂';
-  arm.position.y = (g.beamY - hd.h - hd.armH) / 2 + 0.02;
+  // 刀臂须锚定在「横梁(beamY) → 台面边(topY)」区间,中心高取二者中点,
+  //   使臂底正好落在台面(topY=0.92)而不是穿入地面/台体。
+  arm.position.y = (g.beamY + t.topY) / 2;
   head.add(arm);
   // 旋转修边刀(圆盘刃):orient 组把圆盘轴转到沿 Z(竖直圆盘,面对玻璃边),
   //   blade 子网格绕自身轴(局部 Y)旋转 = 世界 Z,演示高速旋切。

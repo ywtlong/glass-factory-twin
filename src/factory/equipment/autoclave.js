@@ -815,14 +815,22 @@ function addPressSystem(group, mats) {
   const tank = mesh(new THREE.CylinderGeometry(p.tank.r, p.tank.r, p.tank.h, 18), mats.door, { castShadow: true });
   tank.position.set(tankX, p.base.h + p.tank.h / 2, 0);
   g.add(tank);
-  // 封头(半球顶/底,压力容器特征)
-  for (const sy of [-1, 1]) {
+  // 封头(压力容器特征):顶为半球顶,底为平底法兰(坐于底座,不垂到地面下)。
+  // 真实立式储气罐底部由裙座/鞍座承托于底座上,并非悬浮的半球底(会穿地)——
+  //   用平底封板代替向下半球,最低点恒 ≥ 0(底座顶面),杜绝穿地。
+  {
     const cap = mesh(new THREE.SphereGeometry(p.tank.r, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mats.door, {
       castShadow: false,
     });
-    cap.rotation.x = sy === 1 ? 0 : Math.PI;
-    cap.position.set(tankX, p.base.h + (sy === 1 ? p.tank.h : 0), 0);
+    cap.rotation.x = 0; // 顶封头(朝上)
+    cap.position.set(tankX, p.base.h + p.tank.h, 0);
     g.add(cap);
+    const basePlate = mesh(new THREE.CylinderGeometry(p.tank.r * 0.96, p.tank.r * 0.96, 0.04, 18), mats.door, {
+      castShadow: false,
+    });
+    basePlate.name = '储气罐平底座';
+    basePlate.position.set(tankX, p.base.h + 0.02, 0); // 坐于底座顶面,不穿地
+    g.add(basePlate);
   }
   // 顶部压力表(表盘朝南,压力容器压力监测)
   const gShell = mesh(new THREE.CylinderGeometry(p.gauge.r, p.gauge.r * 0.8, 0.14, 12), mats.bezel, { castShadow: false });

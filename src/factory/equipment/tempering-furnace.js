@@ -34,7 +34,7 @@ import { brushedMetal, paintedMetal, plasticMaterial } from '../materials.js'; /
 // 不同区因为温度/负荷差异,占空比与相位不同 → 视觉上各区"异步明暗脉动",
 // 一眼可读"独立分区控温"。
 //   入参:t 时间(s,通常自启动以来累加,主循环传)
-const _refTemps = [620, 700, 720, 680]; // FURNACE.thermo.temps(各区设定值,演示用)
+const _refTemps = FURNACE.thermo.temps; // 各区设定值(与 T-048 数显屏/温度曲线同源,避免硬编码漂移)
 //   cfg:FURNACE.wire.pulse 段(periods[N]/phases[N]/onLevel/offLevel/errSpan/baseDuty/enabled)
 //   temps:Number[N] 各区当前温度(℃,与 tempSim.cur 同源)
 //   返回:wirePulse[{ duty, on, level, zoneI }] —— 给主循环消费
