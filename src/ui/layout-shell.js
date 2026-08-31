@@ -22,12 +22,28 @@ export function buildRailCss() {
   return `
   #leftrail,#rightrail{position:fixed;top:0;bottom:0;width:${RAIL_W}px;z-index:4;
     display:flex;flex-direction:column;gap:10px;padding:48px 10px 12px;
-    pointer-events:none;transition:transform .22s ease;}
+    pointer-events:none;transition:transform .22s ease;
+    /* P0-1 视口约束:小视口(高≤700)下展开态面板总高超出 → 栏内滚动代替溢出屏幕;
+       scrollbar-gutter 预留滚动槽防出现/消失时内容跳动;窄高视口才启用,宽屏不受影响 */
+    overflow-y:auto;scrollbar-gutter:stable;overflow-x:hidden;}
+  #leftrail,#rightrail{scrollbar-width:thin;scrollbar-color:var(--scada-line) transparent;}
+  /* 小屏(高≤700)下栏内面板允许收缩到内容最小高度,让滚动条接管:面板 flex-shrink 默认 0
+     (保持固有高度)不变;这里仅收窄 gap 与 padding 争取可视空间 */
+  @media (max-height:700px){
+    #leftrail,#rightrail{gap:6px;padding:44px 8px 8px;}
+  }
   #leftrail{left:0;}
   #rightrail{right:0;}
-  /* 栏内面板(卡片自带底色)作为可交互表面;栏容器与间隙透传 3D 交互 */
-  #leftrail>*,#rightrail>*{pointer-events:auto;flex:0 0 auto;max-width:100%;}
-  /* 收起态:面板区移出视口,仅留把手可见 */
+  /* 栏内面板(卡片自带底色)作为可交互表面;栏容器与间隙透传 3D 交互;
+     P0-1:flex 收缩允许(max-height 约束),面板 body 自身有 max-height/overflow 的不受影响 */
+  #leftrail>*,#rightrail>*{pointer-events:auto;flex:0 1 auto;max-width:100%;min-height:0;}
+  /* 收起态:面板区移出视口,仅留把手可见;
+     P0-4:面板本体随 transform 移出屏幕但仍可命中/进 Tab 序 —— 收起时隐藏面板
+     (visibility 不触发重排,比 display 更稳,过渡动画不被打断);把手自身不在子面板选择器内,不受影响 */
+  #leftrail.collapsed,#rightrail.collapsed{visibility:visible;}
+  #leftrail.collapsed>*,#rightrail.collapsed>*{visibility:hidden;}
+  #leftrail.collapsed>.rail-handle,#rightrail.collapsed>.rail-handle{visibility:visible;}
+  /* 钉住/peek 展开态(无 collapsed 类)面板自然可见,无需额外规则 */
   #leftrail.collapsed{transform:translateX(-${RAIL_W - HANDLE_W}px);}
   #rightrail.collapsed{transform:translateX(${RAIL_W - HANDLE_W}px);}
   /* 钉住态强制展开;U-11-04:移除原「collapsed:hover 整栏展开」,改由屏边 .rail-trigger 触发 */
@@ -49,7 +65,9 @@ export function buildRailCss() {
   .rail-handle b{font-weight:600;color:var(--scada-text-soft);}
   #bottomdock{position:fixed;left:50%;transform:translateX(-50%);bottom:8px;z-index:4;
     display:flex;flex-wrap:wrap;justify-content:center;gap:8px;row-gap:6px;align-items:flex-end;
-    width:max-content;max-width:calc(100vw - 16px);pointer-events:none;}
+    width:max-content;max-width:calc(100vw - 16px);pointer-events:none;
+    /* P0-2 视口约束:换行后容器仍以视口为硬上限,内部子条限宽自适应(见 control-bar) */
+    max-height:calc(100vh - 120px);overflow-y:auto;}
   #bottomdock>*{pointer-events:auto;}
   #bottomdock .dock-sep{width:1px;align-self:stretch;min-height:30px;
     background:var(--scada-line);opacity:.5;margin:3px 2px;}
@@ -70,12 +88,22 @@ export function createLayoutShell() {
   document.body.append(leftRail, rightRail, bottomDock);
 
   // ---------- 把手(点击=钉住/取消钉住;悬停临时展开由 CSS 处理) ----------
+  // P0-4:aria-hidden 随收起/展开同步(收起态面板视觉隐藏,辅助技术同步跳过)
+  function syncRailAria(rail) {
+    const collapsed = rail.classList.contains('collapsed');
+    rail.querySelectorAll(':scope > *:not(.rail-handle)').forEach((p) => {
+      p.setAttribute('aria-hidden', collapsed ? 'true' : 'false');
+    });
+  }
   const mkHandle = (rail, label) => {
     const h = document.createElement('div');
     h.className = 'rail-handle';
     h.innerHTML = `<b>${label}</b>`;
     h.title = `点击钉住/取消钉住${label};悬停临时展开`;
-    h.addEventListener('click', () => rail.classList.toggle('pinned'));
+    h.addEventListener('click', () => {
+      rail.classList.toggle('pinned');
+      syncRailAria(rail);
+    });
     rail.appendChild(h);
     return h;
   };
@@ -104,12 +132,17 @@ export function createLayoutShell() {
     el.style.left = el.style.top = el.style.right = el.style.bottom = 'auto';
     el.style.zIndex = 'auto';
     el.style.margin = '0';
+    // P0-2:同步清除居中定位残留的 transform(如 translateX(-50%)),
+    // 否则子元素进入栏/台后仍按自身宽度一半左移,导致越界(controlbar L=-361 案例)
+    el.style.transform = '';
   }
   function mountSide(panelRoot, side) {
     stripFixed(panelRoot);
     panelRoot.style.width = '100%';
     panelRoot.style.pointerEvents = 'auto';
     (side === 'left' ? leftRail : rightRail).appendChild(panelRoot);
+    // P0-4:挂载时即按当前收起态同步 aria(默认收起 → 面板 aria-hidden=true)
+    syncRailAria(side === 'left' ? leftRail : rightRail);
   }
   function mountBottom(barRoot) {
     stripFixed(barRoot);

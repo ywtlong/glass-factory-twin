@@ -36,6 +36,10 @@ export function buildControlBarCss() {
     '#controlbar button.armed{background:var(--scada-red);border-color:var(--scada-red);color:#fff;font-weight:600;}' +
     '#controlbar button.off{opacity:.45;}' +
     '#controlbar.collapsed .cb-body{display:none;}' +
+    // P0-2 视口钳制:cb-body 换行时总宽不得超过视口(容器 max-width 已由 bottomdock 钳制,
+    // 这里让 body 自身也限宽,组内条目 min-width:0 允许收缩,防止 max-content 撑破视口左缘)
+    '#controlbar .cb-body{max-width:calc(100vw - 24px);min-width:0;}' +
+    '#controlbar .cb-body>*{min-width:0;}' +
     // U-11-10:窄视口单行化
     '#controlbar .cb-more{display:none;}' +
     '@media (max-height:640px){' +
@@ -63,7 +67,7 @@ export function createControlBar({ clock, camera, controls, homeView, tour, foll
   root.id = 'controlbar';
   root.style.cssText =
     'position:fixed;left:50%;transform:translateX(-50%);bottom:8px;z-index:4;' +
-    'user-select:none;max-width:calc(100vw - 16px);';
+    'user-select:none;max-width:calc(100vw - 16px);min-width:0;';
   root.innerHTML =
     '<div class="cb-head" style="display:flex;align-items:center;justify-content:space-between;gap:10px;' +
     'background:var(--scada-bg);border:1px solid var(--scada-line);border-radius:var(--scada-radius);' +

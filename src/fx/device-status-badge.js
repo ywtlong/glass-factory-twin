@@ -211,3 +211,62 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.quadraticCurveTo(x, y, x + r, y);
   ctx.closePath();
 }
+
+// ---------- V2-09 全局状态色 / 高级灰(ISA-101,纯函数,node 可测) ----------
+// 与设备徽章 4 态同源(同一状态词 run/idle/warn/alarm),但按 ISA-101 高表现 HMI
+// 语义定义"面板级"呈现层:
+//   · 正常态(IDLE/RUN)= 大面积极低饱和高级灰,不抢视觉(降噪);
+//   · 异常态(WARN/FAULT)= 彩色高亮,集中警报。
+// 注意:3D 徽章侧 RUN 用绿 #5ad06a(物理场景可读性),而 ISA-101 面板级 RUN 规范为蓝
+// #3b82f6 —— 二者是"同一个状态词"的两种呈现层,由 mapBadgeToPanel 做语义映射,保持同源。
+
+// 面板级 4 态色码表(ISA-101 高级灰语义,导出供断言)
+export const PANEL_STATUS_COLORS = {
+  idle:  '#565b64', // IDLE  待机 — 高级灰
+  run:   '#3b82f6', // RUN   运行 — ISA-101 蓝
+  warn:  '#eab308', // WARN  警示 — 黄
+  alarm: '#ef4444', // FAULT 报警 — 红
+};
+
+// 4 态归一:仅接受 run/idle/warn/alarm,非法/空 一律回退 idle
+export function normalizeStatusCls(cls) {
+  if (cls === 'run' || cls === 'idle' || cls === 'warn' || cls === 'alarm') return cls;
+  return 'idle';
+}
+
+// 返回 4 态色码表副本(导出供断言;返回副本避免外部误改源)
+export function statusColorMap() {
+  return { ...PANEL_STATUS_COLORS };
+}
+
+// 是否异常态(warn/alarm 为异常,idle/run 为正常);非法回退 idle → 非异常
+export function isException(statusCls) {
+  const n = normalizeStatusCls(statusCls);
+  return n === 'warn' || n === 'alarm';
+}
+
+// 3D 徽章 cls → 面板级色码(同源:同一状态词、同一色码表;非法回退 idle)
+// 返回 { cls: 面板归一态, color: 面板级色码 }
+export function mapBadgeToPanel(cls) {
+  const n = normalizeStatusCls(cls);
+  return { cls: n, color: PANEL_STATUS_COLORS[n] };
+}
+
+// 高级灰判定(纯函数)。输入各面板状态 {panelId: statusCls},输出每面板:
+//   { cls, dim: boolean, accent: color }
+//  · 正常态(idle/run)→ dim=true(进入高级灰、低饱和)，accent=该态色(低强度边缘/描边);
+//  · 异常态(warn/alarm)→ dim=false(不被灰化、保留高亮)，accent=彩色(黄/红)集中警报。
+// 非法输入防御:非对象/空 → {}。
+export function applyAdvancedGray(panelStatusMap) {
+  const out = {};
+  const src = panelStatusMap && typeof panelStatusMap === 'object' ? panelStatusMap : {};
+  for (const key of Object.keys(src)) {
+    const n = normalizeStatusCls(src[key]);
+    out[key] = {
+      cls: n,
+      dim: !isException(n),
+      accent: PANEL_STATUS_COLORS[n],
+    };
+  }
+  return out;
+}

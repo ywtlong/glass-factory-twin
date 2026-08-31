@@ -15,16 +15,35 @@
 //      refresh(snap) 由主循环 0.25s 节流调用(列表/徽标实时刷新)。
 // 语义:无报警时徽标绿色"运行正常";有未确认报警时徽标红色闪烁(异常闪烁);
 // 样式走 T-054 统一主题变量(var(--scada-*),唯一数据源 config/ui-theme.js)。
-export function createAlarmPanel() {
-  const root = document.createElement('div');
-  root.id = 'alarmpanel';
-  root.style.cssText =
-    'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:2;' +
-    'width:520px;max-width:72vw;max-height:calc(100vh - 56px);user-select:none;' +
+// V2-03 报警面板移到顶右横幅区(最高优先级信息置顶):从底部中央改为顶部右侧横幅,
+// 不再与底部 dock 争抢,符合 ISA-101「集中警报 + 高优先级置顶」惯例;顶部中央留给品牌栏/上下文条。
+// 纯函数供 node 断言(P0 度量:顶右锚定 + 不与 dock 同区)。
+export function buildAlarmPlacement() {
+  return {
+    top: 56,       // 顶部固定,避开品牌栏(top:12)/提示条(top:54)
+    right: 12,     // 顶右锚点
+    zIndex: 5,     // 高于边缘栏(4)/设备面板(3),低于上下文条(7)/模态(20)
+    width: 520,
+    maxWidth: '72vw',
+    maxHeight: 'calc(100vh - 56px)',
+  };
+}
+export function buildAlarmCssText() {
+  const p = buildAlarmPlacement();
+  return (
+    'position:fixed;top:' + p.top + 'px;right:' + p.right + 'px;z-index:' + p.zIndex + ';' +
+    'width:' + p.width + 'px;max-width:' + p.maxWidth + ';max-height:' + p.maxHeight + ';user-select:none;' +
     'display:flex;flex-direction:column;overflow:hidden;' +
     'background:var(--scada-bg-strong);border:1px solid var(--scada-line-strong);border-radius:var(--scada-radius);' +
     'padding:6px 10px 7px;color:var(--scada-text);font:12px var(--scada-font);' +
-    'letter-spacing:.5px;box-shadow:var(--scada-shadow);';
+    'letter-spacing:.5px;box-shadow:var(--scada-shadow);'
+  );
+}
+
+export function createAlarmPanel() {
+  const root = document.createElement('div');
+  root.id = 'alarmpanel';
+  root.style.cssText = buildAlarmCssText();
   root.innerHTML =
     '<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">' +
     '<span style="color:var(--scada-orange);font-weight:600;letter-spacing:1px;">⚠ 报警系统</span>' +
@@ -34,7 +53,7 @@ export function createAlarmPanel() {
     'font-size:11px;color:var(--scada-green-bright);">● 运行正常</span>' +
     '</div>' +
     '<div id="allist" style="border-top:1px solid var(--scada-line-soft);padding-top:4px;' +
-    'min-height:20px;overflow-y:auto;max-height:calc(100vh - 128px);"></div>';
+    'min-height:20px;overflow-y:auto;flex:1 1 auto;"></div>';
   document.body.appendChild(root);
 
   const cs = document.createElement('style');

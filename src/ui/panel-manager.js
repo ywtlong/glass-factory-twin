@@ -47,6 +47,11 @@ export function buildPanelCss() {
     '.panel-card.role-hide{display:none !important;}' +
     // U-11-03 上下文过滤:选中设备后非相关面板淡出聚焦(保持 DOM 与状态,退出即恢复)
     '.panel-card.ctx-dim{opacity:.14;pointer-events:none;transition:opacity .25s ease;}' +
+    // V2-04 上下文过滤让位:非相关面板在淡出基础上再"收起 body"真正让出空间
+    // (由 applyContext 加 .ctx-collapse;与 .collapsed 区分 —— 这是上下文态,退出即恢复,
+    //  不写持久化;.ctx-dim 在前保证同时存在时淡化 + 收起叠加生效)
+    '.panel-card.ctx-collapse .panel-body{display:none!important;}' +
+    '.panel-card.ctx-collapse .panel-head{border-bottom:none;margin-bottom:0;}' +
     // U-11-03 上下文条:顶部居中显示当前选中上下文(设备名 + 清除按钮)
     '#contextbar{position:fixed;top:52px;left:50%;transform:translateX(-50%);z-index:7;' +
     'display:none;align-items:center;gap:10px;max-width:70vw;padding:6px 14px;' +
@@ -60,10 +65,20 @@ export function buildPanelCss() {
     '#contextbar .ctx-clear{flex:none;background:transparent;border:none;color:var(--scada-text-dim);' +
     'font:11px/1 var(--scada-font);cursor:pointer;padding:2px 4px;}' +
     '#contextbar .ctx-clear:hover{color:var(--scada-orange);}' +
+    // V2-04 上下文条收边/恢复切换按钮(非相关面板让位 3D 场景的开关)
+    '#contextbar .ctx-collapse-btn{flex:none;background:transparent;border:1px solid var(--scada-line);' +
+    'color:var(--scada-text-dim);font:11px/1 var(--scada-font);cursor:pointer;padding:2px 8px;' +
+    'border-radius:var(--scada-radius-sm);letter-spacing:1px;}' +
+    '#contextbar .ctx-collapse-btn:hover{border-color:var(--scada-cyan);color:var(--scada-cyan);}' +
     // 设置弹层
     '#panelsettings{position:fixed;top:52px;right:12px;z-index:6;width:248px;max-height:70vh;overflow:auto;' +
     'background:var(--scada-bg-strong);border:1px solid var(--scada-line-strong);border-radius:var(--scada-radius);' +
     'box-shadow:var(--scada-shadow);padding:10px 12px 12px;font:12px/1.4 var(--scada-font);color:var(--scada-text);}' +
+    // V2-02 设置弹层下拉态:从齿轮按钮正下方弹出(left/top 由 openSettings 动态定位),
+    // 优先级高于右栏面板(z-index 6 → 8),不与右栏重叠;down 类用于区分下拉锚定态。
+    // 注意:不可用 top:auto!important 覆盖定位 —— openSettings 动态写入 style.top/left,
+    // 若声明 !important 会压过内联定位,导致下拉框锚定失效(top 回退默认 52px)。改用 z-index 提升。
+    '#panelsettings.ps-dropdown{z-index:8;}' +
     '#panelsettings h4{margin:0 0 8px;color:var(--scada-cyan);font-size:12px;letter-spacing:2px;' +
     'display:flex;align-items:center;justify-content:space-between;}' +
     '#panelsettings .ps-grp{color:var(--scada-text-dim);font-size:10px;letter-spacing:2px;margin:9px 0 3px;}' +
@@ -212,25 +227,56 @@ export function createPanelManager() {
   }
 
   // ---------- U-11-03 上下文过滤(选中设备 → 非相关面板淡出聚焦) ----------
-  // ctx = null 清除;或 { type:'device', id, name, keep:[保持不淡出的面板 id] }。
+  // ctx = null 清除;或 { type:'device', id, name, keep:[保持不淡出的面板 id], collapse?:bool }。
   // 实现:全部已注册面板(含后续注册)实时遍历加/移 ctx-dim 类 —— 只改视觉
   // (opacity + pointer-events),不动显隐/折叠持久化状态,退出上下文即完整恢复,
   // 与用户手动折叠/隐藏互不干扰。
+  // V2-04:collapse=true 时另加 .ctx-collapse,非相关面板"收起 body"真正让出空间
+  // (上下文让位,把 3D 场景最大化;退出即恢复,不写持久化)。
   let context = null;
   let contextBar = null;
 
   function applyContext() {
+    const wantsCollapse = !!(context && context.collapse);
     panels.forEach((p, id) => {
       const root = roots.get(id);
       if (!root) return;
       const dim = !!context && !context.keep.includes(id);
       root.classList.toggle('ctx-dim', dim);
+      // V2-04:上下文让位 —— 非相关面板(且上下文开启 collapse)收起 body
+      root.classList.toggle('ctx-collapse', wantsCollapse && dim);
     });
     if (contextBar) {
       contextBar.style.display = context ? 'flex' : 'none';
       if (context) {
         const n = contextBar.querySelector('.ctx-name');
         if (n) n.textContent = context.name;
+      }
+      // 上下文条:开启让位时显示"仅本设备"切换按钮(collapse 开/关)
+      const collapseBtn = contextBar.querySelector('.ctx-collapse-btn');
+      if (collapseBtn) {
+        collapseBtn.textContent = wantsCollapse ? '🡒 恢复全局' : '🡒 收边让位';
+        collapseBtn.title = wantsCollapse ? '退出收边,恢复全局面板' : '收起非相关面板,让位 3D 场景';
+        collapseBtn.style.color = wantsCollapse ? 'var(--scada-green-bright)' : 'var(--scada-text-dim)';
+      }
+    }
+    // P1-1 顶部条互斥:contextbar(top:52 z7)与 keyhintbar(top:54 z2)同位叠加,
+    // 上下文条激活时提示条让位隐藏(display:none),退出上下文自动恢复原显示。
+    // 纯视觉让位:不触碰 help-system 内部 interacted/faded 状态,H 键帮助浮层不受影响。
+    if (typeof document !== 'undefined') {
+      const hint = document.getElementById('keyhintbar');
+      if (hint) {
+        if (context) {
+          if (hint.dataset.ctxHidden !== '1') {
+            hint.dataset.ctxHidden = '1';
+            hint.dataset.prevDisplay = hint.style.display || '';
+            hint.style.display = 'none';
+          }
+        } else if (hint.dataset.ctxHidden === '1') {
+          hint.style.display = hint.dataset.prevDisplay || '';
+          delete hint.dataset.ctxHidden;
+          delete hint.dataset.prevDisplay;
+        }
       }
     }
   }
@@ -242,6 +288,7 @@ export function createPanelManager() {
       id: String(ctx.id || ''),
       name: String(ctx.name || ctx.id || ''),
       keep: Array.isArray(ctx.keep) ? ctx.keep.map(String) : [],
+      collapse: !!ctx.collapse,
     };
     if (!contextBar && typeof document !== 'undefined') {
       contextBar = document.createElement('div');
@@ -249,8 +296,14 @@ export function createPanelManager() {
       contextBar.innerHTML =
         '<span class="ctx-tag">上下文</span>' +
         '<span class="ctx-name"></span>' +
+        '<span class="ctx-collapse-btn" role="button" tabindex="0" title="收起非相关面板,让位 3D 场景"></span>' +
         '<button class="ctx-clear" title="清除上下文,恢复全局面板">✕ 清除</button>';
       contextBar.querySelector('.ctx-clear').addEventListener('click', () => setContext(null));
+      contextBar.querySelector('.ctx-collapse-btn').addEventListener('click', () => {
+        if (!context) return;
+        context = { ...context, collapse: !context.collapse };
+        applyContext();
+      });
       document.body.appendChild(contextBar);
     }
     applyContext();
@@ -324,6 +377,20 @@ export function createPanelManager() {
     if (settingsEl) { closeSettings(); return; }
     settingsEl = document.createElement('div');
     settingsEl.id = 'panelsettings';
+    // V2-02 设置弹层改下拉:从齿轮按钮正下方弹出(锚定按钮 right 边缘 + bottom 边缘),
+    // 不再 fixed 右上盖住右栏面板;超出视口底部则上移回弹。
+    const gear = document.querySelector('.brand-gear');
+    if (gear && typeof document !== 'undefined') {
+      const gr = gear.getBoundingClientRect();
+      settingsEl.classList.add('ps-dropdown');
+      let left = gr.right - 248; // 右缘对齐齿轮右缘(默认宽 248)
+      left = Math.max(8, Math.min(innerWidth - 248 - 8, left));
+      let top = gr.bottom + 6;
+      const estH = 70 * 8; // 估算最大高度(70vh),超视口回弹
+      if (top + estH > innerHeight) top = Math.max(8, gr.top - estH);
+      settingsEl.style.left = `${Math.round(left)}px`;
+      settingsEl.style.top = `${Math.round(top)}px`;
+    }
     document.body.appendChild(settingsEl);
     renderSettings();
   }
@@ -350,8 +417,10 @@ export function createPanelManager() {
       panelCount: panels.size,
       list: list(),
       settingsOpen: !!settingsEl,
-      context: context ? { type: context.type, id: context.id, name: context.name, keep: context.keep.slice() } : null,
+      settingsDropdown: !!settingsEl && settingsEl.classList.contains('ps-dropdown'),
+      context: context ? { type: context.type, id: context.id, name: context.name, keep: context.keep.slice(), collapse: !!context.collapse } : null,
       dimmedIds: context ? list().filter((p) => !context.keep.includes(p.id) && p.visible).map((p) => p.id) : [],
+      collapsedIds: context ? list().filter((p) => !context.keep.includes(p.id) && p.visible).map((p) => p.id) : [],
       role: role ? { id: role.id, name: role.name, show: role.show.slice() } : null,
       roleHiddenIds: role ? list().filter((p) => !role.show.includes(p.id) && p.visible).map((p) => p.id) : [],
     };

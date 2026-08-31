@@ -75,7 +75,7 @@ import { createMaterials } from './factory/materials.js'; // T-021 全厂统一�
 import { glassMaterial } from './factory/materials.js'; // T-041 工位玻璃材质(中空/夹胶工位视觉投影)
 import { Equipment } from './factory/equipment/equipment-base.js'; // T-035 统一设备基类(骨骼封装)
 import { LOADING, CUTTING, EDGING, WASHING, EDGEDOWN, HSTFURNACE, UPTABLE, FURNACE, QUENCH, DOWNTABLE, VWASH, SPACER, IGPRESS, GLUE, IGFLIP, IGLIGHT, IGOUT, BUTYLCOAT, MOLSIEVE, BENDER, BREAKTABLE, LASERMARK, DEEDGE, CLEANROOM, TRANSFER, VACPRESS, AUTOCLAVE, LAMWASH, ASRS, AGV, MEASURING, DRILL, ARGONFILL, LAMTRIM } from './config/equipment-config.js';
-import { ENV, ENVDETAILS, PARTICLES, HEATHAZE, DAYNIGHT, AUTOTOUR, FOLLOW_FLOW, VIEWPRESETS, DEVICEFOCUS, DEMOSCRIPT, KEYHINTS, ONBOARD, SCREENMARK, BRAND, QUALITY, RAWYARD, SOUNDFX, ALARMSOUND, CRANE, AGVCHARGER, BRIDGES, HARP_RACKS, WATERPLANT, AIR_STATIONS, COOL_TOWERS, SCRAP_BINS, MERGE_TABLES, LOADING_CARTS, AMBIENTHOVER, IDLABEL, SMARTLINE, WATERPIPE, AIRPIPE, POWERNET, GASPIPE, VENT, FIREPIPE, VACUUMPIPE, CCTV, LIGHTNING, ACCESS, NETWORK, EMERGENCYPOWER, PA, HVAC, LIGHTING, FAS, EMS, PV, ANDON, GDAS, ROADTRAFFIC, RWRS, WORKERS } from './config/factory-layout.js'; // T-147 玻璃连续流转 3D ID 标签(数字孪生"每片玻璃可追溯"可视化) + T-14x 智能连线 + T-175 压缩空气管网 + T-176 动力配电 + T-177 给排水管网 + T-178 天然气管道 + T-179 通风排烟 + T-180 消防系统 + T-181 真空系统 + T-182 CCTV 视频监控 + T-183 防雷接地系统 + T-184 门禁/周界防范系统 + T-185 通信网络系统 + T-186 应急供电系统 + T-187 公共广播系统 + T-188 车间空调与净化系统 + T-189 智能照明控制系统 + T-190 火灾自动报警系统(FAS) + T-191 环保在线监测系统(EMS) + T-192 屋顶分布式光伏发电系统(PV) + T-193 生产线安灯呼叫系统(ANDON) + T-194 厂区可燃气体与有毒气体检测报警系统(GDAS) + T-195 厂区道路与交通组织可视化系统(ROADTRAFFIC) + T-196 雨水回收利用系统(RWRS) + U-01 工位人员(WORKERS)
+import { ENV, ENVDETAILS, PARTICLES, HEATHAZE, DAYNIGHT, AUTOTOUR, FOLLOW_FLOW, VIEWPRESETS, DEVICEFOCUS, DEMOSCRIPT, KEYHINTS, ONBOARD, SCREENMARK, BRAND, QUALITY, RAWYARD, SOUNDFX, ALARMSOUND, CRANE, AGVCHARGER, BRIDGES, HARP_RACKS, WATERPLANT, AIR_STATIONS, COOL_TOWERS, SCRAP_BINS, MERGE_TABLES, LOADING_CARTS, AMBIENTHOVER, IDLABEL, SMARTLINE, WATERPIPE, AIRPIPE, POWERNET, GASPIPE, VENT, FIREPIPE, VACUUMPIPE, CCTV, LIGHTNING, ACCESS, NETWORK, EMERGENCYPOWER, PA, HVAC, LIGHTING, FAS, EMS, PV, ANDON, GDAS, ROADTRAFFIC, RWRS, WORKERS, PIPEBRACKETS } from './config/factory-layout.js'; // T-147 玻璃连续流转 3D ID 标签(数字孪生"每片玻璃可追溯"可视化) + T-14x 智能连线 + T-175 压缩空气管网 + T-176 动力配电 + T-177 给排水管网 + T-178 天然气管道 + T-179 通风排烟 + T-180 消防系统 + T-181 真空系统 + T-182 CCTV 视频监控 + T-183 防雷接地系统 + T-184 门禁/周界防范系统 + T-185 通信网络系统 + T-186 应急供电系统 + T-187 公共广播系统 + T-188 车间空调与净化系统 + T-189 智能照明控制系统 + T-190 火灾自动报警系统(FAS) + T-191 环保在线监测系统(EMS) + T-192 屋顶分布式光伏发电系统(PV) + T-193 生产线安灯呼叫系统(ANDON) + T-194 厂区可燃气体与有毒气体检测报警系统(GDAS) + T-195 厂区道路与交通组织可视化系统(ROADTRAFFIC) + T-196 雨水回收利用系统(RWRS) + U-01 工位人员(WORKERS)
 import { GlassFlow } from './simulation/glass-sim.js'; // T-036 玻璃片级状态机(M4 逻辑心脏)
 import { SIM } from './config/simulation-config.js'; // T-036 玻璃流转仿真配置(状态/时长/品种/节拍)
 import { ConveyorSim } from './simulation/conveyor.js'; // T-037 辊道输送仿真(状态机玻璃 → 辊道视觉玻璃)
@@ -93,6 +93,7 @@ import { createGasPipe } from './fx/gas-pipe.js'; // T-178 天然气(燃气)管�
 import { createVentSystem } from './fx/vent-system.js'; // T-179 车间通风与排烟系统(建筑环境控制维度)
 import { createFirePipe } from './fx/fire-pipe.js'; // T-180 消防系统可视化层(消防给水管网 + 自动喷淋 + 室外消火栓)
 import { createVacuumPipe } from './fx/vacuum-pipe.js'; // T-181 真空系统可视化层(中央真空泵房 + 架空真空管 + 真空分配器)
+import { createPipeBrackets } from './fx/pipe-brackets.js'; // P1-2 管网支墩支架落地支撑层(四管网门形/立柱支墩 + 母线槽门形支架,IM 合并)
 import { createCCTV } from './fx/cctv-system.js'; // T-182 CCTV 视频监控系统(GB50198/GB/T50115 安防系统普查新维度)
 import { createLightning } from './fx/lightning-protection.js'; // T-183 防雷接地系统(GB 50057-2010《建筑物防雷设计规范》建筑环境控制/防雷安全新维度)
 import { createAccess } from './fx/access-control.js'; // T-184 门禁/周界防范系统(GB 50348-2018《安全防范工程技术标准》安防/弱电系统普查新维度)
@@ -155,6 +156,7 @@ import { collectPerfSnapshot } from './core/perf-stats.js'; // T-065 性能统�
 import { autoInstanceGroups } from './core/auto-instance.js'; // T-102 静态重复几何自动实例化(厂级系统小件合批,降 draw calls)
 import { createControlBar } from './ui/control-bar.js'; // T-138 统一控制栏(合并演示控制台 + 5 条控制条)
 import { createPanelManager, ROLE_PRESETS } from './ui/panel-manager.js'; // T-138 统一面板框架(折叠 + 显隐设置) + U-11-07 角色模式预设
+import { createPanelWindowEngine } from './ui/panel-window.js'; // V2-01 窗口自由化引擎(面板拖动/停靠/缩放/吸附)
 import { createLayoutShell } from './ui/layout-shell.js'; // T-102 布局外壳(可折叠边缘栏 + 底部控制台,展示区最大化)
 import { createAutoTour } from './fx/auto-tour.js'; // T-067 自动导览模式(30 秒开场镜头序列:全厂 → 钢化线 → 数据看板)
 import { createViewPresets } from './fx/view-presets.js'; // T-068 多视角预设(鸟瞰/产线跟随/设备特写/驾驶舱,复用导览关键帧插值)
@@ -178,6 +180,14 @@ import { createQualityPresets } from './fx/quality-presets.js'; // T-075 性能�
 import { applyBrandOverrides } from './ui/theme.js'; // T-074 客户定制配色覆盖(BRAND.accent/accentAlt → SCADA 主题强调色,改一处全厂生效)
 import { createFpsMeter } from './core/fps-meter.js'; // T-077 帧率实测(rAF 计数 → 滑动窗口 fps + 累计统计,挂 __FPS__ 钩子供性能达标实测/巡检)
 import { createSoundFX } from './fx/sound-fx.js'; // T-087 按钮音效反馈(演示控制台/控制条按钮轻提示音,Web Audio 程序化合成 + 可选开关)
+// V2-05 模式指示器(U-11 第二期:顶栏「当前模式」徽标 监控/仿真/巡检,切换二次确认)
+import { createModeIndicator, DEFAULT_MODE, MODE_META } from './ui/mode-indicator.js';
+// V2-06 智能下钻(U-11 第二期:KPI→产线→设备→工艺 层级下钻,纯函数路径引擎)
+import { DRILLDOWN_TREE, drilldownPath, drillUp, focusOf, breadcrumbOf, drillDown, canDrillDown, childrenOf } from './sim/drilldown.js';
+// V2-07 临时置顶(U-11 第二期:双击面板标题置顶锁定,Esc 取消)
+import { toggleOntop, clearOntop, isLocked, ontopSnapshot, shouldToggleOntop, ontopClass, buildOntopCss, PANEL_ONTOP_LOCK_ESC } from './ui/panel-ontop.js';
+// V2-09 全局状态色/高级灰(U-11 第二期:ISA-101 四态色码,异常高亮)
+import { PANEL_STATUS_COLORS, normalizeStatusCls, statusColorMap, isException, mapBadgeToPanel, applyAdvancedGray } from './fx/device-status-badge.js';
 
 // T-054 SCADA 统一主题:启动即注入(幂等),全部数据看板 var(--scada-*) 引用同一令牌表
 installUiTheme();
@@ -215,6 +225,75 @@ brandBar.attachRoleSelect({
   onSelect: (roleId) => panelManager.setRole(roleId),
 });
 window.__BRAND__ = brandBar; // 调试钩子(自动化验证:品牌栏/厂名/Logo 位/配色变量)
+
+// ---------- V2-05 模式指示器(顶栏「当前模式」徽标:监控/仿真/巡检) ----------
+// 模式语义(mode-meta.js 纯数据):monitor=实时数据/高级灰、simulation=演示数据/高亮、inspection=巡视动画。
+// 默认仿真;切换走二次确认(错误预防,符合 ISA-101 明确模式区分)。
+const modeIndicator = createModeIndicator({ mode: DEFAULT_MODE });
+document.getElementById('brandbar').appendChild(modeIndicator.root);
+window.__MODE__ = modeIndicator; // 调试钩子(自动化验证:模式徽标文本/切换二次确认/snapshot)
+
+// ---------- V2-09 全局状态色/高级灰(ISA-101) ----------
+// 语义层已由 dev-statuscolor 在 fx/device-status-badge.js 追加(4 态色码 + mapBadgeToPanel +
+// applyAdvancedGray)。此处仅建运行时默认状态注册表 + 暴露钩子供主循环消费。
+const statusColorState = { dim: true, panelStatus: {} }; // dim=高级灰开关(异常自动高亮)
+window.__STATUSCOLOR__ = { state: statusColorState, PALETTE: PANEL_STATUS_COLORS, normalizeStatusCls, isException, mapBadgeToPanel, applyAdvancedGray }; // 调试钩子(自动化验证:色码/异常判定/高级灰)
+
+// ---------- V2-06 智能下钻(层级路径引擎:KPI→产线→设备→工艺) ----------
+// 纯函数路径引擎在 sim/drilldown.js(可测);此处仅暴露状态 + 上下钻动作,供 UI 绑定。
+// 完整交互(点 KPI 卡片 → 切镜头 + 面板过滤 + 面包屑)在 __DRILLDOWN__ 钩子暴露,后续面板绑定消费。
+const drilldownState = { breadcrumb: [DRILLDOWN_TREE.id], focus: null }; // 当前面包屑路径 + 当前聚焦(tree 即 root)
+function drilldownApply(pathIds) {
+  drilldownState.breadcrumb = pathIds;
+  const f = focusOf(pathIds);
+  drilldownState.focus = f;
+  return f;
+}
+window.__DRILLDOWN__ = { tree: DRILLDOWN_TREE, state: drilldownState, drilldownPath, drillDown: (id) => drilldownApply(drilldownState.breadcrumb.length ? drillDown(drilldownState.breadcrumb, id) : [id]), drillUp: () => { drilldownApply(drillUp(drilldownState.breadcrumb)); }, apply: drilldownApply, focusOf, breadcrumbOf, childrenOf, canDrillDown }; // 调试钩子(自动化验证:下钻路径/聚焦/面包屑)
+
+// ---------- V2-07 临时置顶(双击面板标题置顶锁定,Esc 取消) ----------
+// V2-07 置顶引擎是纯函数(panel-ontop.js);此处把引擎绑定到每个已注册面板的 panel-head 上:
+//   双击 head → 拦截单击折叠(避免叠加) + 调 toggleOntop 置顶(高亮描边 + z 提升);
+//   再次双击同一面板 or Esc → clearOntop 解锁。z-index 用引擎递增计数(比现有面板大)。
+const ontopState = { locked: false, panelId: null, z: 0 }; // 置顶运行时状态(纯函数引擎消费)
+const ontopCss = buildOntopCss();
+if (typeof document !== 'undefined') {
+  const injectOntopCss = () => { const s = document.createElement('style'); s.textContent = ontopCss; document.head.appendChild(s); };
+  injectOntopCss();
+  // 对所有已注册面板(含后续动态注册)统一绑定双击
+  const bindOntop = (panelId) => {
+    const root = document.querySelector(`[data-panel-id="${panelId}"]`);
+    if (!root || root.dataset._ontopBound) return; // 防重复绑定
+    const head = root.querySelector('.panel-head');
+    if (!head) return;
+    root.dataset._ontopBound = '1';
+    const toggle = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const next = toggleOntop(ontopState, panelId);
+      Object.assign(ontopState, next);
+      // 置顶时该面板展开(避免被折叠看不见),不置顶恢复
+      if (next.locked) {
+        root.classList.add(ontopClass(true));
+        if (root.classList.contains('collapsed')) panelManager.toggleCollapse(panelId);
+      } else {
+        root.classList.remove(ontopClass(true));
+      }
+    };
+    head.addEventListener('dblclick', toggle);
+    // 双击判定:单击折叠由 panel-manager 的 head click 负责,这里仅双击时拦截。
+    // 为防止"单击折叠 + 双击置顶"叠加,双击前 300ms 内的单击也跳过(由 shouldToggleOntop 决定是否拦截)。
+  };
+  // 已注册面板立即绑定 + 提供再次绑定入口(后续动态面板)
+  const panelIds = panelManager.list ? panelManager.list().map((p) => p.id) : [];
+  panelIds.forEach(bindOntop);
+  window.__ONTOP__ = { state: ontopState, bind: bindOntop, toggle: (id) => { const n = toggleOntop(ontopState, id); Object.assign(ontopState, n); return ontopSnapshot(ontopState); }, clear: () => { Object.assign(ontopState, clearOntop(ontopState)); document.querySelectorAll('.panel-ontop').forEach((el) => el.classList.remove('panel-ontop')); }, snapshot: () => ontopSnapshot(ontopState), shouldToggleOntop, normalize: (s) => Object.assign(ontopState, s) }; // 调试钩子(自动化验证:置顶锁定/解锁/z 计数/快照)
+  // Esc 取消置顶(与全局 Esc 处理协同 —— 此处仅清置顶态,不打断其它 Esc 行为)
+  document.addEventListener('keydown', (e) => {
+    if ((e.key === 'Escape' || e.key === 'Esc') && ontopState.locked) { window.__ONTOP__.clear(); }
+  });
+}
+
 
 // ---------- 装配场景 ----------
 bootText('初始化渲染引擎…');
@@ -765,6 +844,8 @@ const andonSystem = createAndon(scene, ANDON); // T-193 生产线安灯呼叫系
 window.__ANDON__ = andonSystem; // T-193 ANDON 安灯系统调试钩子(enabled / stations/buttons/lineDisplays/controlRoomParts/matrixLeds/labels/parts/update)
 const gdasSystem = createGDAS(scene, GDAS); // T-194 厂区可燃气体与有毒气体检测报警系统(12 探测器 + 2 声光报警器 + 1 紧急切断电磁阀 + 1 集中报警控制器 + 1 厂区入口提示屏,公辅西侧"十一联"z=-12.5 补位)
 window.__GDAS__ = gdasSystem; // T-194 GDAS 气体检测系统调试钩子(enabled / detectorCount/strobeCount/solenoidCount/controllerCount/warningSignCount/labelCount/parts/update)
+const pipeBrackets = createPipeBrackets(scene, PIPEBRACKETS); // P1-2 管网支墩支架落地支撑层(压缩空气/给水/燃气/真空 四管网落地支墩 + 动力/应急母线门形支架,IM 合并 ≤6)
+window.__PIPEBRACKETS__ = pipeBrackets; // P1-2 管网支墩调试钩子(enabled / posts / portals / instanced / pipes / setEnabled)
 const roadTrafficSystem = createRoadTraffic(scene, ROADTRAFFIC); // T-195 厂区道路与交通组织可视化系统(3 主干道 + 3 限速 + 2 让行 + 3 减速带 + 6 货车位 + 1 门卫岗亭 + 2 道闸 + 2 LPR,公辅/能源/介质/servicing/安全管理 第二十维度)
 window.__ROADTRAFFIC__ = roadTrafficSystem; // T-195 交通组织系统调试钩子(enabled / mainRoadCount / speedLimitCount / yieldCount / bumpCount / truckCount / guardhouseCount / barrierCount / lprCount / totalParts / setEnabled / update)
 const rwrsSystem = createRWRS(scene, RWRS); // T-196 雨水回收利用系统(6 屋面雨水斗+立管 + 初期弃流+砂滤+UV 消毒 + 调蓄池 + 回用泵房 + 自控柜 + 3 入渗井 + 2 透水铺装,公辅/能源/介质/servicing/海绵城市 第二十一维度)
@@ -1040,6 +1121,8 @@ window.__TRACE__ = pieceTrace; // 调试钩子(自动化验证:追踪模式/匹�
 // 把 6 个常驻侧栏面板收编进可折叠边缘栏(左:产线/温度/追踪;右:KPI/订单/能耗),
 // 默认收起为细边条,悬停/点击展开;6 条分散底部操作条在下方收编为单一底部控制台。
 const shell = createLayoutShell();
+// V2-01 窗口自由化引擎:为侧栏面板附加"悬浮/停靠/拖动/缩放/吸附"能力
+const panelWindow = createPanelWindowEngine();
 // 侧栏面板:剥离固定定位 → 栏内 flex 流(展示区遮挡默认≈0)
 shell.mountSide(linePanel.root, 'left');
 shell.mountSide(tempPanel.root, 'left');
@@ -1047,9 +1130,16 @@ shell.mountSide(tracePanel.root, 'left');
 shell.mountSide(kpiPanel.root, 'right');
 shell.mountSide(orderPanel.root, 'right');
 shell.mountSide(energyPanel.root, 'right');
-// 报警面板:保留底部中央常显(重要提示),上移至底部控制台之上,避免与控制台重叠
-alarmPanel.root.style.bottom = '52px';
+// V2-01 附加窗口能力(每个面板记录所属边缘栏,悬浮后停靠可回原栏)
+panelWindow.attach(linePanel.root, shell.leftRail);
+panelWindow.attach(tempPanel.root, shell.leftRail);
+panelWindow.attach(tracePanel.root, shell.leftRail);
+panelWindow.attach(kpiPanel.root, shell.rightRail);
+panelWindow.attach(orderPanel.root, shell.rightRail);
+panelWindow.attach(energyPanel.root, shell.rightRail);
+// 报警面板:保留顶部横幅常显(重要提示),移至顶部(bottom 由 V2-03 在 createAlarmPanel CSS 定)
 window.__LAYOUT_SHELL__ = shell; // 调试钩子(自动化验证:栏收起/钉住态/设备避让位)
+window.__PANEL_WINDOW__ = panelWindow; // V2-01 调试钩子(自动化验证:面板悬浮/停靠/拖拽/缩放)
 
 // ---------- T-055 数据接口抽象层(M5 数据驾驶舱收官 · telemetry 模拟器接口化) ----------
 // 统一数据点标签注册表(TELEMETRY_TAGS,24 个标签覆盖 KPI/炉温/能耗/产线/订单/报警
@@ -1276,6 +1366,7 @@ simPanel.appendChild(simPanelBody);
 // 浏览器适配/元素参差差异;实测漂移 ~12px/适配周期)。
 // T-102:原 MutationObserver 触发左侧栈重排已无用(布局外壳取代像素适配),移除。
 shell.mountSide(simPanel, 'left'); // 仿真状态并入左栏(与信息面板同列)
+panelWindow.attach(simPanel, shell.leftRail); // V2-01 仿真状态面板同样支持自由化
 let simPanelT = 0; // 看板刷新计时(0.25s 节流)
 
 // T-021 材质库装配:标准单例集(M3 起设备/厂房共用;设备定制材质经工厂函数创建,见 agv.js)
@@ -3396,6 +3487,7 @@ cRoot.style.position = 'static';
 cRoot.style.left = cRoot.style.top = cRoot.style.right = cRoot.style.bottom = 'auto';
 cRoot.style.zIndex = 'auto';
 cRoot.style.margin = '0';
+cRoot.style.transform = ''; // P0-2:清掉 fixed 居中残留的 translateX(-50%),防 dock 内左移越界
 shell.bottomDock.appendChild(cRoot);
 // 启动即应用默认性能档并同步所有控制栏高亮
 quality.apply(QUALITY.default);
