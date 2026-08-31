@@ -16,6 +16,12 @@ assert(/#controlbar\.cb-aux-open #cb-auxwrap\{/.test(css), 'U-11-10:cb-aux-open 
 assert(/#controlbar \.cb-more\{display:none;\}/.test(css), 'U-11-10:宽屏下「更多」按钮默认隐藏');
 assert(/#controlbar \.cb-more\{display:inline-flex;\}/.test(css), 'U-11-10:窄视口下「更多」按钮出现');
 
+section('P0-2 控制条视口钳制断言');
+assert(/#controlbar \.cb-body\{max-width:calc\(100vw - 24px\);min-width:0;\}/.test(css),
+  'P0-2:cb-body 应限宽 ≤100vw-24(换行不撑破视口)');
+assert(/#controlbar \.cb-body>\*\{min-width:0;\}/.test(css),
+  'P0-2:cb-body 子组应允许收缩(min-width:0)');
+
 section('DOM 冒烟(需 document)');
 if (typeof document !== 'undefined') {
   const { createControlBar } = await import('../src/ui/control-bar.js');

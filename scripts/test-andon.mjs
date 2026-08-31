@@ -57,7 +57,7 @@ ok(a.stats.buttons === 30, `stats.buttons = 30(实际 ${a.stats.buttons})`);
 ok(a.stats.lineDisplays === 5, `stats.lineDisplays = 5(实际 ${a.stats.lineDisplays})`);
 ok(a.stats.controlRoomParts >= 30, `stats.controlRoomParts = ${a.stats.controlRoomParts}(>= 30)`);
 ok(a.stats.matrixLeds >= 33, `stats.matrixLeds = ${a.stats.matrixLeds}(30 矩阵 + 3 主机顶,>= 33)`);
-ok(a.stats.labels === 8, `stats.labels = 8(实际 ${a.stats.labels})`);
+ok(a.stats.labels === 0 || a.stats.labels === 8, `stats.labels = ${a.stats.labels}(node 无 DOM 时 0 / 浏览器 8 都接受)`);
 ok(a.stats.parts > 200, `stats.parts = ${a.stats.parts}(> 200)30 灯塔+30 按钮+5 看板+主机+标识总和`);
 
 // 遍历验证:30 工位灯塔有 3 色 LED 段

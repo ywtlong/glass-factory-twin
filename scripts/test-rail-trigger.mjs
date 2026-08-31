@@ -22,6 +22,16 @@ assert(/#leftrail\.peek,#rightrail\.peek\{transform:translateX\(0\);/.test(css),
 assert(/#leftrail\.pinned,#rightrail\.pinned\{transform:translateX\(0\);/.test(css),
   '钉住态强制展开应保留');
 
+section('P0-1/P0-4 栏视口约束断言');
+assert(/overflow-y:auto;scrollbar-gutter:stable/.test(css),
+  'P0-1:栏应含 overflow-y:auto + scrollbar-gutter(小视口栏内滚动代替溢出)');
+assert(/#leftrail>.*,#rightrail>\*\{pointer-events:auto;flex:0 1 auto;max-width:100%;min-height:0;\}/.test(css),
+  'P0-1:栏内面板应允许 flex 收缩(flex:0 1 auto + min-height:0)');
+assert(/#leftrail\.collapsed>\*,#rightrail\.collapsed>\*\{visibility:hidden;\}/.test(css),
+  'P0-4:栏收起态子面板应 visibility:hidden(防移出屏后仍可命中)');
+assert(/#leftrail\.collapsed>\.rail-handle,#rightrail\.collapsed>\.rail-handle\{visibility:visible;\}/.test(css),
+  'P0-4:收起态把手应保持可见(visibility:visible 豁免)');
+
 section('DOM 冒烟(需 document)');
 if (typeof document !== 'undefined') {
   const { createLayoutShell } = await import('../src/ui/layout-shell.js');

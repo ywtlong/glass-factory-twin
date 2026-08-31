@@ -1,5 +1,5 @@
 // T-068 多视角预设冒烟测试(node 直跑,零 THREE 零 DOM —— 工厂注入假对象)
-// 验证:① 配置归一化覆盖合并;② VIEWPRESETS 配置 4 预设 id/name 齐备(中文名);
+// 验证:① 配置归一化覆盖合并;② VIEWPRESETS 配置 5 预设 id/name 齐备(中文名);
 //      ③ 默认不飞;④ 未知 id 防御;⑤ 飞行推进(起点→终点插值)+ 到达逐位落位;
 //      ⑥ 飞行中 stop 取消(拖拽语义);⑦ 与导览互斥双向(先停导览 / 导览激活飞行让位);
 //      ⑧ 到达后 update 零开销;⑨ 各预设逐位落位(overview/detail 抽查)。
@@ -47,11 +47,11 @@ console.log('① 配置归一化(部分覆盖合并)');
   ok(out.presets.length === 1, 'overrides 新增数组生效');
 }
 
-console.log('② VIEWPRESETS 配置:4 预设,中文名,坐标口径');
+console.log('② VIEWPRESETS 配置:5 预设,中文名,坐标口径');
 {
-  ok(Array.isArray(VIEWPRESETS.presets) && VIEWPRESETS.presets.length === 4, `预设数 4(实际 ${VIEWPRESETS.presets.length})`);
+  ok(Array.isArray(VIEWPRESETS.presets) && VIEWPRESETS.presets.length === 5, `预设数 5(实际 ${VIEWPRESETS.presets.length})`);
   const ids = VIEWPRESETS.presets.map((p) => p.id).join(',');
-  ok(ids === 'overview,line,detail,cockpit', `id 集合正确(实际 ${ids})`);
+  ok(ids === 'overview,line,detail,cockpit,story-final', `id 集合正确(实际 ${ids})`);
   ok(VIEWPRESETS.presets.every((p) => /[\u4e00-\u9fa5]/.test(p.name || '')), '每个预设名含中文');
   ok(VIEWPRESETS.presets.every((p) => Array.isArray(p.pos) && p.pos.length === 3 && Array.isArray(p.target) && p.target.length === 3), 'pos/target 均为 3 元数组(世界坐标)');
   ok(VIEWPRESETS.fly && VIEWPRESETS.fly.duration > 0, `fly.duration 生效(${VIEWPRESETS.fly.duration}s)`);
@@ -64,7 +64,7 @@ console.log('③ 默认态:不飞 + 预设列表');
   ok(!vp.isFlying(), '初始不飞行');
   const s = vp.snapshot();
   ok(s.flying === false && s.currentId === '', '快照 flying=false + currentId 空');
-  ok(s.presets.length === 4, `快照预设列表 4(实际 ${s.presets.length})`);
+  ok(s.presets.length === 5, `快照预设列表 5(实际 ${s.presets.length})`);
   ok(s.presets[0].name === '鸟瞰' && s.presets[2].name === '设备特写', '预设中文名经快照可读');
   ok(vp.update(0.016) === false, '不飞时 update 返回 false 零开销');
 }
