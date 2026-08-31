@@ -24,7 +24,7 @@
 - [x] **U-07 质检链补全**(现状:灯检台有、其余缺)。新建 src/simulation/qc-chain.js(4 质检站:chipping 崩边自动检测(磨边后)/ dewpoint 中空露点检测(仅中空订单)/ bubble 夹胶气泡目检(仅夹胶订单)/ final 成品合格证贴标(终检);过站判定 = 状态序号 ≥ 检测点 + 线别匹配,每片每站仅检一次(piece.qc 指纹写入片级追踪);判定复用数据中枢 qcResult(94% 合格率,缺陷池崩边/露点/气泡/划伤),独立 mulberry32 种子确定性可复现;一次合格率 firstPassRate = 首检全过完工片 ÷ 完工片(按片累计,与 KPI 良率的 U-03 缺陷配额口径区分));main.js 接线(创建 + 主循环 qcChain.update(glassFlow) + clock.onReset 里 qcChain.reset() + __QCCHAIN__ 钩子)。test-qc-chain 22/22 + 回归 raw-stock 26、production-data 9、glass-sim 18、process-params 34、changeover 32、anomaly-engine 36 零失败;build 通过,bundle index-ByLNyiqW.js;dist 原位更新。下一 USER 项 = U-08。
 - [x] **U-08 成品包装与发运**(现状:成品区静态包装标识)。新建 src/simulation/shipping.js(3 档包装:珍珠棉 ≤3m / 木箱 3~4m / 钢带加固 >4m;完工且终检合格玻璃打包(_packed 指纹防重,终检不合格不打包),pack 记录写玻璃;按订单集货(col.count)满订单 count → 发运单 SH-xxx(编号/订单/客户/包装/数量);事件 onShipment → main.js 桥接 T-195 成品出厂道闸 openBarrier(1, 4000)(杆升起放行 4s 自动复位),完成「原片进厂→成品出厂」全物流闭环);road-traffic.js 加 openBarrier(idx, ms)(barrierStates 每帧平滑趋近目标角 0/-90°,LED 呼吸保留;disabled/无 scene 分支 no-op);main.js 接线(创建 + 主循环 shipping.update(glassFlow, scheduler.orders) + reset 联动 + __SHIPPING__ 钩子)。test-shipping 21/21 + 回归 qc-chain 22、road-traffic 71、raw-stock 26、production-data 9 零失败;build 通过,bundle index-G5ACZAFD.js;dist 原位更新。下一 USER 项 = U-09。
 - [x] **U-09 班制与昼夜生产**(现状:日/夜仅视觉切换)。新建 src/simulation/schedule.js(班次引擎:白班 100% 人员+AGV 1.0× + 天窗光/夜班 60% 人员+AGV 0.7× + 仅工矿灯;交接班 KPI 清零+事件日志条目)+ day-night.js 扩展(夜间联动:speedMul/人员可见性/照明基线)—— docs/improvement-roadmap.md §4.1~4.4。
-- [ ] **U-10 ERP 真实数据驱动**(与 P1 B-101 合并执行)。订单/KPI/设备状态接聚玻 ERP 导出样本(走 T-055 telemetry 抽象层),演示话术升级为"真实 ERP 数据驱动的数字孪生"。
+- [x] ~~**U-10 ERP 真实数据驱动**(与 P1 B-101 合并执行)~~ —— **2026-08-31 由用户明确否决,继续沿用模拟数据演示即可**(从主线移除);U-01~U-09 拟真数据中枢(production-data.js) + telemetry.js(OpcUa/Modbus 桩)基础设施保留,后续若用户改主意可低成本接入。
 - [x] **U-11 数字孪生交互范式重构**(用户指出"大量遮挡,使用不便";现状详见 docs/ux-occlusion-improvement-plan.md §1 取证:8 面板常驻 + 居中引导模态 + 边缘栏 330px×2 占据 52% 视口)。业界对标(3D-Billboard / 上下文敏感 / 角色图层 / 层级下钻 / 展厅模式),落地 17 项分 P0/P1/P2。**P0(4 项)**:U-11-01 展厅模式(X 键净屏,Esc/屏角把手退出——H 键已被帮助系统占用,键位已调整并登记 KEYHINTS) / U-11-02 引导小卡(左下小卡 3s 后收边) / U-11-03 上下文过滤(选中设备后面板自动收边) / U-11-04 边缘栏触发区外移(避让场景误触)。**P1(6 项)**:U-11-05 设备面板 3D 锚定 / U-11-06 设备状态 3D 徽章 / U-11-07 角色模式快捷切换 / U-11-08 镜头叙事预设 / U-11-09 异常聚焦 / U-11-10 dock 单行化。**P2(7 项)**:模式指示器 / 智能下钻 / 临时置顶 / 主题模式 / 设置弹层下拉 / 报警面板顶部化 / 状态色码全局化。**P0+P1 共 10 项已全部落地(2026-08-19):10 项新测试合计 147 断言 + worker 45/45 + production-data 9/9 全绿;build 通过,dist 原位更新;截图基线见 docs/screenshots/。(2026-08-24 复核:showroom-mode/camera-stories/device-badge/alarm-focus/panel-manager 等全部模块存在且测试通过,确认已完成)**
 
 ## P1 · 演示价值导向(与 USER 区互补)
@@ -53,7 +53,7 @@
 
 - P1-4 栏宽 330→300px —— 仅省 30px,屏效收益微小,却会破坏 G 系列截图基线与 test-screen-mark 44 项断言,性价比为负。
 
-**保留(下一轮候选,按此序)**:U-10(最高价值,依赖 ERP 样本数据输入,基础设施 telemetry.js 已成熟含 OpcUa/Modbus 桩)→ B-103 → P2-2 浮窗位置持久化 → P2-3 高空设施机位。回收预算。
+**保留(下一轮候选,按此序)**:B-103 三大卖点镜头打磨 → P2-2 浮窗位置持久化 → P2-3 高空设施机位 → S3 建模真实性(扩到高压釜/智能仓储/合片室等缺操作侧附件的核心设备)。回收预算。
 
 ## P2 · 交付与维护(有余力)
 
