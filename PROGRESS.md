@@ -8,10 +8,14 @@
 
 ---
 
-> **当前指针(2026-08-31 · P1 轮)**:执行 docs/ui-physics-improvement-plan-2026-08-30.md P1 前两项(P1-1 顶部互斥 + P1-2 管网吊架;P1-3/P1-4 留巡检顺带轮)。**P1-1 顶部条互斥**:panel-manager.js applyContext() 内对 #keyhintbar 做让位(上下文激活 → display:none + dataset.ctxHidden='1' + 记忆原 display;清上下文 → 恢复原 display 删标记;不触碰 help-system 内部 faded 状态,H 键帮助浮层不受影响);浏览器探针:开上下文(cutting){hint:none, ctx:flex, flag:1} → 清{hint:block, ctx:none, flag 空} 全过。**P1-2 管网支墩支架**:新 src/fx/pipe-brackets.js(mergeGeometries 预合并"立柱+底座+斜撑+抱箍"单元,每介质 1 个 InstancedMesh;门形支架两立柱+顶横梁+斜撑承载动力/应急两层母线,横梁按较低层 4.0 托举、高层 5.0 穿越=层间横担);factory-layout.js 新 PIPEBRACKETS 段(四介质 air3.4/water3.2/gas2.2/vacuum2.0 + busRings 两层);main.js 全栈接线 5 步缺一不可(import+config+create+__PIPEBRACKETS__ 钩子);scripts/test-pipe-brackets.mjs 38/38(含 y=0 落地锚定矩阵断言);点位与既有浮空吊架半格错开 (i+0.5)/n 防同轴重叠。**闸门:全量回归 151/151(新增 test-pipe-brackets 计入);build ✓ index-CCzeZI0i.js(1027.51 kB);浏览器探针 stats {posts:80, portals:42, instanced:5} IM≤6 ✓,全场景 IM 406(基线 401,+5 ✓),instances 5915(+122);支墩/门形实例 y=0 世界锚地 5/5 IM ✓;G 系列 13 机位重拍 16/16(0 NaN);已部署域名(index-CCzeZI0i.js,__PIPEBRACKETS__/ctxHidden 标记齐全);视觉证据 docs/screenshots/p1-brackets-overview.png + p1-brackets-closeup.png(支墩从地面拔起斜撑托管,漂浮感消除)。**
-> - 改动文件:src/fx/pipe-brackets.js(新 268 行)/ src/config/factory-layout.js(+PIPEBRACKETS 段)/ src/ui/panel-manager.js(applyContext 互斥)/ src/main.js(接线 4 处)/ scripts/test-pipe-brackets.mjs(新 38 断言)。
-> **期间坑**:① 探针 eval 含 `new window.THREE` 引语法错 → 探针字符串必须完整可编译;② "CNC" 不是有效设备键(deviceReg 实际键 cutting/breaktab/agv…),__DEVICE_SELECT__("CNC") 静默无效;③ agent-browser screenshot 相对路径落不到项目 cwd → 用绝对路径;④ Edit 工具替换会吞行尾换行导致相邻语句拼行(gdas 行)→ 编辑后必 grep 复查。
-> **下一候选**:P1-3 探针弹性化 / P1-4 栏宽 300px(巡检顺带轮);P2-1 堆叠 tab / P2-2 浮窗位置持久化 / P2-3 高空设施机位;44+ 文件未提交建议分批 commit。
+> **当前指针(2026-08-31 · 价值重估轮)**:用户要求"全面分析上下文,判断后续任务价值及合理性,重新输出待改进列表并执行改进"。**方法:先取证后评估**(git 债务 / 话术偏差 / 性能度量 / 运行时健康 / telemetry 成熟度五项),再按价值三问判优先级,避免为不空转而发明任务。**已执行三项**:
+> - **A1 Git 债务清算**:取证发现 **65 项变更未入库**(最近提交仍停留"性能优化第六轮",U-01~U-09 / V2-01~V2-09 / P0 / P1 全部未提交)→ 按 6 批入库(文档 / 新模块+配置 / 测试+工具 / main.js+UI / 设备修复+截图 / _attic 清理),工作区归零。
+> - **A3 性能度量修正(本轮最有价值的发现)**:`__PERF__` 的 drawCalls/tri **恒为 1/1 是假值** —— 项目走 EffectComposer 多 pass,three 默认 `renderer.info.autoReset=true` 每次 render 后清零,统计只剩最后一个全屏 pass,与同帧 `frame` 上万自相矛盾。修复:`createRenderer()` 设 `info.autoReset=false` + 主循环在 `postfx.render()` 前 `renderer.info.reset()`。**修复后 drawCalls 1 → 约 1.2~1.5 万 / tri 约 77 万**,远高于 mesh 数(7490)→ 揭示真实瓶颈是**每帧场景被重渲染多遍**(地坪反射 Reflector / 玻璃透射 transmissionRenderTarget / 阴影 pass / 后处理链),**据此改写 B-102 方向**(主战场 = 减少重渲染遍数 + 提高合批率,而非压 mesh 数)。同步统一 performance-report.md 与 measure-fps.mjs 标题口径为"无头软渲染 fps 采样" + 新增第 6 节度量说明。
+> - **A2 演示话术对齐**:取证发现 docs/demo-script.md 与实况 **4 处偏差** —— ① 速查表缺 **G 全流程跟随 / X 展厅模式 / K 炉体升降** 三键;② 多视角 **1-4 漏第 5 机位**(成品收官);③ 控制条描述未按 T-138 三组(演示/视角/画面)更新;④ 报警面板位置表述过时(V2-03 已移顶部右横幅)。已全部修正,并新增 60 秒版 X 净屏环节、5 分钟版第四幕 G 全流程跟随、应急表三条现场处置。
+> **闸门:全量回归 151/151;build ✓ index-DZGPousL.js(1027.54 kB);浏览器探针 drawCalls=14728 / tri=768485 / 支墩 5 IM 同帧确认;console 零 JS 错误;G 系列 13 机位重拍 16/16(0 NaN);已部署(index-DZGPousL.js,__PIPEBRACKETS__/autoReset 标记齐全)。**
+> - 改动文件:src/core/renderer.js(autoReset) / src/main.js(帧前 reset) / docs/demo-script.md / docs/performance-report.md / scripts/measure-fps.mjs / BACKLOG.md。
+> **重估结论(已写入 BACKLOG)**:降级 P1-3(回归零漂移无待修目标)、P2-1(多窗叠放概率低)、B-201(交付期价值);**否决 P1-4 栏宽 330→300**(仅省 30px 却破坏截图基线与 test-screen-mark 44 断言,性价比为负);保留 U-10(最高价值,telemetry.js 已成熟含 OpcUa/Modbus 桩,依赖 ERP 样本输入)→ B-103 → P2-2 → P2-3。
+> **期间坑**:gallery-shots 冷启动连败("noscene")并非会话腐化,而是 agent-browser daemon 未预热 —— 先手动 open 探活一次(`__SCENE__=object`)再跑即通过,比杀 chrome 更快。
 
 ---
 
