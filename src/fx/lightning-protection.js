@@ -28,6 +28,7 @@
 //  ⑦ DOM 缺失返回 group 兜底(node 冒烟安全),标识用 CanvasTexture;
 //  ⑧ 所有构件 userData.diagram 标记 → pick-identify 读作"防雷接地(示意)"而非漂浮。
 import * as THREE from 'three';
+import { makeLabelSprite } from './label-sprite.js';
 
 // ---------- 配置归一化(防御非法/残缺配置,冒烟/探针共用防漂移) ----------
 export function normalizeLightning(cfg) {
@@ -108,36 +109,9 @@ function mark(obj) {
 }
 
 // 标识牌(CanvasTexture → Sprite,始终朝向相机;DOM 缺失返回 null)
+// S1 瘦身:标识牌实现已统一至 src/fx/label-sprite.js(原 31 行本地副本删除,参数等效)
 function makeLabel(text, color) {
-  if (typeof document === 'undefined') return null;
-  const px = 256, py = 64;
-  const cv = document.createElement('canvas');
-  cv.width = px; cv.height = py;
-  const ctx = cv.getContext('2d');
-  const hex = '#' + color.toString(16).padStart(6, '0');
-  const r = 10, x = 3, y = 3, w = px - 6, h = py - 6;
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(14,23,34,0.82)';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = hex;
-  ctx.stroke();
-  ctx.fillStyle = hex;
-  ctx.font = 'bold 26px "Microsoft YaHei", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, px / 2, py / 2 + 1);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.needsUpdate = true;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, toneMapped: false }));
-  sp.scale.set(2.0, 0.5, 1);
-  return sp;
+  return makeLabelSprite(text, color, { fontPx: 26, w: 2, h: 0.5 });
 }
 
 // 支架小件(接闪带沿屋脊 1.5m 间距,落位屋脊 4 边,数量约 2×(L/1.5 + W/1.5))

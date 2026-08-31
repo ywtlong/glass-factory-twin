@@ -14,6 +14,8 @@
 //  ③ DOM 缺失返回 group 兜底(node 冒烟安全),标识用 CanvasTexture(Sprite 始终朝向相机);
 //  ④ 所有构件 userData.diagram 标记 → pick-identify 识别为"动力配电系统(示意)"而非漂浮。
 import * as THREE from 'three';
+import { makeLabelSprite } from './label-sprite.js';
+import { nearestRing } from './pipe-geom.js';
 
 // ---------- 配置归一化(防御非法/残缺配置,冒烟/探针共用防漂移) ----------
 export function normalizePowerNet(cfg) {
@@ -89,49 +91,12 @@ function mark(obj, mat) {
 }
 
 // 标识牌(CanvasTexture → Sprite,始终朝向相机、置顶可读)
+// S1 瘦身:标识牌实现已统一至 src/fx/label-sprite.js(原 31 行本地副本删除,参数等效)
 function makeLabel(text, color) {
-  if (typeof document === 'undefined') return null;
-  const px = 256, py = 64;
-  const cv = document.createElement('canvas');
-  cv.width = px; cv.height = py;
-  const ctx = cv.getContext('2d');
-  const hex = '#' + color.toString(16).padStart(6, '0');
-  const r = 10, x = 3, y = 3, w = px - 6, h = py - 6;
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(14,23,34,0.82)';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = hex;
-  ctx.stroke();
-  ctx.fillStyle = hex;
-  ctx.font = 'bold 30px "Microsoft YaHei", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, px / 2, py / 2 + 1);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.needsUpdate = true;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, toneMapped: false }));
-  sp.scale.set(2.2, 0.55, 1);
-  return sp;
+  return makeLabelSprite(text, color, { w: 2.2, h: 0.55 });
 }
 
 // 矩形环网最近边界点(落点支管由此接入)
-function nearestRing(x, z, r) {
-  const cx = Math.min(Math.max(x, r.xMin), r.xMax);
-  const cz = Math.min(Math.max(z, r.zMin), r.zMax);
-  const dl = x - r.xMin, dr = r.xMax - x, db = z - r.zMin, dt = r.zMax - z;
-  const m = Math.min(dl, dr, db, dt);
-  if (m === dl) return { x: r.xMin, z: cz };
-  if (m === dr) return { x: r.xMax, z: cz };
-  if (m === db) return { x: cx, z: r.zMin };
-  return { x: cx, z: r.zMax };
-}
 
 // 配电室(半透墙体可见内部开关柜阵列)
 function addSubstation(group, room, cfg) {

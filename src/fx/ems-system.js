@@ -64,6 +64,7 @@
 // 落点立管/柜体锚地 minY≈0.1 防场景普查漂浮误报;DOM 缺失返回 group 兜底.
 // =============================================================================
 import * as THREE from 'three';
+import { makeLabelSprite } from './label-sprite.js';
 
 // ---------- 配置归一化(防御非法/残缺配置,冒烟/探针共用防漂移) ----------
 export function normalizeEMS(cfg) {
@@ -164,38 +165,9 @@ function mark(obj) {
 }
 
 // 标识牌工厂(Sprite 始终朝向相机;DOM 缺失返回 null 兜底)
+// S1 瘦身:标识牌实现已统一至 src/fx/label-sprite.js(原 33 行本地副本删除,参数等效)
 function makeLabel(text, color) {
-  if (typeof document === 'undefined') return null;
-  const px = 360, py = 64;
-  const cv = document.createElement('canvas');
-  cv.width = px; cv.height = py;
-  const ctx = cv.getContext('2d');
-  const hex = '#' + color.toString(16).padStart(6, '0');
-  const r = 10, x = 3, y = 3, w = px - 6, h = py - 6;
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(20,24,32,0.92)';
-  ctx.fill();
-  ctx.strokeStyle = hex;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = hex;
-  ctx.font = 'bold 24px "Microsoft YaHei","PingFang SC",sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, px / 2, py / 2);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
-  const sp = new THREE.Sprite(mat);
-  sp.scale.set(2.6, 0.46, 1);
-  return sp;
+  return makeLabelSprite(text, color, { px: 360, bg: 'rgba(20,24,32,0.92)', lineWidth: 2, fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif', fontPx: 24, w: 2.6, h: 0.46 });
 }
 
 // ---------- ① CEMS 烟气监测站房 ----------

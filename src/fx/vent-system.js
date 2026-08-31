@@ -17,6 +17,7 @@
 //  ④ 所有构件 userData.diagram 标记(且名称含"屋面/风口/风管"token)→ pick-identify
 //     识别为"通风与排烟系统(示意)"而非漂浮,场景普查亦豁免漂浮误报。
 import * as THREE from 'three';
+import { makeLabelSprite } from './label-sprite.js';
 
 // ---------- 配置归一化(防御非法/残缺配置,冒烟/探针共用防漂移) ----------
 export function normalizeVentSystem(cfg) {
@@ -80,36 +81,9 @@ function mark(obj) {
 }
 
 // 标识牌(CanvasTexture → Sprite,始终朝向相机、置顶可读)
+// S1 瘦身:标识牌实现已统一至 src/fx/label-sprite.js(原 31 行本地副本删除,参数等效)
 function makeLabel(text, color) {
-  if (typeof document === 'undefined') return null;
-  const px = 256, py = 64;
-  const cv = document.createElement('canvas');
-  cv.width = px; cv.height = py;
-  const ctx = cv.getContext('2d');
-  const hex = '#' + color.toString(16).padStart(6, '0');
-  const rr = 10, x = 3, y = 3, w = px - 6, h = py - 6;
-  ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rr);
-  ctx.arcTo(x + w, y + h, x, y + h, rr);
-  ctx.arcTo(x, y + h, x, y, rr);
-  ctx.arcTo(x, y, x + w, y, rr);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(14,23,34,0.82)';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = hex;
-  ctx.stroke();
-  ctx.fillStyle = hex;
-  ctx.font = 'bold 28px "Microsoft YaHei", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, px / 2, py / 2 + 1);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.needsUpdate = true;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, toneMapped: false }));
-  sp.scale.set(2.6, 0.65, 1);
-  return sp;
+  return makeLabelSprite(text, color, { fontPx: 28, w: 2.6, h: 0.65 });
 }
 
 // ---------- ① 屋脊自然采光通风器(薄型流线型壳体 + FRP 采光防雨板 + 喉口) ----------
