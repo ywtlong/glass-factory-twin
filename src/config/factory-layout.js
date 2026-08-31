@@ -1373,6 +1373,35 @@ export const VACUUMPIPE = {
   labels: true,                // 显示"真空管/真空分配器/真空泵房"标识牌
 };
 
+// P1-2 管网支墩支架(落地支撑可视化层):08-30 物理审计"悬浮组 0 命中"但四套架空管网
+//   (压缩空气 3.4/给水 3.2/回水 2.8/燃气 2.2/真空 2.0)仅挂"顶板夹+抱箍"浮空吊架
+//   (暗示挂屋架,环网距墙 5m 屋架不可见),近景"漂浮无支撑感"。本配置与 pipe-brackets.js
+//   配套,为四管网加"落地立柱+斜撑+抱箍"支墩(每 14m 一处,与浮空吊架半格错开),
+//   为动力母线槽(5.0)/应急母线(4.0)加"门形支架"(层间横担式)。
+//   性能:每介质 1 个 InstancedMesh(几何预合并)→ 4 IM + 母线 1 IM = 5 IM(≤6 预算);
+//   全部构件 userData.diagram 标记,setEnabled 与各介质层联动。真实依据:
+//   02S402《室内管道支架及吊架》图集 / 压缩空气管道支架间距规范 / 母线槽门形支架。
+export const PIPEBRACKETS = {
+  enabled: true,             // 总开关(与各介质层联动切换)
+  postColor: 0x4a5460,       // 钢架灰(支墩立柱)
+  busColor: 0x39424b,        // 母线支架深灰
+  busWidth: 0.5,             // 母线槽宽(门形开口,与 POWERNET.busW 一致)
+  portalHeightPad: 0.12,     // 横梁与母线底间隙
+  postSection: 0.09,         // 立柱截面半宽
+  pipes: [
+    { key: 'air',    y: 3.4, every: 14, radius: 0.06, ring: { xMin: -55, xMax: 55, zMin: -18, zMax: 30 } },
+    { key: 'water',  y: 3.2, every: 14, radius: 0.06, ring: { xMin: -55, xMax: 55, zMin: -18, zMax: 30 } },
+    { key: 'gas',    y: 2.2, every: 14, radius: 0.06, ring: { xMin: -55, xMax: 55, zMin: -18, zMax: 30 } },
+    { key: 'vacuum', y: 2.0, every: 14, radius: 0.06, ring: { xMin: -55, xMax: 55, zMin: -18, zMax: 30 } },
+  ],
+  // 母线门形支架(两层数据:动力母线 y=5.0 / 应急母线 y=4.0,横梁按较低层托举,
+  // 较高层从门形内穿越 —— 与真实"多层母线共用门形支架+层间横担"一致)
+  busRings: [
+    { y: 5.0, every: 14, ring: { xMin: -56, xMax: 56, zMin: -19, zMax: 31 } },
+    { y: 4.0, every: 14, ring: { xMin: -55, xMax: 55, zMin: -18, zMax: 30 } },
+  ],
+};
+
 // T-108/T-110 立式理片笼(Harp Rack):切割后理片缓存(P1-1)+ 钢化后缓存理片笼(P1-3)+
 //  中空线入口配对理片笼(P1-4),全部复用 harp-rack.js(立式分隔贮存架,【真实度 A】,R9/R1/R4)。
 //  与 T-107 过桥串联成完整物流骨架:切后理片(-30,-16.8/-18.8)→切割→磨边桥;钢化下片南
