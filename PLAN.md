@@ -131,10 +131,11 @@ glass-factory-twin/
 
 > 自动化循环转向"1:1 还原真实工厂生产"(U 区)后,新增几何必须受预算约束,避免重蹈 T-086~T-195 末期"为规避空转而无限堆叠静态设施层"的 Goodhart 失效循环。
 
-- **总闸**:场景 mesh 基线 ~10233(U-01 前,T-195 快照)→ 总闸 ≤12000;超出即触发 P1 B-102 性能回收(合并 / LOD / IM 扩面)。
+- **总闸**:场景 mesh 总闸 ≤12000;超出即触发 P1 B-102 性能回收(合并 / LOD / IM 扩面)。**实测基线(2026-08-24,`scripts/measure-fps.mjs` 对 dist 预览采集)**:静态 mesh ≈7492 / InstancedMesh ≈401 / 实例 ≈5793 / 材质 ≈1659。注意:mesh 含**动态在制玻璃**(随仿真态浮动),PROGRESS 统计摘要记录的 ~10325(2026-08-19 U-01+84 等)为满在制玻璃时的峰值;静态几何总和(不含 N 片在制玻璃瞬时)约 7492,二者口径不同,记账时以"静态几何 + 动态在制玻璃峰值"合记并注明口径。
+- **网格口径说明**:`__PERF__` 的 meshes 是**当前时刻**场景树内的网格总数(含动态在制玻璃,随仿真状态波动),故不同时刻读数会浮动(7492~10325 区间均属正常)。预算闸门以**总闸 ≤12000**为硬线,以每次巡检读数直接对比,无需消除动态波动。
 - **USER 区单项净增量 ≤300**:单轮新增几何(如 U-01 工位人员 84 mesh)须优先 InstancedMesh / 合并,净增量 ≤300;本区免 ≤9000 演示档硬性上限(B-102 目标),但预算仍须逐轮核算入账。
 - **P1 B-102 演示档目标**:mesh 压降至 ≤9000 + 低端档位真实 fps(requestAnimationFrame 10s 采样)≥55fps。
-- **真实 fps 探针方法**:浏览器内 `requestAnimationFrame` 采样 10s(排除首帧编译抖动),取中位数帧时长 → fps;经 window.__PERF__ 读取 renderer.info + 场景普查(meshes / instanced / instances)。本沙箱无头 fps 采样不可靠,**须在真实浏览器(Chrome / Edge)实测**,数值记入 PROGRESS 统计摘要。
+- **真实 fps 探针(正式工具)**:`scripts/measure-fps.mjs` —— 浏览器内经 `window.__FPS__.snapshot()` 采样(窗口 fps / 累计 avg / 极值,默认 10s,可 `--secs` 调),同步采集 `window.__PERF__` 静态基线段(mesh / instanced / instances / drawCalls / triangles);`--tiers` 可切 高/中/低 三档对比(测相对关系)。复用历史 `probe-t077.cjs` 证明的稳定采集模式(代理绕过 + 单行 eval 防换行静默失败)。**本沙箱无头 fps 采样不可靠,须在真实浏览器(Chrome / Edge)实测**,数值记入 `docs/performance-report.md` 并按时间戳留档,汇总入 PROGRESS 统计摘要。
 - **核算纪律**:每轮 U 区改动在 PROGRESS 记 mesh 增量(实测 worker 84 / 预算 ≤300 / 总闸 ≤12000),未记账视为违规。
 
 ---
