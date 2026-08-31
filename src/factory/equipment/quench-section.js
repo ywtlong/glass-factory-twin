@@ -27,6 +27,7 @@ import * as THREE from 'three';
 import { QUENCH } from '../../config/equipment-config.js';
 import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 import { brushedMetal, paintedMetal, glassMaterial } from '../materials.js'; // T-021 材质库
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -568,6 +569,19 @@ export function createQuenchSection(scene) {
   addDucts(root, mats);
   const glass = addGlass(root, mats);
   const deflectors = addDeflectors(root, mats, upper); // T-081 导流风板(上随上栅)
+  // S3 建模真实性:操作侧附件(真实急冷段配就地操作台,操作员在此设定风压/风机频率)
+  // 落位栅体西侧(x=-2.8,与钢化炉操作台同侧成列;地面层实测空置)
+  if (q.operator && q.operator.enabled !== false) {
+    const oc = q.operator;
+    const console1 = createOperatorConsole({ label: '急冷段', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '急冷段', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(q.pos.x, 0, q.pos.z);
   if (q.pos.ry) root.rotation.y = q.pos.ry;

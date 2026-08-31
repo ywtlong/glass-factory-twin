@@ -27,6 +27,7 @@
 import * as THREE from 'three';
 import { FURNACE } from '../../config/equipment-config.js';
 import { brushedMetal, paintedMetal, plasticMaterial } from '../materials.js'; // T-021 材质库
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- ① 发热丝分区脉动节拍纯函数(T-143 新增) ----------
 // 真实钢化炉每区独立 PID 控温:热电偶测温 → PID 控制器按偏差输出 0~100%
@@ -735,6 +736,19 @@ export function createTemperingFurnace(scene) {
   addTopHatches(root, mats, top); // T-023 顶部检修口
   addNameplate(root, mats); // T-023 去品牌化铭牌
   addGlow(root);
+  // S3 建模真实性:操作侧附件(真实钢化炉 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位炉体西侧(x=-2.8 地面层实测空置;配电层动力柜在东侧 x=2,分列两侧语义不冲突)
+  if (FURNACE.operator && FURNACE.operator.enabled !== false) {
+    const oc = FURNACE.operator;
+    const console1 = createOperatorConsole({ label: '钢化炉', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '钢化炉', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(f.pos.x, 0, f.pos.z);
   if (f.pos.ry) root.rotation.y = f.pos.ry;
