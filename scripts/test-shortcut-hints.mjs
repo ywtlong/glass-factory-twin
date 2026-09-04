@@ -87,8 +87,8 @@ console.log('⑤ KEYHINTS 配置自洽:键位唯一 / 动作名齐备 / view 与
   ok(acts.every((a) => known.includes(a)), `动作名均在约定集合内(${acts.join(',')})`);
   const views = KEYHINTS.shortcuts.filter((e) => e.view).map((e) => e.view);
   const presetIds = VIEWPRESETS.presets.map((p) => p.id);
-  ok(views.length === 5 && views.every((v) => presetIds.includes(v)), `view 与 VIEWPRESETS 对齐(${views.join(',')} vs ${presetIds.join(',')})`);
-  ok(KEYHINTS.shortcuts.filter((e) => e.view).length === VIEWPRESETS.presets.length, '数字键数 = 预设数(1-5 ↔ 五个机位)');
+  ok(views.length === 7 && views.every((v) => presetIds.includes(v)), `view 与 VIEWPRESETS 对齐(${views.join(',')} vs ${presetIds.join(',')})`);
+  ok(KEYHINTS.shortcuts.filter((e) => e.view).length === VIEWPRESETS.presets.length, '数字键数 = 预设数(1-7 ↔ 七个机位)');
   ok(KEYHINTS.bar.text.includes('H'), `提示条含 H 入口(实际 ${KEYHINTS.bar.text.slice(0, 24)}…)`);
   ok(typeof KEYHINTS.bar.fadedOpacity === 'number' && KEYHINTS.bar.fadedOpacity >= 0 && KEYHINTS.bar.fadedOpacity <= 1, '淡隐透明度在 [0,1]');
 }

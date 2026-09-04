@@ -80,10 +80,58 @@ export function clampToViewport(left, top, w, h) {
   };
 }
 
-export function createPanelWindowEngine() {
+// ---------- 位置持久化(P2-2,纯函数 node 可断言) ----------
+// 布局 = { panelId: { floating, x, y, w, h } };只序列化"悬浮态"窗口的位姿,
+// 停靠态窗口位置由边缘栏决定、不入存储(避免恢复时与栏 flex 流冲突)。
+export const WINDOW_LAYOUT_KEY = 'glass-factory-twin.windowLayout';
+
+export function serializeLayout(layout) {
+  const entries = {};
+  for (const [id, r] of Object.entries(layout || {})) {
+    if (!r || r.floating !== true) continue; // 仅悬浮态持久化
+    entries[id] = {
+      x: Math.round(Number(r.x) || 0),
+      y: Math.round(Number(r.y) || 0),
+      w: Math.round(Number(r.w) || 0),
+      h: Math.round(Number(r.h) || 0),
+    };
+  }
+  return JSON.stringify(entries);
+}
+
+export function parseLayout(str) {
+  if (!str) return {};
+  try {
+    const raw = JSON.parse(str);
+    const out = {};
+    if (raw && typeof raw === 'object') {
+      for (const [id, r] of Object.entries(raw)) {
+        if (!r || typeof r !== 'object') continue;
+        out[id] = {
+          floating: true,
+          x: Number.isFinite(r.x) ? r.x : 0,
+          y: Number.isFinite(r.y) ? r.y : 0,
+          w: Number.isFinite(r.w) && r.w > 0 ? r.w : 0,
+          h: Number.isFinite(r.h) && r.h > 0 ? r.h : 0,
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {}; // 非法 JSON / 隐私模式异常 → 空布局,防整站崩溃
+  }
+}
+
+export function createPanelWindowEngine(opts = {}) {
   const panels = new Map(); // root -> state { dockRail, floating, freeRect, sLeft, sTop, sW, sH }
-  const defaults = normalizeWindowOpts();
+  const defaults = normalizeWindowOpts(opts);
+  const onChange = typeof opts.onChange === 'function' ? opts.onChange : null;
   let cssEl = null;
+
+  function notify() {
+    if (onChange) onChange();
+  }
+
 
   function ensureCss() {
     if (cssEl || typeof document === 'undefined') return;
@@ -118,6 +166,7 @@ export function createPanelWindowEngine() {
     st.sH = 0;
     const btn = root.querySelector('.panel-float');
     if (btn) { btn.textContent = '▣'; btn.title = '停靠回边缘栏'; }
+    notify();
   }
 
   function dock(root) {
@@ -132,6 +181,7 @@ export function createPanelWindowEngine() {
     st.sLeft = st.sTop = st.sW = st.sH = 0;
     const btn = root.querySelector('.panel-float');
     if (btn) { btn.textContent = '⧉'; btn.title = '悬浮为自由窗口'; }
+    notify();
   }
 
   // ---------- 拖拽(仅悬浮态;头拖动由 pointerdown 触发,阈值区分点击折叠) ----------
@@ -216,6 +266,7 @@ export function createPanelWindowEngine() {
       // 清除吸附提示(短暂保留后移除)
       setTimeout(() => root.classList.remove('snap-left', 'snap-right', 'snap-top', 'snap-bottom'), 220);
       dragging = null;
+      notify();
     };
     head.addEventListener('pointerup', finish);
     head.addEventListener('pointercancel', finish);
@@ -254,6 +305,7 @@ export function createPanelWindowEngine() {
         const st = panels.get(root);
         if (st) st.sW = root.offsetWidth;
         resizing = null;
+        notify();
       }
     };
     rz.addEventListener('pointerup', finish);
@@ -307,5 +359,47 @@ export function createPanelWindowEngine() {
     return out;
   }
 
-  return { attach, float, dock, snapshot };
+  // ---------- 位置持久化(P2-2):读当前布局 / 恢复保存的布局 ----------
+  function getLayout() {
+    const out = {};
+    panels.forEach((st, root) => {
+      const id = root.dataset.panelId || root.id;
+      if (!id) return;
+      out[id] = {
+        floating: st.floating,
+        x: parseInt(root.style.left, 10) || 0,
+        y: parseInt(root.style.top, 10) || 0,
+        w: st.floating ? root.offsetWidth : 0,
+        h: st.floating ? root.offsetHeight : 0,
+      };
+    });
+    return out;
+  }
+
+  // 应用保存的布局:命中悬浮态记录的面板 → 悬浮并定位(视口钳制);返回恢复数量。
+  function applyLayout(layout) {
+    if (!layout || typeof layout !== 'object') return 0;
+    let applied = 0;
+    panels.forEach((st, root) => {
+      const id = root.dataset.panelId || root.id;
+      const r = layout[id];
+      if (!r || r.floating !== true) return;
+      if (!st.floating) float(root);
+      if (r.x !== undefined && r.y !== undefined) {
+        const cl = clampToViewport(r.x, r.y, r.w || root.offsetWidth, r.h || root.offsetHeight);
+        root.style.left = `${cl.left}px`;
+        root.style.top = `${cl.top}px`;
+        st.sLeft = cl.left;
+        st.sTop = cl.top;
+      }
+      if (r.w && r.w > 0) {
+        root.style.width = `${Math.round(r.w)}px`;
+        st.sW = Math.round(r.w);
+      }
+      applied++;
+    });
+    return applied;
+  }
+
+  return { attach, float, dock, snapshot, getLayout, applyLayout };
 }

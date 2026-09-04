@@ -238,9 +238,9 @@ export const VIEWPRESETS = {
   presets: [
     // ① 鸟瞰:全厂初始机位(与演示控制台 ⌂ 复位目标一致 —— 开场"所见即所得")
     { id: 'overview', name: '鸟瞰', pos: [60, 42, 60], target: [0, 4, 0] },
-    // ② 产线跟随:西北高机位纵览主工艺链(近处切割/磨边 → 中轴钢化炉 → 远处夹胶/成品区),
-    //    "玻璃一路流转"一镜看完 —— 讲工艺流向时首选
-    { id: 'line', name: '产线跟随', pos: [-30, 34, -46], target: [8, 3, 14] },
+    // ② 产线跟随:东南低位对角纵览主工艺链(近处夹胶/成品 → 中轴钢化炉 → 远处切割/上片),
+    //    相机位于厂房内部、低于屋顶,避免俯视屋顶结构遮挡,"玻璃一路流转"一镜看完
+    { id: 'line', name: '产线跟随', pos: [45, 10, 35], target: [0, 2, 12] },
     // ③ 设备特写:钢化炉北口(炉口热浪 + 玻璃出炉行进 + 风栅入口)—— PLAN §7.2 卖点镜头
     { id: 'detail', name: '设备特写', pos: [13, 5.5, 19], target: [0, 1.6, 16.5] },
     // ④ 驾驶舱:数据看板机位(与 T-067 导览末关键帧一致 —— 右上 KPI/订单/能耗看板同框)
@@ -248,6 +248,12 @@ export const VIEWPRESETS = {
     // ⑤ 成品收官(U-11-08 镜头叙事第 5 机位):东侧高位看成品区 + 出库门,
     //    "订单→生产→入库→出库"闭环收官 —— 讲完工艺后收尾镜头(数字键 5)
     { id: 'story-final', name: '成品收官', pos: [58, 24, 34], target: [34, 4, 34] },
+    // ⑥ 屋顶光伏(P2-3 高空设施机位):东南高位俯瞰屋顶分布式光伏阵列,
+    //    "双碳/绿色能源"卖点镜头 —— 讲环保/能耗时首选(数字键 6)
+    { id: 'roof-pv', name: '屋顶光伏', pos: [42, 28, 42], target: [0, 15, 6] },
+    // ⑦ 屋顶公辅(P2-3 高空设施机位):厂外东南侧看东侧闭式冷却塔 + 屋顶空调机组,
+    //    "公辅/能源高空层"机位 —— 讲水/气/暖通公辅时用(数字键 7)
+    { id: 'roof-util', name: '屋顶公辅', pos: [58, 16, 24], target: [62, 4, 12] },
   ],
 };
 
@@ -418,6 +424,8 @@ export const KEYHINTS = {
     { key: '3', label: '3', view: 'detail', desc: '多视角:设备特写' },
     { key: '4', label: '4', view: 'cockpit', desc: '多视角:驾驶舱' },
     { key: '5', label: '5', view: 'story-final', desc: '多视角:成品收官(U-11-08 镜头叙事第 5 机位)' },
+    { key: '6', label: '6', view: 'roof-pv', desc: '多视角:屋顶光伏(P2-3 高空设施机位)' },
+    { key: '7', label: '7', view: 'roof-util', desc: '多视角:屋顶公辅(P2-3 高空设施机位)' },
     // ---- 演示辅助 ----
     { key: 'U', label: 'U', act: 'screenmark', desc: '纯净演示帧(隐藏/恢复全部界面,截图录屏)' },
     { key: 'X', label: 'X', act: 'showroom', desc: '展厅模式(一键净屏演示:隐藏四向界面,屏角把手/Esc 退出)' },
@@ -433,6 +441,7 @@ export const KEYHINTS = {
     { key: 'T', label: 'T', builtin: true, desc: '抗锯齿 TAA' },
     { key: 'V', label: 'V', builtin: true, desc: '暗角' },
     { key: 'F', label: 'F', builtin: true, desc: '景深(性能开销较大)' },
+    { key: 'J', label: 'J', builtin: true, desc: '地坪镜面倒影(B-102 默认关,开启后每帧多一次场景渲染)' },
   ],
 };
 
@@ -595,6 +604,7 @@ export const POSTFX = {
 export const QUALITY = {
   enabled: true, // 总开关(false 不创建档位条/不应用,档位切换全部失效)
   default: 'medium', // T-102 激进性能优化:默认中档(像素比 1.5 / 阴影 2048 / 关 GTAO),演示前可切 high/low
+  auto: true, // T-196 低配自动降档:启动探测硬件,弱设备自动以"低"档起步(仅向下,不升档)
   presets: {
     high: {
       label: '高', // 档位按钮文案(中文)
@@ -717,7 +727,11 @@ export const FLOOR = {
   // 高级反光(钢化炉/天窗倒影);性能:每次反射 ≈ 一次小分辨率全场景渲染,演示机可承受,
   // 低档机可置 enabled=false(退化为普通地坪)。与后处理管线(composer)兼容(保存/恢复 RT)。
   reflect: {
-    enabled: false, // T-102 激进性能优化:默认关闭实时镜面反射(每帧二次全场景渲染,集成显卡帧率杀手);需倒影时在 config 置 true 重建
+    enabled: false, // T-102 激进性能优化:开场默认关闭实时镜面反射(每帧二次全场景渲染,集成显卡帧率杀手)
+    // B-102 运行时开关:开场仍为关(零 VRAM/零每帧开销),演示时按 J 或调 window.__REFLECT__.setEnabled(true)
+    // 即时构建倒影;再按 J 只切显隐(Three.js 跳过 visible=false 子树 → 每帧开销回零,不反复分配反射 RT)。
+    runtimeToggle: true, // 允许运行时开关(置 false 则锁定开场状态,低配机彻底禁用)
+    hotkey: 'J', // 运行时开关快捷键(镜面的"镜";不与 P/B/O/T/V/F/N/K/U/X/G/E/R/Q/H/空格/1-7/Esc 冲突)
     x: 10.5, z: 18, // 反射区中心(钢化线东侧空地,可映出钢化炉/风栅/天窗)
     w: 10, d: 6.5, // 反射区尺寸(沿 X × 沿 Z)
     y: 0.006, // 微抬防 z-fighting(高于地坪,低于网格线 0.02)

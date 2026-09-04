@@ -40,8 +40,8 @@ section('与 VIEWPRESETS / KEYHINTS 对齐');
   // 键 1~4 仍指向既有预设(不破坏)
   const k1 = (KEYHINTS.shortcuts || []).find((e) => e.key === '1');
   assert(!!k1 && k1.view === 'overview', '键 1 应仍指向鸟瞰');
-  // VIEWPRESETS 共 5 个预设
-  assert(presetIds.length === 5, `VIEWPRESETS 应含 5 个预设,实际 ${presetIds.length}`);
+  // VIEWPRESETS 共 7 个预设(5 叙事机位 + P2-3 屋顶光伏/屋顶公辅)
+  assert(presetIds.length === 7, `VIEWPRESETS 应含 7 个预设,实际 ${presetIds.length}`);
 }
 
 section('机位数据合法性');

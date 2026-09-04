@@ -1,7 +1,7 @@
 // 窗口自由化测试(V2-01):纯逻辑(node 零 DOM)+ 受 document 守卫的 DOM 冒烟。
 // 覆盖:buildWindowCss 规则、normalizeWindowOpts 归一、P0-3 clampToViewport 视口钳制、
 // 引擎方法层(attach/float/dock/snapshot 状态标签),DOM 冒烟验证悬浮/停靠类与内联定位。
-import { buildWindowCss, normalizeWindowOpts, clampToViewport, createPanelWindowEngine } from '../src/ui/panel-window.js';
+import { buildWindowCss, normalizeWindowOpts, clampToViewport, createPanelWindowEngine, serializeLayout, parseLayout, WINDOW_LAYOUT_KEY } from '../src/ui/panel-window.js';
 
 let ok = 0, fail = 0;
 const log = [];
@@ -56,6 +56,39 @@ section('P0-3 clampToViewport 视口钳制');
   // 舍入:非整数坐标取整
   const frac = clampToViewport(10.6, 9.4, 300, 200);
   assert(frac.left === 11 && frac.top === 9, '坐标四舍五入取整');
+}
+
+// ---------- P2-2 位置持久化(纯函数,node 零 DOM) ----------
+section('P2-2 serializeLayout / parseLayout');
+{
+  assert(typeof WINDOW_LAYOUT_KEY === 'string' && WINDOW_LAYOUT_KEY.length > 0, 'WINDOW_LAYOUT_KEY 存在');
+  // 只序列化悬浮态,停靠态不入存储
+  const layout = {
+    kpipanel: { floating: true, x: 120.6, y: 80.4, w: 320, h: 200 },
+    orderpanel: { floating: false, x: 0, y: 0, w: 0, h: 0 }, // 停靠态应被丢弃
+  };
+  const s = serializeLayout(layout);
+  const parsed = JSON.parse(s);
+  assert(parsed.kpipanel && parsed.kpipanel.x === 121 && parsed.kpipanel.y === 80, '坐标四舍五入(121,80)');
+  assert(parsed.kpipanel.w === 320 && parsed.kpipanel.h === 200, '宽高透传');
+  assert(!('orderpanel' in parsed), '停靠态不入序列化');
+  // 空/非法输入
+  assert(serializeLayout(null) === '{}', '空布局序列化为 {}');
+  assert(serializeLayout({}) === '{}', '空对象序列化为 {}');
+  // parse:合法 JSON 还原
+  const p = parseLayout(s);
+  assert(p.kpipanel && p.kpipanel.floating === true, 'parse 还原 floating=true');
+  assert(p.kpipanel.x === 121 && p.kpipanel.y === 80 && p.kpipanel.w === 320, 'parse 还原位姿');
+  // parse:空/非法/残缺防御
+  assert(Object.keys(parseLayout('')).length === 0, '空串 → {}');
+  assert(Object.keys(parseLayout(null)).length === 0, 'null → {}');
+  assert(Object.keys(parseLayout('not-json{{{')).length === 0, '非法 JSON → {}');
+  assert(Object.keys(parseLayout('{"a":"str"}')).length === 0, '非对象条目丢弃');
+  const bad = parseLayout('{"a":{"x":"xx","y":null,"w":-5,"h":0}}');
+  assert(bad.a && bad.a.x === 0 && bad.a.w === 0 && bad.a.h === 0, '非法字段回退 0');
+  // 往返:serialize → parse 幂等(悬浮态位姿一致)
+  const back = parseLayout(serializeLayout({ kpipanel: { floating: true, x: 300, y: 150, w: 260, h: 180 } }));
+  assert(back.kpipanel.x === 300 && back.kpipanel.y === 150 && back.kpipanel.w === 260 && back.kpipanel.h === 180, '往返幂等');
 }
 
 // ---------- DOM 冒烟(仅当 document 存在;node 跳过) ----------
