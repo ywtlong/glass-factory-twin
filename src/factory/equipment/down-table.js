@@ -14,6 +14,7 @@
 //      joints.flip 吸盘架绕 X 翻转(与 arm 同相联动成取放循环)。
 import * as THREE from 'three';
 import { DOWNTABLE } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
@@ -376,6 +377,20 @@ export function createDownTable(scene) {
   addCabinet(root, mats);
   const glass = addGlass(root, mats);
   addInspectLight(root); // 出片质检检查灯(独立材质,不并入 mats 表)
+
+  // S3 建模真实性:操作侧附件(真实下片台 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位台体西侧(相对坐标,见 DOWNTABLE.operator;台长沿 Z 玻璃南北行进)
+  if (d.operator && d.operator.enabled !== false) {
+    const oc = d.operator;
+    const console1 = createOperatorConsole({ label: '下片台', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '下片台', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(d.pos.x, 0, d.pos.z);
   if (d.pos.ry) root.rotation.y = d.pos.ry;

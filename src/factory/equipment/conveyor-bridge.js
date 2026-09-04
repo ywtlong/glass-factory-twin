@@ -110,6 +110,11 @@ export function createConveyorBridge(scene, cfg) {
       roller.quaternion.setFromUnitVectors(Y_AXIS, axisVec); // 圆柱轴 Y → 水平垂直方向
       roller.position.set(cx, topY, cz);
       roller.castShadow = true;
+      // T-195: 标记禁止自动合批。本桥约 85 根辊同几何/同材质/同父节点,会被
+      //   autoInstanceGroup 合并成 1 个 InstancedMesh 并把原 Mesh 移出场景,
+      //   导致 update() 里的 rotateOnAxis 作用在被摘除的对象上 —— 视觉上辊子
+      //   完全静止(玻璃仍在滑行)。逐根自转优先于省 draw call。
+      roller.userData.noInstance = true;
       root.add(roller);
       rollers.push(roller);
     }

@@ -24,6 +24,7 @@
 //      (T-041 起由工位玻璃显隐接管:有状态机玻璃时隐藏静态工件)。
 import * as THREE from 'three';
 import { IGPRESS } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 import { addSpacerFrame } from './spacer-station.js';
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
@@ -538,6 +539,20 @@ export function createIgPress(scene) {
   accumulator.cap.scale.y = IGPRESS.release.accBase;
   addCabinet(root, mats);
   const gas = addGasSystem(root, mats); // T-101 氩气充气系统(充气板压)
+
+  // S3 建模真实性:操作侧附件(真实合片压合机 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位机身南侧(相对坐标,见 IGPRESS.operator;北侧为电控柜/氩气系统)
+  if (d.operator && d.operator.enabled !== false) {
+    const oc = d.operator;
+    const console1 = createOperatorConsole({ label: '合片压合机', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '合片压合机', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(d.pos.x, 0, d.pos.z);
   if (d.pos.ry) root.rotation.y = d.pos.ry;

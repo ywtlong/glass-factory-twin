@@ -415,11 +415,19 @@ function addFans(group, mats) {
     impeller.name = '风机叶轮';
     const shaft = mesh(new THREE.CylinderGeometry(0.05, 0.05, f.housingH + 0.06, 10), mats.blade, { castShadow: false });
     impeller.add(shaft);
+    // T-195 整改:原叶片长边(impellerR*2 = 0.44)沿 **旋转轴 Y** 展开且无径向偏移,
+    //   绕 Y 转不会让它向外张开 —— 3 片板全叠在轴心成"竖立三棱柱",且 0.44 > 风筒高
+    //   0.30,上下各戳出 0.07m。改为 cooling-tower/air-station 的标准范式:
+    //   叶片长边沿径向 X + 径向偏移 + 绕 Y 均布 + 安装角倾斜。
+    const pitch = Number.isFinite(f.bladePitch) ? f.bladePitch : 0.42; // 安装角(≈24°,向下压风)
     for (let i = 0; i < f.bladeCount; i++) {
-      const blade = mesh(new THREE.BoxGeometry(0.06, f.impellerR * 2, 0.02), mats.blade, { castShadow: false });
-      blade.position.y = 0;
-      blade.rotation.y = (i / f.bladeCount) * Math.PI * 2;
-      impeller.add(blade);
+      const blade = mesh(new THREE.BoxGeometry(f.impellerR * 0.85, 0.02, 0.12), mats.blade, { castShadow: false });
+      blade.position.set(f.impellerR * 0.5, 0, 0); // 径向偏移:叶根 ≈ 轮毂 → 叶尖 ≈ 0.2
+      blade.rotation.x = pitch; // 绕径向轴倾斜 → 旋转时沿 Y 压风
+      const pivot = new THREE.Group(); // 均布臂:只负责绕 Y 转到第 i 个方位
+      pivot.rotation.y = (i / f.bladeCount) * Math.PI * 2;
+      pivot.add(blade);
+      impeller.add(pivot);
     }
     impeller.position.set(f.x, f.h + f.housingH / 2, z);
     g.add(impeller);

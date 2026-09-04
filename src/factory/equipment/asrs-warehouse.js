@@ -25,6 +25,7 @@ import * as THREE from 'three';
 import { ASRS } from '../../config/equipment-config.js';
 import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 import { brushedMetal, paintedMetal, glassMaterial, rubberMaterial } from '../materials.js'; // T-021 材质库
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -553,6 +554,20 @@ export function createAsrsWarehouse(scene) {
   const { stacker, lift, fork, forkMid, forkTop, carry } = addStacker(root, mats);
   const { rollers, pallet } = addConveyor(root, mats);
   addSign(root, mats);
+
+  // S3 建模真实性:操作侧附件(真实立体库 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位货架西端南侧(相对坐标,见 ASRS.operator;不占巷道与出入库输送线)
+  if (d.operator && d.operator.enabled !== false) {
+    const oc = d.operator;
+    const console1 = createOperatorConsole({ label: '智能仓储', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '智能仓储', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(d.pos.x, 0, d.pos.z);
   if (d.pos.ry) root.rotation.y = d.pos.ry;

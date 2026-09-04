@@ -16,6 +16,7 @@
 //      joints.hood 排烟罩。
 import * as THREE from 'three';
 import { BUTYLCOAT } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- 涂布节拍纯函数(胶枪头沿铝框四边矩形轨迹匀速涂布)----------
 // 返回:phase 循环相位 0..1、px/pz 枪头相对框中心位置(m)、ry 枪头朝向
@@ -296,6 +297,20 @@ export function createButylCoater(scene) {
   const melter = addMelter(group, mats);
   addHood(group, mats);
   addCabinet(group, mats);
+
+  // S3 建模真实性:操作侧附件(真实丁基胶涂布机 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位机身南侧(相对坐标,见 BUTYLCOAT.operator)
+  if (BUTYLCOAT.operator && BUTYLCOAT.operator.enabled !== false) {
+    const oc = BUTYLCOAT.operator;
+    const console1 = createOperatorConsole({ label: '丁基胶涂布机', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    group.add(console1);
+    const station = createPushButtonStation({ label: '丁基胶涂布机', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    group.add(station);
+  }
 
   // 应用配置落位(铝框装配工位与合片压合机之间的转运空档)
   group.position.set(BUTYLCOAT.pos.x, 0, BUTYLCOAT.pos.z);

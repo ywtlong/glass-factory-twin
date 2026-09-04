@@ -10,6 +10,7 @@
 // 关节:无(人工装配工位,静态展示)。
 import * as THREE from 'three';
 import { SPACER } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -223,6 +224,20 @@ export function createSpacerStation(scene) {
   addRack(root, mats);
   addTools(root, mats);
   addGlass(root, mats);
+
+  // S3 建模真实性:操作侧附件(真实铝框装配工位 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位台体南侧(相对坐标,见 SPACER.operator)
+  if (d.operator && d.operator.enabled !== false) {
+    const oc = d.operator;
+    const console1 = createOperatorConsole({ label: '铝框装配工位', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '铝框装配工位', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(d.pos.x, 0, d.pos.z);
   if (d.pos.ry) root.rotation.y = d.pos.ry;

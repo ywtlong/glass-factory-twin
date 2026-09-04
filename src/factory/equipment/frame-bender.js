@@ -17,6 +17,7 @@
 //      joints.lamps 三色信号灯。
 import * as THREE from 'three';
 import { BENDER } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- 折弯节拍纯函数(折弯臂摆动折弯 → 保持 → 回位循环)----------
 // 返回:phase 循环相位 0..1、bend 折弯臂摆角(rad,0..bendMax 往复)、
@@ -502,6 +503,20 @@ export function createFrameBender(scene) {
   const cab = addCabinet(group, mats);
   addScrap(group, mats);
   const cutter = addCutter(group, mats); // T-140 断料机构
+
+  // S3 建模真实性:操作侧附件(真实铝框折弯机 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位机身南侧(相对坐标,见 BENDER.operator)
+  if (BENDER.operator && BENDER.operator.enabled !== false) {
+    const oc = BENDER.operator;
+    const console1 = createOperatorConsole({ label: '铝框折弯机', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    group.add(console1);
+    const station = createPushButtonStation({ label: '铝框折弯机', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    group.add(station);
+  }
 
   // 应用配置落位(铝框准备区,灌装机西侧同排)
   group.position.set(BENDER.pos.x, 0, BENDER.pos.z);

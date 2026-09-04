@@ -21,6 +21,7 @@
 //      joints.carrier 吸盘架(沿 Y 气动升降,低位吸片/放片)。
 import * as THREE from 'three';
 import { CLEANROOM } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -1081,6 +1082,20 @@ export function createLaminationRoom(scene) {
   addSign(root, mats);
   const doors = addDoors(root, mats); // T-139 双道玻璃移门(南墙入口 + 东墙出口,各 2 扇)
   const envMon = addEnvMonitor(root, mats); // T-148 合片室环境温湿度监控(数显屏 + 传感器)
+
+  // S3 建模真实性:操作侧附件(真实洁净室 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位室北侧(相对坐标,见 CLEANROOM.operator;南墙为 AGV 入口移门通道)
+  if (d.operator && d.operator.enabled !== false) {
+    const oc = d.operator;
+    const console1 = createOperatorConsole({ label: '合片室', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '合片室', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(d.pos.x, 0, d.pos.z);
   if (d.pos.ry) root.rotation.y = d.pos.ry;

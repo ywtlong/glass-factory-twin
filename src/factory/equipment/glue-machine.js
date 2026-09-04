@@ -26,6 +26,7 @@
 //      (T-041 起由工位玻璃显隐接管:有状态机玻璃时隐藏静态工件)。
 import * as THREE from 'three';
 import { GLUE } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 import { brushedMetal, paintedMetal, glassMaterial, rubberMaterial, plasticMaterial } from '../materials.js';
 import { addSpacerFrame } from './spacer-station.js';
@@ -816,6 +817,20 @@ export function createGlueMachine(scene) {
   addGlueSupply(root, mats); // ④-b 双组份供胶系统(T-133)
   addCabinet(root, mats); // ⑤ 电控柜
   const beads = addBeads(root, mats); // ⑥ 二道密封胶条(T-144)
+
+  // S3 建模真实性:操作侧附件(真实自动打胶机 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位机身南侧(相对坐标,见 GLUE.operator;北侧为胶桶/电控柜)
+  if (d.operator && d.operator.enabled !== false) {
+    const oc = d.operator;
+    const console1 = createOperatorConsole({ label: '自动打胶机', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '自动打胶机', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(d.pos.x, 0, d.pos.z);
   if (d.pos.ry) root.rotation.y = d.pos.ry;

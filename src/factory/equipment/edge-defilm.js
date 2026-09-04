@@ -17,6 +17,7 @@
 //      (轴沿 Z)、joints.wheels[2] 除膜磨轮旋转(竖直轴)、joints.glass 玻璃沿 X 往复。
 import * as THREE from 'three';
 import { DEEDGE } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
@@ -236,6 +237,20 @@ export function createEdgeDefilm(scene) {
   addTower(root, mats);
   addCabinet(root, mats);
   const glass = addGlass(root, mats);
+
+  // S3 建模真实性:操作侧附件(真实除膜机 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位机身南侧(相对坐标,见 DEEDGE.operator)
+  if (d.operator && d.operator.enabled !== false) {
+    const oc = d.operator;
+    const console1 = createOperatorConsole({ label: '除膜机', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '除膜机', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(d.pos.x, 0, d.pos.z);
   if (d.pos.ry) root.rotation.y = d.pos.ry;

@@ -16,6 +16,7 @@
 //      joints.screen 触摸屏、joints.lamps 三色信号灯。
 import * as THREE from 'three';
 import { DRILL } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- 钻孔节拍纯函数(夹紧 → 下钻 → 上钻 → 松开换位循环)----------
 // 返回:phase 循环相位 0..1、clamp 夹紧 0..1(0 松开 / 1 夹紧)、
@@ -401,6 +402,20 @@ export function createGlassDrill(scene) {
   const cab = addCabinet(group, mats);
   addDresser(group, mats);
   addDust(group, mats); // T-172 钻孔机局部除尘(集尘罩 + 脉冲除尘器 + 风管)
+
+  // S3 建模真实性:操作侧附件(真实钻孔机 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位机身南侧(相对坐标,见 DRILL.operator)
+  if (DRILL.operator && DRILL.operator.enabled !== false) {
+    const oc = DRILL.operator;
+    const console1 = createOperatorConsole({ label: '钻孔机', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    group.add(console1);
+    const station = createPushButtonStation({ label: '钻孔机', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    group.add(station);
+  }
 
   // 应用配置落位(切割区东端,掰片台东侧)
   group.position.set(DRILL.pos.x, 0, DRILL.pos.z);

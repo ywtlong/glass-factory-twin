@@ -27,6 +27,7 @@
 //      joints.fan 叶轮(气浮风机旋转)、joints.airLamp 气浮运行指示灯。
 import * as THREE from 'three';
 import { IGFLIP } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -480,6 +481,20 @@ export function createIgFlipTable(scene) {
   const airLamp = addAirLamp(root, mats);
   const airParticle = addAirParticle(root, mats);
   addCabinet(root, mats);
+
+  // S3 建模真实性:操作侧附件(真实翻转台 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位台体南侧(相对坐标,见 IGFLIP.operator)
+  if (d.operator && d.operator.enabled !== false) {
+    const oc = d.operator;
+    const console1 = createOperatorConsole({ label: '翻转台', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '翻转台', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(d.pos.x, 0, d.pos.z);
   if (d.pos.ry) root.rotation.y = d.pos.ry;

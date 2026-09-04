@@ -89,32 +89,26 @@ function addFrame(group, mats) {
 }
 
 // ---------- ② 辊道(InstancedMesh:同型橡胶辊 ×9 同步滚动,玻璃沿 X 行进) ----------
-// 物理特例:edge-down 玻璃沿 X 移动,圆柱轴沿 X(垂直于玻璃的厚度方向),
-//   辊子沿 X 等距排布 — 与钢化/磨边线(玻璃沿 Z)的排布不同(那边圆柱轴 X,沿 Z 排布)
-// 性能:9 根合 1 InstancedMesh,主循环 im.rotation.y = t * speed(轴 X → 绕 Y 转 = 滚动)
+// T-195 全面整改(轴向 + 整排刚体翻转):
+//   原"特例构造"圆柱纵轴 X + 沿 X 排布 → 9 根辊串成一根长管,完全是错的物理几何。
+//   正确几何:玻璃沿 X 行进 → 辊子必须横向(纵轴沿 Z),沿 X 排布,顶面 = topY。
+//   改用共享 helper 后:**主循环绝不能** im.rotation.y = ...(整排刚体翻转);
+//   主循环 spinRollers(im, θ) 逐根绕自身纵轴自转。
 function addConveyor(group, mats) {
   const f = EDGEDOWN.frame;
   const c = EDGEDOWN.conveyor;
   const g = new THREE.Group();
   g.name = '辊道(InstancedMesh)';
-  // 特例构造:圆柱轴 X + 沿 X 排布
-  const geom = new THREE.CylinderGeometry(c.rollerR, c.rollerR, c.rollerLen, 12);
-  const im = new THREE.InstancedMesh(geom, mats.roller, c.rollerCount);
-  im.name = '输送辊(轴沿 X)';
-  im.castShadow = false; im.receiveShadow = false;
-  const m = new THREE.Matrix4();
-  const trans = new THREE.Matrix4();
-  const rotZ = new THREE.Matrix4().makeRotationZ(Math.PI / 2); // 圆柱本地 Y → X
-  for (let i = 0; i < c.rollerCount; i++) {
-    const rx = c.rollerStart + i * c.rollerGap;
-    trans.makeTranslation(rx, f.topY - c.rollerR, 0);
-    m.copy(trans).multiply(rotZ);
-    im.setMatrixAt(i, m);
-  }
-  im.instanceMatrix.needsUpdate = true;
+  const im = createRollerInstanced({
+    r: c.rollerR, len: c.rollerLen, count: c.rollerCount,
+    gap: c.rollerGap, start: c.rollerStart,
+    topY: f.topY, axis: 'z', mat: mats.roller, segments: 12,
+    name: '输送辊(轴沿 Z)',
+  });
+  if (!im) return null;
   g.add(im);
   group.add(g);
-  return im;
+  return im; // 单个 InstancedMesh,主循环 spinRollers(im, t * speed) 逐根自转
 }
 
 // ---------- ③ 东端定位挡块(支脚 + 挡板 + 橡胶缓冲条 + 顶沿警示条) ----------

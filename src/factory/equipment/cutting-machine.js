@@ -12,6 +12,7 @@
 //      围栏用安全黄粉末喷涂,毛毡台面保留平铺哑光。
 import * as THREE from 'three';
 import { CUTTING } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 import { brushedMetal, paintedMetal, glassMaterial, plasticMaterial } from '../materials.js';
 import { Equipment } from './equipment-base.js'; // T-035 统一设备基类(骨骼封装样板)
 import { evalCutTrace, sparkStep } from '../../simulation/cut-trace.js'; // T-038 切割轨迹/火花粒子逻辑
@@ -910,6 +911,20 @@ export function createCuttingMachine(scene, opts = {}) {
   eq.reg('gears', joints.gears); // 驱动齿轮 ×2(随桥滚动)
   eq.reg('guides', joints.guides); // 导向轮 ×4(随桥滚动)
   eq.reg('sparks', joints.sparks); // 切割火花粒子状态(位置/速度/寿命,main.js 驱动)
+
+  // S3 建模真实性:操作侧附件(真实切割机 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位机台南侧(相对坐标,见 CUTTING.operator)
+  if (c.operator && c.operator.enabled !== false) {
+    const oc = c.operator;
+    const console1 = createOperatorConsole({ label: '切割机', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '切割机', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   eq.at(c.pos.x, 0, c.pos.z, c.pos.ry || 0);
 

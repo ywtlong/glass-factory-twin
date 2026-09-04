@@ -14,6 +14,7 @@
 //      joints.head 打标头组(沿 Z 往复扫描 + 光束脉动)、joints.sheet 台上玻璃(微动)。
 import * as THREE from 'three';
 import { LASERMARK } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -241,6 +242,20 @@ export function createLaserMarker(scene) {
   const head = addHead(root, mats);
   addCabinet(root, mats);
   const sheet = addSheet(root, mats);
+
+  // S3 建模真实性:操作侧附件(真实激光打标机 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位台身南侧(相对坐标,见 LASERMARK.operator)
+  if (d.operator && d.operator.enabled !== false) {
+    const oc = d.operator;
+    const console1 = createOperatorConsole({ label: '激光打标机', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '激光打标机', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(d.pos.x, 0, d.pos.z);
   if (d.pos.ry) root.rotation.y = d.pos.ry;

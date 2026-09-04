@@ -12,6 +12,7 @@
 //      joints.drums[2] 滚筒转动、joints.glass 玻璃沿 X 往复、joints.sprays[4] 水雾粒子。
 import * as THREE from 'three';
 import { EDGING } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 import { brushedMetal, paintedMetal, glassMaterial, rubberMaterial } from '../materials.js'; // T-021 材质库
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
@@ -547,6 +548,20 @@ export function createEdgingMachine(scene) {
   addDustHood(root, mats); // T-172 磨边机局部除尘(隔离罩 + 集尘支管接入中央除尘)
   const glass = addGlass(root, mats);
   const sprays = addSprayFx(root, mats);
+
+  // S3 建模真实性:操作侧附件(真实磨边机 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位机身南侧(相对坐标,见 EDGING.operator;北侧为上刷驱动电机)
+  if (e.operator && e.operator.enabled !== false) {
+    const oc = e.operator;
+    const console1 = createOperatorConsole({ label: '磨边机', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '磨边机', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(e.pos.x, 0, e.pos.z);
   if (e.pos.ry) root.rotation.y = e.pos.ry;

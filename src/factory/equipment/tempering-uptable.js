@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { UPTABLE } from '../../config/equipment-config.js';
 import { createRollerInstanced } from './roller-helper.js'; // 性能优化:同型辊合 1 InstancedMesh
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -265,6 +266,20 @@ export function createTemperingUptable(scene) {
   addStop(root, mats);
   addCabinet(root, mats);
   const glass = addGlass(root, mats);
+
+  // S3 建模真实性:操作侧附件(真实上片台 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位台体西侧(相对坐标,见 UPTABLE.operator;台长沿 Z 玻璃向北行进)
+  if (u.operator && u.operator.enabled !== false) {
+    const oc = u.operator;
+    const console1 = createOperatorConsole({ label: '上片台', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '上片台', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(u.pos.x, 0, u.pos.z);
   if (u.pos.ry) root.rotation.y = u.pos.ry;

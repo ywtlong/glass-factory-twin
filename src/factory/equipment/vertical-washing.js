@@ -15,6 +15,7 @@
 //      joints.fan 干燥风机叶轮旋转。
 import * as THREE from 'three';
 import { VWASH } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 import { createRollerInstanced } from './roller-helper.js'; // 性能优化
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
@@ -183,11 +184,20 @@ function addAirKnife(group, mats) {
   housing.position.set((a.xs[0] + a.xs[1]) / 2, VWASH.tower.topY + 1.0, 0);
   g.add(housing);
   fan.position.set((a.xs[0] + a.xs[1]) / 2, VWASH.tower.topY + 1.0, 0);
+  // T-195 整改:原叶片长边 0.28 沿 **旋转轴 Y** 展开且无径向偏移,绕 Y 转不会向外
+  //   张开(3 片板全叠在轴心),且 0.28 > 风筒高 0.22 上下戳出。改为径向展开范式:
+  //   叶片长边沿径向 X(0.17 < 风筒半径 0.2)+ 径向偏移 + 绕 Y 均布 + 安装角倾斜。
+  const hub = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.06, 10), mats.leg, { castShadow: false });
+  fan.add(hub);
+  const pitch = Number.isFinite(VWASH.fanBladePitch) ? VWASH.fanBladePitch : 0.42; // 安装角(≈24°)
   for (let k = 0; k < 3; k++) {
-    const blade = mesh(new THREE.BoxGeometry(0.1, 0.28, 0.02), mats.leg, { castShadow: false });
-    blade.position.set(0, 0, 0);
-    blade.rotation.y = (k * Math.PI * 2) / 3;
-    fan.add(blade);
+    const blade = mesh(new THREE.BoxGeometry(0.17, 0.02, 0.09), mats.leg, { castShadow: false });
+    blade.position.set(0.085, 0, 0); // 径向偏移:叶根 0 → 叶尖 0.17
+    blade.rotation.x = pitch; // 绕径向轴倾斜 → 旋转时沿 Y 压风
+    const pivot = new THREE.Group(); // 均布臂:只负责绕 Y 转到第 k 个方位
+    pivot.rotation.y = (k * Math.PI * 2) / 3;
+    pivot.add(blade);
+    fan.add(pivot);
   }
   g.add(fan);
 
@@ -313,6 +323,20 @@ export function createVerticalWashing(scene) {
   addTank(root, mats);
   addCabinet(root, mats);
   const glass = addGlass(root, mats);
+
+  // S3 建模真实性:操作侧附件(真实立式清洗机 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位机身南侧(相对坐标,见 VWASH.operator)
+  if (d.operator && d.operator.enabled !== false) {
+    const oc = d.operator;
+    const console1 = createOperatorConsole({ label: '立式清洗机', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '立式清洗机', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(d.pos.x, 0, d.pos.z);
   if (d.pos.ry) root.rotation.y = d.pos.ry;

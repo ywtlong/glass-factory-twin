@@ -22,6 +22,7 @@
 import * as THREE from 'three';
 import { AUTOCLAVE } from '../../config/equipment-config.js';
 import { brushedMetal, paintedMetal, glassMaterial, rubberMaterial } from '../materials.js'; // T-021 材质库
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -731,12 +732,15 @@ function addInterior(group, mats) {
   const fan = new THREE.Group();
   fan.name = '高温循环风机(叶轮)';
   fan.position.set(it.fan.x, it.fan.y, it.fan.z);
-  // 吊装支架(自罐顶内壁垂下,承载风机)
+  // 吊装支架(自罐顶内壁垂下,承载风机)—— T-195 全面整改:**不挂在 fan 组里**!
+  //   原 mount(0.14×0.5×0.5,偏 +Y 0.59)是支架(静止),却被塞进旋转组,
+  //   主循环 fan.rotation.x = ... 会让 0.5m 长的支架绕轮心甩动 360°。
+  //   改为挂到父组 `g`(绝对坐标静止,只承担"承载")。
   const mount = mesh(new THREE.BoxGeometry(it.fan.mount.w, it.fan.mount.h, it.fan.mount.d), mats.motor, {
     castShadow: false,
   });
   mount.position.set(0, 2.56 - it.fan.y - it.fan.mount.h / 2, 0);
-  fan.add(mount);
+  g.add(mount);
   // 轮毂(轴沿 X)
   const hub = mesh(new THREE.CylinderGeometry(it.fan.hubR, it.fan.hubR, it.fan.hubL, 12), mats.motor, {
     castShadow: false,
@@ -906,6 +910,20 @@ export function createAutoclave(scene) {
   // 初始位:门关闭、车在罐内
   door.position.set(0, 0, 0);
   cart.position.set(0, 0, 0);
+
+  // S3 建模真实性:操作侧附件(真实高压釜 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位罐体南侧(相对坐标,见 AUTOCLAVE.operator;液压站在北西、压力系统在正北)
+  if (d.operator && d.operator.enabled !== false) {
+    const oc = d.operator;
+    const console1 = createOperatorConsole({ label: '高压釜', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '高压釜', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(d.pos.x, 0, d.pos.z);
   if (d.pos.ry) root.rotation.y = d.pos.ry;

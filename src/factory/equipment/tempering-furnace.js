@@ -28,6 +28,7 @@ import * as THREE from 'three';
 import { FURNACE } from '../../config/equipment-config.js';
 import { brushedMetal, paintedMetal, plasticMaterial } from '../materials.js'; // T-021 材质库
 import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
+import { createRollerInstanced } from './roller-helper.js'; // T-195 陶瓷辊道共享 helper:逐 instance 自转,勿用 im.rotation 驱动
 
 // ---------- ① 发热丝分区脉动节拍纯函数(T-143 新增) ----------
 // 真实钢化炉每区独立 PID 控温:热电偶测温 → PID 控制器按偏差输出 0~100%
@@ -315,40 +316,40 @@ function addShell(group, mats, topRig) {
 //   · 物理: FURNACE.roller.gap = 0.28m(原 0.4m 不合规,8mm 玻璃会下沉弯断裂),
 //           17m 炉长装 60 根辊符合真实连续钢化炉辊间距 200-300mm 工程标准
 //   · 性能: 60 根由 InstancedMesh 共享几何/材质,1 次 draw call 替代 60 次;
-//           主循环只需 joints.rollers.rotation.x = t * rollerSpeed(单赋值,
-//           60 个 instance 同步滚动),替代原 forEach 60 次独立 rotation.y 赋值
+//           主循环调 spinRollers(im, θ) 逐 instance 重写矩阵,1 次调用同步
+//           60 根滚动,替代原 forEach 60 次独立 rotation 赋值
 // 关节语义变更: joints.rollers 改为单个 InstancedMesh(原为数组);
-//   主循环用 rotation.x(InstancedMesh 整体绕 X 转,所有 instance 同步);
-//   巡检探针若需逐根访问,可改用 .getMatrixAt(i, m) 读 instance 矩阵
+//   巡检探针若需逐根访问,改用 .getMatrixAt(i, new THREE.Matrix4()) 读矩阵。
+// ⚠ 驱动方式(2026-08-31 全面整改):主循环**不得**再写
+//   `im.rotation.x = t * speed` —— 那会让 60 根陶瓷辊连同各自平移绕父级原点
+//   整体翻转(视觉上"一整排辊子立起来转 360°")。正确做法是调共享 helper 的
+//   `spinRollers(im, θ)`,逐 instance 重写矩阵,让每根辊绕自己的纵轴自转。
 function addRollers(group, mats) {
   const b = FURNACE.body;
   const r = FURNACE.roller;
   const g = new THREE.Group();
-  g.name = '陶瓷辊道(全长, InstancedMesh 60 根)';
 
   // 物理:用 cfg 显式 count(由 gap 推导,改 gap 时同步校验;不写死)
   const count = r.count ?? (Math.floor((b.len - 0.5) / r.gap) + 1);
-  const geom = new THREE.CylinderGeometry(r.r, r.r, r.len, 10);
-  // CylinderGeometry 默认轴沿 Y;把"轴转 X"写进 instanceMatrix,InstancedMesh 保持
-  //   identity rotation,主循环 instancedMesh.rotation.x = ... 即可让所有
-  //   instance 绕 X 同步滚(滚动方向 = 玻璃行进方向 = +Z)
-  const im = new THREE.InstancedMesh(geom, mats.roller, count);
-  im.name = '陶瓷辊(InstancedMesh)';
-  im.castShadow = false; // 60 根同型辊不投影(剖视面板不依赖,降低 shadow pass 开销)
-  im.receiveShadow = false;
-  const m = new THREE.Matrix4();
-  const rotZ = new THREE.Matrix4().makeRotationZ(Math.PI / 2);
-  const trans = new THREE.Matrix4();
-  for (let i = 0; i < count; i++) {
-    const z = -b.len / 2 + 0.25 + i * r.gap;
-    trans.makeTranslation(0, b.topY - r.r, z); // 辊顶面 = topY
-    m.copy(trans).multiply(rotZ); // 先平移再轴转 X(列主序矩阵顺序: m = T * Rz)
-    im.setMatrixAt(i, m);
-  }
-  im.instanceMatrix.needsUpdate = true;
+  g.name = `陶瓷辊道(全长, InstancedMesh ${count} 根)`;
+  // 圆柱纵轴沿 X(横辊),辊子沿 Z 排布(玻璃行进方向),间距 gap 符合
+  //   真实连续钢化炉辊间距 200~300mm 工程标准
+  const im = createRollerInstanced({
+    r: r.r,
+    len: r.len,
+    count,
+    gap: r.gap,
+    start: -b.len / 2 + 0.25,
+    topY: b.topY, // 辊顶面 = topY
+    axis: 'x',
+    mat: mats.roller,
+    segments: 10,
+    name: '陶瓷辊(InstancedMesh)',
+  });
+  if (!im) return null;
   g.add(im);
   group.add(g);
-  return im; // 单个 InstancedMesh 替代原数组,主循环 joints.rollers.rotation.x = ...
+  return im; // 单个 InstancedMesh,主循环用 spinRollers(im, t * rollerSpeed)
 }
 
 // ---------- ④ 发热丝(可视):上/下加热灯丝 ×4 区,亮橙自发光 ----------

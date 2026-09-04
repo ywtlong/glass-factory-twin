@@ -42,6 +42,9 @@ export function autoInstanceGroup(group, opts = {}) {
   group.traverse((o) => {
     if (!o || !o.isMesh || o.isInstancedMesh) return;
     if (isEmissiveMaterial(o.material)) return; // 发光材质跳过(per-instance 动画)
+    // T-195: 合批会把原 Mesh 从场景摘除,任何"逐 mesh 自转/位姿动画"都会随之失效
+    //   (表现为设备静止不动)。需要逐件动画的 mesh 标记 userData.noInstance = true 豁免。
+    if (o.userData && o.userData.noInstance) return;
     const gk = geoInstanceKey(o.geometry);
     if (!gk || !o.material) return;
     const parent = o.parent;

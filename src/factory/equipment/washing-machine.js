@@ -13,6 +13,7 @@
 //      joints.rollers[13] 输送辊滚动、joints.squeezes[4] 挤水辊对滚、joints.glass 玻璃沿 X 往复。
 import * as THREE from 'three';
 import { WASHING } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 import { createRollerInstanced } from './roller-helper.js'; // 性能优化:同型辊合 1 InstancedMesh,主循环单赋值即可同步滚动
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
@@ -114,7 +115,10 @@ function addConveyor(group, mats) {
   });
   g.add(im);
   group.add(g);
-  return im; // 单个 InstancedMesh 替代数组,主循环 joints.rollers.rotation.y = ...
+  // 单个 InstancedMesh 替代数组。⚠ 主循环**不得**写 joints.rollers.rotation.y,
+  //   那会让整排辊子连同各自平移绕父级原点整体翻转("一排辊子立起来"),
+  //   必须调 spinRollers(im, θ) 逐 instance 绕自身纵轴自转。
+  return im;
 }
 
 // ---------- ③ 毛刷辊段(上/下刷辊 ×3 对 + 上刷驱动电机) ----------
@@ -463,6 +467,20 @@ export function createWashingMachine(scene) {
   addAirKnives(root, mats);
   addCabinet(root, mats);
   const glass = addGlass(root, mats);
+
+  // S3 建模真实性:操作侧附件(真实清洗机 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位机身南侧(相对坐标,见 WASHING.operator;北侧为上刷驱动电机)
+  if (w.operator && w.operator.enabled !== false) {
+    const oc = w.operator;
+    const console1 = createOperatorConsole({ label: '清洗机', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '清洗机', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(w.pos.x, 0, w.pos.z);
   if (w.pos.ry) root.rotation.y = w.pos.ry;

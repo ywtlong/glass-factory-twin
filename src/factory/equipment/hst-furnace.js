@@ -18,6 +18,7 @@
 //      顶部维修平台/爬梯为固定附属结构(真实均质炉标配安全维护设施),无活动关节。
 import * as THREE from 'three';
 import { HSTFURNACE } from '../../config/equipment-config.js';
+import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -134,22 +135,33 @@ function addBody(group, mats) {
     const box = mesh(new THREE.BoxGeometry(f.boxW, f.boxH, f.boxW), mats.fanBox, { receiveShadow: true });
     box.position.set(fx, topY + f.boxH / 2, 0);
     g.add(box);
-    const motor = new THREE.Group();
-    motor.name = '热风循环风机(顶部)';
+    // 顶部电机外壳(静止,仅造型;轴流风机本体在箱内,箱外只见电机罩)
     const drum = mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.12, 10), mats.blade);
+    drum.name = '热风循环风机(顶部)';
     drum.position.set(fx, topY + f.boxH + 0.06, 0);
-    motor.add(drum);
-    g.add(motor);
-    // 叶轮(3 桨叶,绕 Y 旋转)
+    g.add(drum);
+    // 叶轮(3 桨叶,绕 Y 旋转)——
+    //   T-195 整改:原桨叶用 rotation.z 均布 + translateY,盘面落在 **XY 平面**
+    //   (真轴 Z = 沿炉长方向横吹),而主循环按 rotation.y 驱动 ⇒ 轴/驱动不匹配,
+    //   视觉上叶轮会侧翻。顶部热风循环风机的正确形态是"盘面水平(XZ)、
+    //   沿 Y 轴向下送风",故改为:臂绕 Y 均布 + 叶片沿局部 Z(径向)外移 + 绕
+    //   局部 X 的安装角倾斜(压风向下)。
     const impeller = new THREE.Group();
     impeller.name = '风机叶轮';
     impeller.position.set(fx, topY + f.boxH / 2, 0);
+    // 轮毂(叶片根部汇集的短圆柱,轴沿 Y)
+    const hub = mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.07, 10), mats.blade, { castShadow: false });
+    impeller.add(hub);
+    const pitch = Number.isFinite(f.pitch) ? f.pitch : 0.42; // 叶片安装角(约 24°)
     for (let k = 0; k < 3; k++) {
-      const blade = mesh(new THREE.BoxGeometry(0.06, f.r, f.boxW * 0.55), mats.blade, { castShadow: false });
-      blade.position.set(0, 0, 0);
-      blade.rotation.z = (k * Math.PI * 2) / 3;
-      blade.translateY(f.r / 2);
-      impeller.add(blade);
+      const arm = new THREE.Group(); // 均布臂:只负责绕 Y 转到第 k 个方位
+      arm.rotation.y = (k * Math.PI * 2) / 3;
+      // 叶片:局部 Z = 径向(长 f.r),X = 弦向(切向宽),Y = 板厚(最薄)
+      const blade = mesh(new THREE.BoxGeometry(f.boxW * 0.42, 0.05, f.r), mats.blade, { castShadow: false });
+      blade.rotation.x = pitch; // 绕径向轴倾斜 → 旋转时向下压风
+      blade.position.set(0, 0, f.r / 2); // 沿臂径向(Z)外移,叶根 0 → 叶尖 f.r
+      arm.add(blade);
+      impeller.add(arm);
     }
     g.add(impeller);
     fans.push(impeller);
@@ -508,6 +520,20 @@ export function createHstFurnace(scene) {
   addSign(root, mats);
   const { deckY } = addRoof(root, mats);
   addLadder(root, mats, deckY);
+
+  // S3 建模真实性:操作侧附件(真实均质炉 100% 配备,缺了像"设备自己在跑没人管")
+  // 落位炉体南侧(相对坐标,见 HSTFURNACE.operator;北侧为南主干道)
+  if (d.operator && d.operator.enabled !== false) {
+    const oc = d.operator;
+    const console1 = createOperatorConsole({ label: '均质炉', ...oc });
+    console1.position.set(oc.x, 0, oc.z);
+    if (oc.ry) console1.rotation.y = oc.ry;
+    root.add(console1);
+    const station = createPushButtonStation({ label: '均质炉', ...oc });
+    station.position.set(oc.stationX, 0, oc.stationZ);
+    if (oc.ry) station.rotation.y = oc.ry;
+    root.add(station);
+  }
 
   root.position.set(d.pos.x, 0, d.pos.z);
   if (d.pos.ry) root.rotation.y = d.pos.ry;
