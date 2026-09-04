@@ -6,7 +6,6 @@
 //   · 与既有布局外壳(layout-shell)协同:面板仍在左/右栏 flex 流内,折叠只收 body,
 //     隐藏则从栏内移除显示(display:none),展示区最大化不受影响。
 // 架构:纯逻辑(loadState/saveState/normalizePanel/collectVisible)与 DOM 装配分离,node 可测。
-import { fmtClock } from './control-bar.js';
 
 const STORE_KEY = 'glass-factory-twin.panels';
 

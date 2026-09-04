@@ -7,8 +7,6 @@
 //   · 跳过 device-fault 关注的材质(避免破坏 I-05 设备故障态)
 //   · 保留材质引用计数:如果某材质被多处引用,合并前先通知
 // 安全约束:不修改 emissiveIntensity > 0 的材质(device-fault 改它时需独立)
-import * as THREE from 'three';
-
 function _matKey(mat) {
   // 颜色 + 关键 PBR 参数
   const c = mat.color.getHex();

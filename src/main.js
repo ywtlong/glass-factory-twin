@@ -69,13 +69,14 @@ import { createVacuumPress, vacpressHeaterState } from './factory/equipment/vacu
 import { createAutoclave } from './factory/equipment/autoclave.js';
 import { createAgv } from './factory/equipment/agv.js';
 import { createAsrsWarehouse } from './factory/equipment/asrs-warehouse.js';
+import { spinRollers, rollerSpin } from './factory/equipment/roller-helper.js'; // T-195 辊道逐 instance 自转(替代整组刚体翻转的 im.rotation 写法)
 import { createOverheadCrane, craneCycle } from './factory/equipment/overhead-crane.js'; // T-094 厂房桥式起重机(行车:单梁+葫芦+吸盘吊具,节拍纯函数共用)
 import { createAgvCharger, chargerState } from './factory/equipment/agv-charger.js'; // T-095 AGV 充电站(北道过站补能,状态纯函数共用)
 import { createMaterials } from './factory/materials.js'; // T-021 全厂统一材质库(拉丝不锈钢/烤漆/玻璃/橡胶/塑料)
 import { glassMaterial } from './factory/materials.js'; // T-041 工位玻璃材质(中空/夹胶工位视觉投影)
 import { Equipment } from './factory/equipment/equipment-base.js'; // T-035 统一设备基类(骨骼封装)
-import { LOADING, CUTTING, EDGING, WASHING, EDGEDOWN, HSTFURNACE, UPTABLE, FURNACE, QUENCH, DOWNTABLE, VWASH, SPACER, IGPRESS, GLUE, IGFLIP, IGLIGHT, IGOUT, BUTYLCOAT, MOLSIEVE, BENDER, BREAKTABLE, LASERMARK, DEEDGE, CLEANROOM, TRANSFER, VACPRESS, AUTOCLAVE, LAMWASH, ASRS, AGV, MEASURING, DRILL, ARGONFILL, LAMTRIM } from './config/equipment-config.js';
-import { ENV, ENVDETAILS, PARTICLES, HEATHAZE, DAYNIGHT, AUTOTOUR, FOLLOW_FLOW, VIEWPRESETS, DEVICEFOCUS, DEMOSCRIPT, KEYHINTS, ONBOARD, SCREENMARK, BRAND, QUALITY, RAWYARD, SOUNDFX, ALARMSOUND, CRANE, AGVCHARGER, BRIDGES, HARP_RACKS, WATERPLANT, AIR_STATIONS, COOL_TOWERS, SCRAP_BINS, MERGE_TABLES, LOADING_CARTS, AMBIENTHOVER, IDLABEL, SMARTLINE, WATERPIPE, AIRPIPE, POWERNET, GASPIPE, VENT, FIREPIPE, VACUUMPIPE, CCTV, LIGHTNING, ACCESS, NETWORK, EMERGENCYPOWER, PA, HVAC, LIGHTING, FAS, EMS, PV, ANDON, GDAS, ROADTRAFFIC, RWRS, WORKERS, PIPEBRACKETS } from './config/factory-layout.js'; // T-147 玻璃连续流转 3D ID 标签(数字孪生"每片玻璃可追溯"可视化) + T-14x 智能连线 + T-175 压缩空气管网 + T-176 动力配电 + T-177 给排水管网 + T-178 天然气管道 + T-179 通风排烟 + T-180 消防系统 + T-181 真空系统 + T-182 CCTV 视频监控 + T-183 防雷接地系统 + T-184 门禁/周界防范系统 + T-185 通信网络系统 + T-186 应急供电系统 + T-187 公共广播系统 + T-188 车间空调与净化系统 + T-189 智能照明控制系统 + T-190 火灾自动报警系统(FAS) + T-191 环保在线监测系统(EMS) + T-192 屋顶分布式光伏发电系统(PV) + T-193 生产线安灯呼叫系统(ANDON) + T-194 厂区可燃气体与有毒气体检测报警系统(GDAS) + T-195 厂区道路与交通组织可视化系统(ROADTRAFFIC) + T-196 雨水回收利用系统(RWRS) + U-01 工位人员(WORKERS)
+import { LOADING, CUTTING, EDGING, WASHING, EDGEDOWN, HSTFURNACE, UPTABLE, FURNACE, QUENCH, DOWNTABLE, VWASH, IGPRESS, GLUE, IGFLIP, IGLIGHT, IGOUT, BUTYLCOAT, MOLSIEVE, BENDER, BREAKTABLE, LASERMARK, DEEDGE, CLEANROOM, TRANSFER, VACPRESS, AUTOCLAVE, LAMWASH, ASRS, AGV, MEASURING, DRILL, ARGONFILL, LAMTRIM } from './config/equipment-config.js';
+import { ENVDETAILS, PARTICLES, HEATHAZE, DAYNIGHT, AUTOTOUR, FOLLOW_FLOW, VIEWPRESETS, DEVICEFOCUS, DEMOSCRIPT, KEYHINTS, ONBOARD, SCREENMARK, BRAND, QUALITY, RAWYARD, SOUNDFX, ALARMSOUND, CRANE, AGVCHARGER, BRIDGES, HARP_RACKS, WATERPLANT, AIR_STATIONS, COOL_TOWERS, SCRAP_BINS, MERGE_TABLES, LOADING_CARTS, AMBIENTHOVER, IDLABEL, SMARTLINE, WATERPIPE, AIRPIPE, POWERNET, GASPIPE, VENT, FIREPIPE, VACUUMPIPE, CCTV, LIGHTNING, ACCESS, NETWORK, EMERGENCYPOWER, PA, HVAC, LIGHTING, FAS, EMS, PV, ANDON, GDAS, ROADTRAFFIC, RWRS, WORKERS, PIPEBRACKETS } from './config/factory-layout.js'; // T-147 玻璃连续流转 3D ID 标签(数字孪生"每片玻璃可追溯"可视化) + T-14x 智能连线 + T-175 压缩空气管网 + T-176 动力配电 + T-177 给排水管网 + T-178 天然气管道 + T-179 通风排烟 + T-180 消防系统 + T-181 真空系统 + T-182 CCTV 视频监控 + T-183 防雷接地系统 + T-184 门禁/周界防范系统 + T-185 通信网络系统 + T-186 应急供电系统 + T-187 公共广播系统 + T-188 车间空调与净化系统 + T-189 智能照明控制系统 + T-190 火灾自动报警系统(FAS) + T-191 环保在线监测系统(EMS) + T-192 屋顶分布式光伏发电系统(PV) + T-193 生产线安灯呼叫系统(ANDON) + T-194 厂区可燃气体与有毒气体检测报警系统(GDAS) + T-195 厂区道路与交通组织可视化系统(ROADTRAFFIC) + T-196 雨水回收利用系统(RWRS) + U-01 工位人员(WORKERS)
 import { GlassFlow } from './simulation/glass-sim.js'; // T-036 玻璃片级状态机(M4 逻辑心脏)
 import { SIM } from './config/simulation-config.js'; // T-036 玻璃流转仿真配置(状态/时长/品种/节拍)
 import { ConveyorSim } from './simulation/conveyor.js'; // T-037 辊道输送仿真(状态机玻璃 → 辊道视觉玻璃)
@@ -119,7 +120,7 @@ import { normalizeAmbientHover, buildAmbientEntries, composeNameplateSub, create
 import { makeIdentify, escapeHtml, sceneAudit } from './fx/pick-identify.js'; // T-149 任意建模组件点击辨识(纯逻辑:命中归属 device/ambient/generic + 场景普查漂浮标记)
 import { normalizeIdLabelOpts, stateAbbr, createIdLabel, refreshIdLabel } from './fx/glass-id-label.js'; // T-147 玻璃连续流转 3D ID 标签(数字孪生"每片玻璃可追溯"3D 可视化:每片 in-flight 玻璃上方挂 ID Sprite)
 import { GrindEnvelope, grindOutput, mistStep } from './simulation/edge-anim.js'; // T-039 磨边工艺动画(磨削负荷包络 + 水雾粒子步进)
-import { temperFactor, heatColor, zoneHeat, heatColorByZone, zoneIdxAt } from './simulation/temper-anim.js'; // T-040 钢化工艺动画(炉内加热变色 + 出炉急冷) + S-07 分区温度梯度
+import { heatColor, zoneHeat, zoneIdxAt } from './simulation/temper-anim.js'; // T-040 钢化工艺动画(炉内加热变色 + 出炉急冷) + S-07 分区温度梯度
 import { lineSlot, pressStroke, glueTrace, rollPath, gasPhase, linePose } from './simulation/line-anim.js'; // T-041 中空/夹胶工艺动画(合片/打胶/压合)+ T-101 充气板压 + T-135 连续位姿
 import { createGlueLevelMonitor } from './simulation/glue-level.js'; // T-149 打胶机 A/B 桶液位状态机
 import { AgvNav, agvPose } from './simulation/agv-nav.js'; // T-042 AGV 路径导航(激光导航路径 + 避让 + 取放玻璃动作)
@@ -156,14 +157,14 @@ import { collectPerfSnapshot } from './core/perf-stats.js'; // T-065 性能统�
 import { autoInstanceGroups } from './core/auto-instance.js'; // T-102 静态重复几何自动实例化(厂级系统小件合批,降 draw calls)
 import { createControlBar } from './ui/control-bar.js'; // T-138 统一控制栏(合并演示控制台 + 5 条控制条)
 import { createPanelManager, ROLE_PRESETS } from './ui/panel-manager.js'; // T-138 统一面板框架(折叠 + 显隐设置) + U-11-07 角色模式预设
-import { createPanelWindowEngine } from './ui/panel-window.js'; // V2-01 窗口自由化引擎(面板拖动/停靠/缩放/吸附)
+import { createPanelWindowEngine, WINDOW_LAYOUT_KEY, serializeLayout, parseLayout } from './ui/panel-window.js'; // V2-01 窗口自由化引擎 + P2-2 悬浮位置持久化
 import { createLayoutShell } from './ui/layout-shell.js'; // T-102 布局外壳(可折叠边缘栏 + 底部控制台,展示区最大化)
 import { createAutoTour } from './fx/auto-tour.js'; // T-067 自动导览模式(30 秒开场镜头序列:全厂 → 钢化线 → 数据看板)
 import { createViewPresets } from './fx/view-presets.js'; // T-068 多视角预设(鸟瞰/产线跟随/设备特写/驾驶舱,复用导览关键帧插值)
 import { createDeviceFocus } from './fx/device-focus.js'; // T-069 设备聚焦(点击设备 → 飞近 + 高亮 + 信息卡,复用导览关键帧插值)
 import { createDeviceBadgeSystem } from './fx/device-status-badge.js'; // U-11-06 设备状态 3D 徽章(关键设备头顶 Billboard 色码徽章,状态进场景)
 import { createAlarmFocus } from './fx/alarm-focus.js'; // U-11-09 异常聚焦联动(新报警自动切镜头 + 上下文过滤 + 报警面板展开)
-import { injectRoots, setFault, clearFault, update as deviceFaultUpdate, reset as deviceFaultReset, snapshot as deviceFaultSnapshot } from './fx/device-fault.js'; // I-05 设备故障可视化(异常触发→红色脉冲 glow)
+import { injectRoots, setFault, update as deviceFaultUpdate, reset as deviceFaultReset, snapshot as deviceFaultSnapshot } from './fx/device-fault.js'; // I-05 设备故障可视化(异常触发→红色脉冲 glow)
 import { createAnomalyEngine } from './simulation/anomaly-engine.js'; // U-03 生产异常工况事件引擎(磨边崩边/辊道堵片/急停/返工回流,确定性真实事件流)
 import { createChangeoverEngine } from './simulation/changeover-engine.js'; // U-04 换型换产(订单边界事件/换型停顿/换型耗时计入交期)
 import { createProcessParams } from './simulation/process-params.js'; // U-05 工艺参数驱动(钢化随厚度/高压釜三段曲线/充氩浓度)
@@ -176,18 +177,18 @@ import { createHelpSystem } from './ui/help-system.js'; // T-138 统一帮助(�
 import { createShowroomMode } from './ui/showroom-mode.js'; // U-11-01 展厅模式(X 键一键净屏演示:隐藏四向 chrome + 数据面板,保留屏角把手 + 光标隐藏)
 import { createScreenMark } from './ui/screen-mark.js'; // T-073 截图/演示帧标记辅助(纯净演示帧:一键隐藏全部 UI + 帧标记条 + ?clean=1)
 import { createBrandBar } from './ui/brand-bar.js'; // T-074 客户定制点预留(品牌 Logo 位/厂名位/配色可配,顶部品牌横幅)
-import { createQualityPresets } from './fx/quality-presets.js'; // T-075 性能档位切换(高/中/低三档:像素比/阴影/透射/后处理/相机效果旋钮一键切换)
+import { createQualityPresets, detectDeviceTier } from './fx/quality-presets.js'; // T-075 性能档位切换 + T-196 低配设备自动降档
 import { applyBrandOverrides } from './ui/theme.js'; // T-074 客户定制配色覆盖(BRAND.accent/accentAlt → SCADA 主题强调色,改一处全厂生效)
 import { createFpsMeter } from './core/fps-meter.js'; // T-077 帧率实测(rAF 计数 → 滑动窗口 fps + 累计统计,挂 __FPS__ 钩子供性能达标实测/巡检)
 import { createSoundFX } from './fx/sound-fx.js'; // T-087 按钮音效反馈(演示控制台/控制条按钮轻提示音,Web Audio 程序化合成 + 可选开关)
 // V2-05 模式指示器(U-11 第二期:顶栏「当前模式」徽标 监控/仿真/巡检,切换二次确认)
-import { createModeIndicator, DEFAULT_MODE, MODE_META } from './ui/mode-indicator.js';
+import { createModeIndicator, DEFAULT_MODE } from './ui/mode-indicator.js';
 // V2-06 智能下钻(U-11 第二期:KPI→产线→设备→工艺 层级下钻,纯函数路径引擎)
 import { DRILLDOWN_TREE, drilldownPath, drillUp, focusOf, breadcrumbOf, drillDown, canDrillDown, childrenOf } from './sim/drilldown.js';
 // V2-07 临时置顶(U-11 第二期:双击面板标题置顶锁定,Esc 取消)
-import { toggleOntop, clearOntop, isLocked, ontopSnapshot, shouldToggleOntop, ontopClass, buildOntopCss, PANEL_ONTOP_LOCK_ESC } from './ui/panel-ontop.js';
+import { toggleOntop, clearOntop, ontopSnapshot, shouldToggleOntop, ontopClass, buildOntopCss } from './ui/panel-ontop.js';
 // V2-09 全局状态色/高级灰(U-11 第二期:ISA-101 四态色码,异常高亮)
-import { PANEL_STATUS_COLORS, normalizeStatusCls, statusColorMap, isException, mapBadgeToPanel, applyAdvancedGray } from './fx/device-status-badge.js';
+import { PANEL_STATUS_COLORS, normalizeStatusCls, isException, mapBadgeToPanel, applyAdvancedGray } from './fx/device-status-badge.js';
 
 // T-054 SCADA 统一主题:启动即注入(幂等),全部数据看板 var(--scada-*) 引用同一令牌表
 installUiTheme();
@@ -297,9 +298,12 @@ if (typeof document !== 'undefined') {
 
 // ---------- 装配场景 ----------
 bootText('初始化渲染引擎…');
+// T-196 低配设备自动降档:渲染器创建前先探测硬件能力,弱设备关 MSAA(上下文级抗锯齿在
+// 低档直渲染路径下仍有填充开销)。探测在创建渲染器之前、其上下文之外进行(临时上下文用完即释放)。
+const _autoTier = QUALITY.auto ? detectDeviceTier() : null;
 const scene = createScene();
 const camera = createCamera();
-const renderer = createRenderer();
+const renderer = createRenderer({ antialias: _autoTier !== 'low' });
 document.getElementById('app').appendChild(renderer.domElement);
 bootText('正在构建厂房与产线设备…');
 
@@ -596,6 +600,23 @@ bootText('正在装配数据看板与仿真…');
 const decals = createDecals(scene);
 const floorReflect = createFloorReflect(scene);
 
+// B-102 地坪反射运行时开关:开场默认关(FLOOR.reflect.enabled=false,零 VRAM/零每帧开销);
+// 快捷键 J 或 window.__REFLECT__.setEnabled(true) 首次开启才 new Reflector(懒构建),之后
+// 开关只切 group.visible —— Three.js 跳过 visible=false 子树,关闭态每帧开销回到零,
+// 无需反复分配/释放反射 RT(避免切换卡顿)。演示"抛光地坪倒影"时一键开、讲完一键关。
+window.__REFLECT__ = floorReflect || {
+  enabled: false, state: { enabled: false, built: false, disposed: false, toggles: 0, builds: 0, action: 'noop' },
+  setEnabled: () => false, toggle: () => false, dispose: () => false,
+  snapshot: () => ({ enabled: false, built: false, runtimeToggle: false, hotkey: '' }),
+}; // 调试钩子(自动化验证:开关状态机/懒构建/显隐/RT 释放)
+if (floorReflect && floorReflect.cfg.runtimeToggle) {
+  addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
+    if (e.key && e.key.length === 1 && e.key.toUpperCase() === floorReflect.cfg.hotkey) floorReflect.toggle();
+  });
+}
+
 // T-058 后期处理管线(Bloom / GTAO 环境遮蔽 / TAA,主开关 + 逐项开关):
 // 主开关开 → 合成器路径(EffectComposer + MSAA 4x);关 → 直接 renderer.render(零开销)。
 // 相机交互与暂停状态驱动 TAA 累积策略(见 src/fx/postfx.js);右下"后期效果"条 + 快捷键
@@ -619,6 +640,7 @@ const quality = createQualityPresets({
   postfx,
   cameraFX,
   settings: QUALITY,
+  autoTier: _autoTier, // T-196 设备能力探测结果(快照/探针可见)
   resize: () => postfx.setSize(innerWidth, innerHeight),
 });
 
@@ -1121,8 +1143,13 @@ window.__TRACE__ = pieceTrace; // 调试钩子(自动化验证:追踪模式/匹�
 // 把 6 个常驻侧栏面板收编进可折叠边缘栏(左:产线/温度/追踪;右:KPI/订单/能耗),
 // 默认收起为细边条,悬停/点击展开;6 条分散底部操作条在下方收编为单一底部控制台。
 const shell = createLayoutShell();
-// V2-01 窗口自由化引擎:为侧栏面板附加"悬浮/停靠/拖动/缩放/吸附"能力
-const panelWindow = createPanelWindowEngine();
+// V2-01 窗口自由化引擎:为侧栏面板附加"悬浮/停靠/拖动/缩放/吸附"能力;
+// P2-2 悬浮位置持久化:onChange 在每次 悬浮/停靠/拖放/缩放 后把布局写 localStorage
+const panelWindow = createPanelWindowEngine({
+  onChange: () => {
+    try { localStorage.setItem(WINDOW_LAYOUT_KEY, serializeLayout(panelWindow.getLayout())); } catch { /* 隐私模式/file:// 下静默忽略 */ }
+  },
+});
 // 侧栏面板:剥离固定定位 → 栏内 flex 流(展示区遮挡默认≈0)
 shell.mountSide(linePanel.root, 'left');
 shell.mountSide(tempPanel.root, 'left');
@@ -1367,6 +1394,13 @@ simPanel.appendChild(simPanelBody);
 // T-102:原 MutationObserver 触发左侧栈重排已无用(布局外壳取代像素适配),移除。
 shell.mountSide(simPanel, 'left'); // 仿真状态并入左栏(与信息面板同列)
 panelWindow.attach(simPanel, shell.leftRail); // V2-01 仿真状态面板同样支持自由化
+// P2-2 悬浮位置持久化恢复:启动时读上次会话保存的布局,恢复悬浮窗口位姿
+// (须在所有 panelWindow.attach 之后 —— 恢复依赖各面板已登记进引擎);
+// 隐私模式/file:// 下 localStorage 异常兜底为无恢复(首次访问无布局也不报错)。
+try {
+  const _savedLayout = localStorage.getItem(WINDOW_LAYOUT_KEY);
+  if (_savedLayout) panelWindow.applyLayout(parseLayout(_savedLayout));
+} catch { /* 忽略存储异常 */ }
 let simPanelT = 0; // 看板刷新计时(0.25s 节流)
 
 // T-021 材质库装配:标准单例集(M3 起设备/厂房共用;设备定制材质经工厂函数创建,见 agv.js)
@@ -1461,8 +1495,9 @@ washing.setIdle((t) => {
   washing.joints.brushes.forEach((b, i) => {
     b.rotation.y = t * wg.brushSpin * (i % 2 === 0 ? 1 : -1);
   });
-  // 性能:13 根输送辊合 1 InstancedMesh(轴沿 Z),rotation.y 单赋值同步滚动
-  washing.joints.rollers.rotation.y = t * wg.rollerSpeed;
+  // 性能+正确性:13 根输送辊合 1 InstancedMesh(轴沿 Z),spinRollers 逐根绕自身纵轴
+  //   自转;绝不能 im.rotation.y = ...(整排刚体翻转 → 用户报的"一排都立起来了")
+  spinRollers(washing.joints.rollers, t * wg.rollerSpeed);
   washing.joints.squeezes.forEach(({ roller, dir }) => {
     roller.rotation.y = t * wg.rollerSpeed * dir; // 挤水辊上/下反向对滚,挤压脱水
   });
@@ -1489,8 +1524,9 @@ const flipEase = (p) => p * p * (3 - 2 * p);
 uptable.setIdle((t, delta) => {
   const ut = UPTABLE.idle;
   const dl = UPTABLE.link.deliver || { enabled: false };
-  // 性能:11 根上片辊合 1 InstancedMesh(轴沿 X),rotation.x 单赋值同步滚动
-  uptable.joints.rollers.rotation.x = t * ut.rollerSpeed;
+  // 性能+正确性:11 根上片辊合 1 InstancedMesh(轴沿 X),spinRollers 逐根绕自身纵轴
+  //   自转;绝不能 im.rotation.x = ...(整排刚体翻转)
+  spinRollers(uptable.joints.rollers, t * ut.rollerSpeed);
   // 联动检测:AGV-02 上片台停靠动作(取空架)启动 → 触发一次接料节拍
   // (动作进行中保持 lastNav2Action=true,只在"无→有"边沿触发一次)
   const n2 = agvNav2.action;
@@ -1580,8 +1616,9 @@ furnace.setIdle((t) => {
   const fu = FURNACE.idle;
   const wt = FURNACE.wire.tempFactor || { minT: 450, refT: 700, dim: 0.35 };
   // 物理+性能:60 根陶瓷辊已合为单个 InstancedMesh(S-物理-钢化辊),
-  //   rotation.x 单次更新让 60 个 instance 同步绕 X 滚动(原 forEach 60 次独立赋值)
-  furnace.joints.rollers.rotation.x = t * fu.rollerSpeed;
+  //   spinRollers 逐根绕自身纵轴自转(替代原 forEach 60 次独立赋值;严禁
+  //   im.rotation.x = ... 整组刚体翻转)
+  spinRollers(furnace.joints.rollers, t * fu.rollerSpeed);
   const travel = FURNACE.body.len - FURNACE.glass.len - 1.2;
   furnace.joints.glass.position.z = -FURNACE.body.len / 2 + 0.6 + ((t * fu.feedSpeed) % travel);
   // T-143 分区脉动节拍(各区独立占空比 + 周期 + 相位错开)
@@ -1607,8 +1644,9 @@ quench.setIdle((t) => {
   quench.joints.fans.forEach((imp) => {
     imp.rotation.y = t * qn.fanSpin; // 叶轮绕 Y 高速旋转(风筒内)
   });
-  // 性能:急冷段辊道合 1 InstancedMesh(轴沿 X),rotation.x 单赋值同步滚动
-  quench.joints.rollers.rotation.x = t * qn.rollerSpeed;
+  // 性能+正确性:急冷段辊道合 1 InstancedMesh(轴沿 X),spinRollers 逐根绕自身
+  //   纵轴自转;绝不能 im.rotation.x = ...(整排刚体翻转)
+  spinRollers(quench.joints.rollers, t * qn.rollerSpeed);
   const qTravel = QUENCH.frame.len - QUENCH.glass.len - 1.2;
   quench.joints.glass.position.z = -QUENCH.frame.len / 2 + 0.6 + ((t * qn.feedSpeed) % qTravel);
   const nzs = QUENCH.nozzle;
@@ -1621,8 +1659,9 @@ quench.setIdle((t) => {
 // T-013 待机演示:辊道滚动 + 玻璃沿 Z 送进(出炉 → 取片位)+ 卸片机械手"取片→提升→摆向 A 架→翻倾斜→放下→回台面"循环
 downTable.setIdle((t) => {
   const dt = DOWNTABLE.idle;
-  // 性能:下片台辊道合 1 InstancedMesh(轴沿 X),rotation.x 单赋值同步滚动
-  downTable.joints.rollers.rotation.x = t * dt.rollerSpeed;
+  // 性能+正确性:下片台辊道合 1 InstancedMesh(轴沿 X),spinRollers 逐根绕自身
+  //   纵轴自转;绝不能 im.rotation.x = ...(整排刚体翻转)
+  spinRollers(downTable.joints.rollers, t * dt.rollerSpeed);
   downTable.joints.glass.position.z = dt.travelMin + ((t * dt.feedSpeed) % (dt.travelMax - dt.travelMin));
   const s = 0.5 + 0.5 * Math.sin(t * dt.cycleSpeed); // 卸片循环相位
   downTable.joints.arm.rotation.y = -dt.armMax * s; // 悬臂:台面 → A 架(南向)
@@ -1670,8 +1709,9 @@ hstfurnace.setIdle((t) => {
 // T-014 待机演示:输送轮滚动 + 刷辊旋转(竖直轴,相邻反向)+ 干燥风机叶轮旋转 + 玻璃沿 X 往复(立式玻璃竖直穿机)
 vwash.setIdle((t) => {
   const vw = VWASH.idle;
-  // 性能:立式清洗输送轮合 1 InstancedMesh(轴沿 Z),rotation.y 单赋值同步滚动
-  vwash.joints.rollers.rotation.y = t * vw.rollerSpeed;
+  // 性能+正确性:立式清洗输送轮合 1 InstancedMesh(轴沿 Z),spinRollers 逐根绕
+  //   自身纵轴自转;绝不能 im.rotation.y = ...(整排刚体翻转)
+  spinRollers(vwash.joints.rollers, t * vw.rollerSpeed);
   vwash.joints.brushes.forEach((b, i) => {
     b.rotation.y = t * vw.brushSpin * (i % 2 === 0 ? 1 : -1); // 竖直刷辊绕自身轴旋转(相邻反向)
   });
@@ -1684,8 +1724,9 @@ vwash.setIdle((t) => {
 //   参数见 config/DEEDGE.idle;玻璃边部除膜带(浅亮区)随玻璃整体平移
 deedgem.setIdle((t) => {
   const de = DEEDGE.idle;
-  // 性能:磨边下片台输送轮合 1 InstancedMesh(轴沿 Z),rotation.y 单赋值同步滚动
-  deedgem.joints.rollers.rotation.y = t * de.rollerSpeed;
+  // 性能+正确性:磨边下片台输送轮合 1 InstancedMesh(轴沿 Z),spinRollers 逐根绕
+  //   自身纵轴自转;绝不能 im.rotation.y = ...(整排刚体翻转)
+  spinRollers(deedgem.joints.rollers, t * de.rollerSpeed);
   deedgem.joints.wheels.forEach((b, i) => {
     b.rotation.y = t * de.wheelSpin * (i % 2 === 0 ? 1 : -1); // 竖直磨轮绕自身轴高速旋转(相邻反向)
   });
@@ -1726,7 +1767,7 @@ iglight.setIdle((t) => {
 //   · 压板缓冲垫微压缩(1.0→0.985 压合到位,抬起复位)
 import { pressReleaseCycle } from './simulation/press-release.js'; // T-145
 import { cureCycle, countReady, countCuring, SLOT_STATUS } from './simulation/cure-cycle.js'; // T-146 库位状态机
-import { createRoomEnvMonitor, ENV_STATUS, statusColor, statusLabel } from './simulation/room-env.js'; // T-148 合片室温湿度状态机
+import { createRoomEnvMonitor, statusColor, statusLabel } from './simulation/room-env.js'; // T-148 合片室温湿度状态机
 import { envMonitorTexture } from './factory/equipment/lamination-room.js'; // T-148 数显屏纹理工厂(纯函数 + DOM 守卫)
 let igpressGas = 0; // 当前充气进度 0..1(钩子/参数采集共用,主循环每帧更新)
 let igpressLastDown = 0; // T-145 上一帧 plateDown(用于检测 rising/falling)
@@ -1843,8 +1884,9 @@ glue.setIdle((t) => {
       if (bd.def.axis === 'x') bd.group.scale.x = 0; else bd.group.scale.z = 0;
     }
   }
-  // 性能:打胶机输送辊合 1 InstancedMesh(轴沿 Z),rotation.y 单赋值同步滚动
-  glue.joints.rollers.rotation.y = t * gl.rollerSpeed;
+  // 性能+正确性:打胶机输送辊合 1 InstancedMesh(轴沿 Z),spinRollers 逐根绕自身
+  //   纵轴自转;绝不能 im.rotation.y = ...(整排刚体翻转)
+  spinRollers(glue.joints.rollers, t * gl.rollerSpeed);
   // T-149 A/B 桶液位推进:按 wall-clock t 推进 glueLevel → 驱动 levelA/B.fluid.scale.y
   //   消耗率与是否在打胶无关(演示级持续慢消耗, 真实生产中也是不论工位状态都
   //   按"操作工不在就停泵", 演示级简化为持续慢消耗以让观众看见液位下降)
@@ -1956,9 +1998,10 @@ let igoutCureSlots = null; // T-146 库位状态机快照(主循环每帧更新)
 igout.setIdle((t) => {
   const id = IGOUT.idle;
   // 辊道滚动(慢速,承接输出)
-  // 性能:固化输出辊道合 1 InstancedMesh,rotation.y 单赋值同步滚动
-  //   物理修正:原 (i % 2 === 0 ? 1 : 1) 始终为 1,实际所有辊同相 → 单次赋值即可
-  igout.joints.rollers.rotation.y += t * id.rollerSpeed;
+  // 性能+正确性:固化输出辊道合 1 InstancedMesh(轴沿 Z),spinRollers 逐根绕自身
+  //   纵轴自转;原 (rotation.y += t*speed) 每帧累加 t(随时间增长) → 转速二次
+  //   增长疯转,已改为 spinRollers 的绝对时间式
+  spinRollers(igout.joints.rollers, t * id.rollerSpeed);
   // 输出玻璃沿 X 缓慢往复(输出节拍;往复模拟"来一片送一片")
   const gx = Math.sin(t * id.glassSpeed * Math.PI * 2) * id.glassAmp;
   igout.joints.glass.position.x = gx;
@@ -1992,7 +2035,7 @@ igout.setIdle((t) => {
 
   // 调试钩子(自动化验证:辊道滚动/玻璃位置/库位状态/计数)
   window.__IGOUT__ = {
-    rollerSpin: +igout.joints.rollers.rotation.y.toFixed(3), // 辊道滚动角(rad;InstancedMesh 整体)
+    rollerSpin: +rollerSpin(igout.joints.rollers).toFixed(3), // 辊道自转角(rad;逐根 instance)
     glassX: +gx.toFixed(3), // 输出玻璃 X 偏移
     glassAmp: id.glassAmp,
     rackOk: igout.joints.rack ? 1 : 0, // 固化缓存架就位
@@ -2331,7 +2374,10 @@ edgedown.setIdle((t) => {
   const roll = swing >= 1 && drop <= 0 ? 1 : 1 - swing; // 简化:全周期低速滚动(演示级)
   // 物理+性能:9 根辊合 1 InstancedMesh,物理修正(真实同步带/齿轮驱动,所有辊同相)
   //   原 i * 0.35 错相位是视觉假象,实际橡胶辊应同步转(共享传动),删错相位后单赋值即可
-  edgedown.joints.rollers.rotation.y = t * 2.2;
+  // 物理修正(T-195):原"特例构造"圆柱轴 X + 沿 X 排布(9 根辊串成一根长管),
+  //   改用 helper 轴 Z(垂直玻璃行进 X),spinRollers 逐根绕自身纵轴自转;
+  //   绝不能 im.rotation.y = ...(整排刚体翻转)
+  spinRollers(edgedown.joints.rollers, t * 2.2);
   // 玻璃沿 X 送进(台内往复,模拟清洗机逐片来料)
   const g = EDGEDOWN.glass;
   edgedown.joints.glass.position.x = g.baseX + Math.sin(t * id.glassSpeed * 2.2) * 1.1;
@@ -2377,8 +2423,9 @@ lamwash.setIdle((t) => {
   lamwash.joints.brushes.forEach((b, i) => {
     b.rotation.y = t * id.brushSpin * (i % 2 === 0 ? 1 : -1); // 刷辊自转(相邻反向)
   });
-  // 性能:夹胶清洗辊道合 1 InstancedMesh(轴沿 Z),rotation.y 单赋值
-  lamwash.joints.rollers.rotation.y = t * id.rollerSpeed;
+  // 性能+正确性:夹胶清洗辊道合 1 InstancedMesh(轴沿 Z),spinRollers 逐根绕自身
+  //   纵轴自转;绝不能 im.rotation.y = ...(整排刚体翻转)
+  spinRollers(lamwash.joints.rollers, t * id.rollerSpeed);
   // 挤水辊对滚(上/下反向,挤压脱水,与磨边线卧式清洗机 T-009/T-165 一致)
   if (lamwash.joints.squeezes) {
     lamwash.joints.squeezes.forEach(({ roller, dir }) => {
@@ -2415,7 +2462,10 @@ lamination.setIdle((t) => {
   const sp = CLEANROOM.spreader;
   const kn = sp.knife;
   lamination.joints.rolls.forEach((roll, i) => {
-    roll.rotation.z = t * sp.idle.rollSpin * (i % 2 ? 1 : -1); // 卷筒自转放膜(相邻反向)
+    // T-195:父 holder.rotation.x = π/2 把圆柱局部 Y 轴摆到世界 Z,自转必须
+    //   roll.rotation.y(Euler XYZ 下父转后绕世界 Z 旋转),原 roll.rotation.z
+    //   = 绕竖直轴翻滚 → 膜卷翻跟头。已改回 rotation.y。
+    roll.rotation.y = t * sp.idle.rollSpin * (i % 2 ? 1 : -1); // 卷筒自转放膜(相邻反向)
   });
   // T-141 切膜刀机构节拍:横向 X 沿原 T-104 节奏 + 纵向 Y 五段节拍
   //   (横向运动 = 整体 phase,纵向 cutCycle = 压脚/切刀 5 段)
@@ -2507,8 +2557,9 @@ vacpress.setIdle((t) => {
 //   沿 X 往复微动(高速转送离室 → 变速与辊压机同速进机的输送语义;参数见 config/TRANSFER)
 transfer.setIdle((t) => {
   const id = TRANSFER.idle;
-  // 性能:过渡辊道 9 根合 1 InstancedMesh(轴沿 Z,绕 X 转),rotation.x 单赋值
-  transfer.joints.rollers.rotation.x = t * id.rollerSpeed;
+  // 性能+正确性:过渡辊道 9 根合 1 InstancedMesh(轴沿 Z),spinRollers 逐根绕自身
+  //   纵轴自转;原 rotation.x = ... 整排刚体翻转 + 转轴还错(轴 Z 应绕 Z,不是 X)
+  spinRollers(transfer.joints.rollers, t * id.rollerSpeed);
   // 台上玻璃沿 X 往复(演示级输送微动,幅度 ≤ 台面主要区段,不越护栏)
   transfer.joints.glass.position.x = Math.sin(t * id.glassSpeed * Math.PI * 2) * id.glassAmp;
 });
@@ -2530,9 +2581,11 @@ measuring.setIdle((t) => {
     scanAmp: MEASURING.head.scanAmp,
   });
   const j = measuring.joints;
-  // 辊道滚动(轴沿 Z,绕 X 转)
+  // 辊道滚动(轴沿 Z:每个 roll 在建模时 rotation.x = π/2 把 Y 轴转到 Z)
+  // T-195 修正:原 roll.rotation.x = t*1.4 覆盖了基准 π/2 → 辊子变竖立再翻跟头;
+  //   改 roll.rotation.y(自转,不动基准定向),Euler XYZ 下最终轴向仍为 Z。
   j.rollers.forEach((roll) => {
-    roll.rotation.x = t * 1.4;
+    roll.rotation.y = t * 1.4;
   });
   // 测量头沿顶梁 Z 扫描(Y 向尺寸测量)
   j.head.position.z = mc.headZ;
@@ -2604,6 +2657,10 @@ window.__AUTOCLAVE__ = {
 //   (托盘/AGV 联动)留 T-044 生产调度统一编排。状态机在块外声明,供 T-045 全局重置回调引用。
 const stackerCfg = { rack: ASRS.rack, stacker: ASRS.stacker, conveyor: ASRS.conveyor, sim: SIM.asrs };
 const stackerOp = new StackerOp(stackerCfg);
+// T-195 出入库辊道(轴沿 X)delta 累加器 —— 改 spinRollers 后必须由主循环自行累加,
+//   绝对时间式 `t * speed` 在场景暂停/重新进入时会跳变;delta 式更稳。模块级变量,
+//   随 setIdle 闭包访问,整轮模拟单调递增(由 spinRollers 内部 mod 2π 防浮点漂移)。
+let asrsRollerAcc = 0;
 {
   asrs.setIdle((t, delta) => {
     const snap = stackerOp.update(delta);
@@ -2614,8 +2671,10 @@ const stackerOp = new StackerOp(stackerCfg);
     asrs.joints.forkTop.position.z = snap.z;
     asrs.joints.carry.visible = snap.carry; // 取货托起后载货 / 放货放下后空载
     // ② 出入库输送线保持演示(辊道滚动 + 托盘沿 Z 往复送料)
-    // 性能:堆垛机辊道合 1 InstancedMesh(轴沿 X,绕 Y 转),rotation.y 单赋值
-    asrs.joints.rollers.rotation.y += delta * ASRS.conveyor.rollerSpeed;
+    // 性能+正确性:堆垛机辊道合 1 InstancedMesh(轴沿 X),spinRollers 逐根绕自身
+    //   纵轴自转;绝不能 im.rotation.y = ...(整排刚体翻转 + 转轴还错:轴 X 应绕 X)
+    asrsRollerAcc += delta * ASRS.conveyor.rollerSpeed;
+    spinRollers(asrs.joints.rollers, asrsRollerAcc);
     asrs.joints.pallet.position.z = ASRS.conveyor.baseZ + Math.sin(t * ASRS.conveyor.palletSpeed) * ASRS.conveyor.amp;
     // ③ 调试钩子(自动化验证:任务/货位/位姿/货叉/载货显隐)
     window.__ASRS_ANIM__ = {
@@ -2645,7 +2704,7 @@ window.__EQUIPMENT__ = { cutting, breaktab, agv, agv2, loading, edging, lasermar
 // T-121 过渡输送机调试钩子:辊道转速/玻璃位移/相位/辊道数/台面幅宽(自动化验证用)
 window.__TRANSFER__ = {
   root: transfer.devRoot || transfer.root,
-  rollers: transfer.joints.rollers.length,
+  rollers: transfer.joints.rollers.count, // InstancedMesh 用 .count(原 .length 在 IM 上是 undefined)
   glass: transfer.joints.glass,
   idle: TRANSFER.idle,
   phase: (t) => (t % TRANSFER.idle.glassSpeed) / TRANSFER.idle.glassSpeed,
@@ -3388,7 +3447,7 @@ document.addEventListener('click', (e) => {
 // 自动导览(第 7 个,T-067:重播/停止 30 秒开场镜头序列);
 // 中央显示仿真时间(HH:MM:SS —— 30x 时 1 秒真实时间 = 30 秒仿真时间,"时间飞跑"直观)。
 // 相机复位:一键回到初始鸟瞰机位(相机 (60,42,60) 注视厂区中心,OrbitControls 目标 (0,4,0)),
-// 演示中途拖拽/缩放后恢复讲解机位;组件 src/ui/demo-console.js(纯逻辑可测 + DOM 装配)。
+// 演示中途拖拽/缩放后恢复讲解机位;组件 src/ui/control-bar.js(createControlBar,纯逻辑可测 + DOM 装配)。
 const demoConsole = createControlBar({ clock, camera, controls, tour: autoTour, follow: followFlow, followFlowCfg: FOLLOW_FLOW, viewPresets, deviceFocus, script: demoScript, sound: soundFX, postfx, cameraFX, dayNight, quality });
 
 // ---------- T-073 截图/演示帧标记辅助(纯净演示帧:一键隐藏全部 UI + 帧标记条) ----------
@@ -3489,8 +3548,8 @@ cRoot.style.zIndex = 'auto';
 cRoot.style.margin = '0';
 cRoot.style.transform = ''; // P0-2:清掉 fixed 居中残留的 translateX(-50%),防 dock 内左移越界
 shell.bottomDock.appendChild(cRoot);
-// 启动即应用默认性能档并同步所有控制栏高亮
-quality.apply(QUALITY.default);
+// 启动即应用默认性能档并同步所有控制栏高亮;T-196 低配自动降档:弱设备以"低"档起步
+quality.apply(_autoTier || QUALITY.default);
 demoConsole.syncQuality();
 demoConsole.syncPostFX();
 demoConsole.syncCameraFX();

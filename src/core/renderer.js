@@ -2,9 +2,10 @@
 import * as THREE from 'three';
 import { ENV } from '../config/factory-layout.js';
 
-export function createRenderer() {
+export function createRenderer(options = {}) {
   const renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    // T-196 低配自动降档:弱设备关 MSAA(上下文级抗锯齿在低档直渲染路径下仍会产生填充开销)
+    antialias: options.antialias !== false,
     powerPreference: 'high-performance', // 优先独显(集成显卡自动回退),笔记本双显卡场景帧率显著提升
   });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
