@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-12-04T02:05:33.098Z",
+  "headBefore": "0a763111d97af150b829fb78dde7b8c37d99418c",
+  "headAfter": "16ba6b81f9a9adb4c3162374f46f7f6b5e71eec0",
+  "commitSubject": "docs: record DT-001/002/003 baseline completion",
+  "snapshotDigest": "21ef04376cee4712dfc32ef4ed192452a71af49b49ebae415341cf41f9a65798",
+  "gateDigest": "0609c7621c590c03dd637aac8da2d3e4ef24624f4800635c8eea5d7c3d2fc8d5",
+  "postCommitDirtyCount": 1437,
+  "worktrees": [
+    {
+      "path": "C:/Users/chao/WorkBuddy/2026-08-02-21-23-14/glass-factory-twin",
+      "branch": "refs/heads/master",
+      "head": "16ba6b81f9a9adb4c3162374f46f7f6b5e71eec0"
+    },
+    {
+      "path": "C:/Users/chao/WorkBuddy/2026-08-02-21-23-14/glass-twin-worktrees/assets",
+      "branch": "refs/heads/feat/dt-assets",
+      "head": "16ba6b81f9a9adb4c3162374f46f7f6b5e71eec0"
+    },
+    {
+      "path": "C:/Users/chao/WorkBuddy/2026-08-02-21-23-14/glass-twin-worktrees/calibration",
+      "branch": "refs/heads/feat/dt-calibration",
+      "head": "16ba6b81f9a9adb4c3162374f46f7f6b5e71eec0"
+    },
+    {
+      "path": "C:/Users/chao/WorkBuddy/2026-08-02-21-23-14/glass-twin-worktrees/experience",
+      "branch": "refs/heads/feat/dt-experience",
+      "head": "16ba6b81f9a9adb4c3162374f46f7f6b5e71eec0"
+    },
+    {
+      "path": "C:/Users/chao/WorkBuddy/2026-08-02-21-23-14/glass-twin-worktrees/foundation",
+      "branch": "refs/heads/feat/dt-foundation",
+      "head": "16ba6b81f9a9adb4c3162374f46f7f6b5e71eec0"
+    },
+    {
+      "path": "C:/Users/chao/WorkBuddy/2026-08-02-21-23-14/glass-twin-worktrees/integration",
+      "branch": "refs/heads/integration/dt-leapfrog",
+      "head": "16ba6b81f9a9adb4c3162374f46f7f6b5e71eec0"
+    },
+    {
+      "path": "C:/Users/chao/WorkBuddy/2026-08-02-21-23-14/glass-twin-worktrees/simulation",
+      "branch": "refs/heads/feat/dt-simulation",
+      "head": "16ba6b81f9a9adb4c3162374f46f7f6b5e71eec0"
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "total": 1844,
+  "byCategory": {
+    "A": {
+      "count": 125,
+      "bytes": 2913651
+    },
+    "B": {
+      "count": 581,
+      "bytes": 176026664
+    },
+    "C": {
+      "count": 1036,
+      "bytes": 68052056
+    },
+    "D": {
+      "count": 102,
+      "bytes": 81605317
+    },
+    "U": {
+      "count": 0,
+      "bytes": 0
+    }
+  },
+  "byStatus": {
+    "untracked": 1707,
+    "modified": 137
+  },
+  "topDirs": [
+    {
+      "dir": "scripts",
+      "count": 1218
+    },
+    {
+      "dir": "docs",
+      "count": 395
+    },
+    {
+      "dir": "src",
+      "count": 121
+    },
+    {
+      "dir": "_bak-pdca-20261202-2121",
+      "count": 11
+    },
+    {
+      "dir": "_bak-pdca-20261129-0313",
+      "count": 10
+    },
+    {
+      "dir": "_bak-pdca-20261203-0750",
+      "count": 10
+    },
+    {
+      "dir": "_bak-pdca-20261129-1157",
+      "count": 9
+    },
+    {
+      "dir": "_bak-pdca-20261203-1320",
+      "count": 9
+    },
+    {
+      "dir": "_bak-pdca-20261129-2059",
+      "count": 8
+    },
+    {
+      "dir": "_bak-pdca-20261203-0223",
+      "count": 8
+    },
+    {
+      "dir": "_bak-pdca-20261204-0715",
+      "count": 7
+    },
+    {
+      "dir": "_bak-pdca-20261128-1759",
+      "count": 6
+    },
+    {
+      "dir": "_bak-pdca-20261130-1524",
+      "count": 6
+    },
+    {
+      "dir": "_bak-pdca-20261204-0135",
+      "count": 6
+    },
+    {
+      "dir": "(root)",
+      "count": 6
+    },
+    {
+      "dir": "_bak-pdca-20261128-0905",
+      "count": 5
+    },
+    {
+      "dir": "_bak-pdca-20261130-0602",
+      "count": 5
+    },
+    {
+      "dir": "exports",
+      "count": 2
+    },
+    {
+      "dir": "public",
+      "count": 1
+    },
+    {
+      "dir": "tmp-m2-verify",
+      "count": 1
+    }
+  ],
+  "totalBytes": 328597688,
+  "missing": 0,
+  "hashFailures": 0,
+  "unclassified": 0,
+  "generatedAt": "2026-12-04T01:57:14.527Z",
+  "branch": "master",
+  "head": "0a763111d97af150b829fb78dde7b8c37d99418c",
+  "headDate": "2026-09-04T13:44:32+08:00",
+  "outRel": "docs/digital-twin-leapfrog/evidence/baseline-2026-12-04",
+  "closureErrors": [],
+  "dist": {
+    "exists": true,
+    "fileCount": 6,
+    "totalBytes": 11000408,
+    "files": [
+      {
+        "path": "dist/assets/index-JcQDiqF9.js",
+        "size": 1211054,
+        "sha256": "dc71f496c6a5428680a34b44367030920e00144dc4bf3c5c6e0cfa62d9a140dc",
+        "error": null
+      },
+      {
+        "path": "dist/assets/index-JcQDiqF9.js.map",
+        "size": 5526382,
+        "sha256": "2a6212320adc8605908c7467cae5a81c8f2afff53b4e933915400185e499d4c6",
+        "error": null
+      },
+      {
+        "path": "dist/assets/three-omTTc7UX.js",
+        "size": 851598,
+        "sha256": "c1c1c611ec9005013d7e911a86485ee92461f57d12010055b42588b5c0f0b452",
+        "error": null
+      },
+      {
+        "path": "dist/assets/three-omTTc7UX.js.map",
+        "size": 3409369,
+        "sha256": "b92109cd5b659d0e08b2ee6b4560dc3c9be25f12c7462ba4c4ace411cb0d55d2",
+        "error": null
+      },
+      {
+        "path": "dist/favicon.svg",
+        "size": 378,
+        "sha256": "28e70291317cf54858f872196a5499fda494225642b17c923ac980a98adba570",
+        "error": null
+      },
+      {
+        "path": "dist/index.html",
+        "size": 1627,
+        "sha256": "f90ba4a383523ad537b9c629d943dadd627834f0af76125a6d5d65e5debdbc3a",
+        "error": null
+      }
+    ]
+  }
+}

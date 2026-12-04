@@ -1,0 +1,103 @@
+{
+  "gate": "DT-002-baseline",
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T02:01:25.871Z",
+  "head": "0a763111d97af150b829fb78dde7b8c37d99418c",
+  "branch": "master",
+  "dirtyCount": 1855,
+  "result": "pass",
+  "checks": [
+    {
+      "name": "dev-stop 退出码 0",
+      "pass": true
+    },
+    {
+      "name": "build 退出码 0",
+      "pass": true
+    },
+    {
+      "name": "build 模块数 > 0",
+      "pass": true
+    },
+    {
+      "name": "test:all 退出码 0",
+      "pass": true
+    },
+    {
+      "name": "test:all 失败数 0",
+      "pass": true
+    },
+    {
+      "name": "test:live 退出码 0",
+      "pass": true
+    },
+    {
+      "name": "test:live 失败数 0",
+      "pass": true
+    },
+    {
+      "name": "dist 主包存在",
+      "pass": true
+    }
+  ],
+  "build": {
+    "modules": 236,
+    "indexHash": "JcQDiqF9",
+    "indexKB": 1211.05
+  },
+  "tests": {
+    "pass": 233,
+    "fail": 0,
+    "total": 233
+  },
+  "live": {
+    "pass": 5,
+    "fail": 0
+  },
+  "dist": [
+    {
+      "file": "index-JcQDiqF9.js",
+      "bytes": 1211054,
+      "sha256": "dc71f496c6a5428680a34b44367030920e00144dc4bf3c5c6e0cfa62d9a140dc"
+    },
+    {
+      "file": "three-omTTc7UX.js",
+      "bytes": 851598,
+      "sha256": "c1c1c611ec9005013d7e911a86485ee92461f57d12010055b42588b5c0f0b452"
+    }
+  ],
+  "steps": [
+    {
+      "id": "DTS-0",
+      "name": "dev-stop",
+      "command": "node scripts/dev-stop.mjs",
+      "status": 0,
+      "ms": 353,
+      "signal": null
+    },
+    {
+      "id": "DTS-1",
+      "name": "build",
+      "command": "npm run build",
+      "status": 0,
+      "ms": 2588,
+      "signal": null
+    },
+    {
+      "id": "DTS-2",
+      "name": "test:all",
+      "command": "bash scripts/run-all-tests.sh",
+      "status": 0,
+      "ms": 33745,
+      "signal": null
+    },
+    {
+      "id": "DTS-3",
+      "name": "test:live",
+      "command": "node scripts/verify-live.mjs",
+      "status": 0,
+      "ms": 28818,
+      "signal": null
+    }
+  ]
+}

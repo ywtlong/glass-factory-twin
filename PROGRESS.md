@@ -10,6 +10,10 @@
 
 ---
 
+## 2026-12-04 10:35 · U-20 并行批次（5 agent / 11 模块 / 752 断言）
+
+> **当前指针（2026-12-04 10:35 更新）**：DT-004/006 + DT-101/102/103 + DT-201/202 + DT-302/303/304 + DT-401 已完成，下一项 = **DT-005 模块注册表**。5 个 worktree 并行：foundation 73/88、simulation 151、assets 174、calibration 192、experience 74，新增断言 **752**。合并主库 `40345c9`；`test:all` **244/244**、build **236 模块** `index-JcQDiqF9.js` 1,211,054 B、`test:live` **5/5**。过程修两问题：`scripts/_attic` 是守卫 oracle 不能当临时文件排除（补 10 目录 + `docs/live-sharecode.txt`）；worktree EOL 与主库 CRLF oracle 不一致会造成 9 个字节锁定误报（冲突按主库 `--ours`）。状态 `docs/digital-twin-leapfrog/STATUS.md`。边界：纯逻辑 + 测试，未接 `main.js`、未做浏览器验收、未部署。
+
 ## 2026-12-04 10:05 · U-20 W0 基线包（DT-001 分类 / DT-002 闸门 / DT-003 worktree）
 
 > **当前指针（2026-12-04 10:05 更新）**：U-20 严格按 `docs/digital-twin-leapfrog/06-WBS与验收矩阵.md` 执行；DT-001/002/003 已完成，下一唯一任务 = **DT-004 任务契约模板**。DT-001：`dt-baseline-snapshot` 分类 **1,844** 条（A125/B581/C1036/D102，U0、哈希失败0、缺失0），证据 `docs/digital-twin-leapfrog/evidence/baseline-2026-12-04/`。DT-002：build **236 模块** `index-JcQDiqF9.js` 1,211,054 B、`test:all` **233/233**、`test:live` **5/5**；基线提交 `01fc02a`（420 文件，排除截图/备份/attic/证据）。DT-003：6 个 worktree 已建，foundation 独立构建 236 模块通过。边界：零 `src/` 行为改动、零 `main.js` 改动、零几何。

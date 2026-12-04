@@ -1,0 +1,43 @@
+{
+  "exists": true,
+  "fileCount": 6,
+  "totalBytes": 11000408,
+  "files": [
+    {
+      "path": "dist/assets/index-JcQDiqF9.js",
+      "size": 1211054,
+      "sha256": "dc71f496c6a5428680a34b44367030920e00144dc4bf3c5c6e0cfa62d9a140dc",
+      "error": null
+    },
+    {
+      "path": "dist/assets/index-JcQDiqF9.js.map",
+      "size": 5526382,
+      "sha256": "2a6212320adc8605908c7467cae5a81c8f2afff53b4e933915400185e499d4c6",
+      "error": null
+    },
+    {
+      "path": "dist/assets/three-omTTc7UX.js",
+      "size": 851598,
+      "sha256": "c1c1c611ec9005013d7e911a86485ee92461f57d12010055b42588b5c0f0b452",
+      "error": null
+    },
+    {
+      "path": "dist/assets/three-omTTc7UX.js.map",
+      "size": 3409369,
+      "sha256": "b92109cd5b659d0e08b2ee6b4560dc3c9be25f12c7462ba4c4ace411cb0d55d2",
+      "error": null
+    },
+    {
+      "path": "dist/favicon.svg",
+      "size": 378,
+      "sha256": "28e70291317cf54858f872196a5499fda494225642b17c923ac980a98adba570",
+      "error": null
+    },
+    {
+      "path": "dist/index.html",
+      "size": 1627,
+      "sha256": "f90ba4a383523ad537b9c629d943dadd627834f0af76125a6d5d65e5debdbc3a",
+      "error": null
+    }
+  ]
+}

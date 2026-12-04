@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-04",
+  "baselineCommit": "01fc02a",
+  "mergeCommit": "40345c9",
+  "branches": [
+    {
+      "branch": "feat/dt-foundation",
+      "commits": ["32808f2", "d2e8236"],
+      "tasks": ["DT-004", "DT-006"],
+      "tests": [
+        { "file": "test-dt-task-contract.mjs", "pass": 73, "fail": 0 },
+        { "file": "test-dt-gate-runner.mjs", "pass": 88, "fail": 0 }
+      ]
+    },
+    {
+      "branch": "feat/dt-simulation",
+      "commits": ["9cb473c"],
+      "tasks": ["DT-101", "DT-102", "DT-103"],
+      "tests": [
+        { "file": "test-factory-model.mjs", "pass": 46, "fail": 0 },
+        { "file": "test-des-event-queue.mjs", "pass": 37, "fail": 0 },
+        { "file": "test-des-resources.mjs", "pass": 68, "fail": 0 }
+      ]
+    },
+    {
+      "branch": "feat/dt-assets",
+      "commits": ["27d2daf"],
+      "tasks": ["DT-201", "DT-202"],
+      "tests": [
+        { "file": "test-asset-manifest.mjs", "pass": 68, "fail": 0 },
+        { "file": "test-asset-manager.mjs", "pass": 106, "fail": 0 }
+      ]
+    },
+    {
+      "branch": "feat/dt-calibration",
+      "commits": ["c8caa85", "547c10c"],
+      "tasks": ["DT-302", "DT-303", "DT-304"],
+      "tests": [
+        { "file": "test-calibration-schema.mjs", "pass": 62, "fail": 0 },
+        { "file": "test-calibration-csv.mjs", "pass": 60, "fail": 0 },
+        { "file": "test-calibration-clean.mjs", "pass": 70, "fail": 0 }
+      ]
+    },
+    {
+      "branch": "feat/dt-experience",
+      "commits": ["3012d01"],
+      "tasks": ["DT-401"],
+      "tests": [
+        { "file": "test-scorecard.mjs", "pass": 74, "fail": 0 }
+      ]
+    }
+  ],
+  "newAssertions": 752,
+  "gates": {
+    "testAll": { "pass": 244, "fail": 0, "total": 244 },
+    "build": { "modules": 236, "index": "index-JcQDiqF9.js", "bytes": 1211054 },
+    "testLive": { "pass": 5, "fail": 0 }
+  },
+  "knownIssues": [
+    "scripts/_attic oracle fixtures were initially excluded from baseline; restored 10 referenced backup directories.",
+    "Worktree checkout EOL differs from main CRLF baseline; merge conflicts resolved in favor of main oracle files."
+  ]
+}
