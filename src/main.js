@@ -536,9 +536,17 @@ window.__PRODUCTION__ = production; // 调试钩子(自动化验证:订单/排�
 // 与生产数据中枢同源(复用 production.temper/autoclave);注入 glassFlow 后钢化段
 // 时长按玻璃厚度动态计算(5mm → 85s 与旧固定值一致,4mm → 76s、6mm → 94s);
 // 温度曲线联动厚度加权吸热;高压釜/充氩浓度进设备参数面板。
+
+// U-20 口径贯通(2026-12-04):中空线速(m/min)。
+//   取值来源:演示级设定(与 simulation-config 的演示压缩节奏同档),**不是**厂商实测;
+//   待 MEASURED 现场数据采集后替换为实测值(见 src/config/param-basis.js 的 MEASURED_DATASET)。
+//   之所以必须显式给出而不是用默认值:tempo.resolveIgTempo 在缺线速时 fail-closed 返回 null,
+//   本常量的作用就是让"缺线速"这条路径在产品中**真实可达地不走**(否则开关等于没开)。
+const U20_IG_LINE_SPEED_MMIN = 6; // U20-PROCTEMPO
 const procParams = createProcessParams({
   temper: production.temper,
   autoclave: production.autoclave,
+  settings: { igVendorTempo: true, lamVendorTempo: true, igLineSpeedMMin: U20_IG_LINE_SPEED_MMIN }, // U20-PROCTEMPO
 });
 window.__PROCPARAMS__ = procParams; // 调试钩子(自动化验证:钢化时长/釜曲线/充氩浓度)
 

@@ -10,6 +10,10 @@
 
 ---
 
+## 2026-12-04 18:20 · U-20 链路末端贯通（tempo → process-params → glass-sim → main.js）
+
+> **当前指针（2026-12-04 18:20 更新）**：上一轮建成的 9 个溯源模块（`tempo`/`capacity`/`equipment-profile`/`selection`/`vendor-drift`/`selection-panel`）在 `src/` 内**零产品侧引用**，`main.js` 189 条 import 无一条命中 —— 与"equipment.json 零消费"是同一类缺陷，只是层次往下挪了一层。本轮把末端接上：① `process-params.forState()` 扩展 `INSULATING`/`LAMINATING`（默认关闭，向后兼容）；② **修掉一个隐藏在接线里的真缺陷**：`igDurationOf` 只读 `piece.panelLengthM`，而全库无任何产品代码写该字段 ⇒ 即使开开关，所有玻璃都吃默认 1.8 m，"按规格推算"完全没生效（现改为 `piece 长边 > piece.panelLengthM > 配置默认`）；③ `main.js` 打开厂商口径（第 8 批配对表 `U20-PROCTEMPO`，剥离后与 11-16 基线 **337,052 B 逐字节一致**）。`test:all` **278/278**、新守卫 `test-ig-lam-tempo` **67/0**（含两界反证：注入改前缺陷 → 59/8）、真机探针 `probe-ig-tempo-live` **27/0**、build **250 模块** `index-CzczeaVj.js` 1,317,321 B。决策与代价：`U20_IG_LINE_SPEED_MMIN = 6` 为**演示级**取值（注释已标明非厂商实测，待 MEASURED 替换）。未做：线上重新发布、MEASURED 采集、`FINAL-REPORT.md` 仍 fail。
+
 ## 2026-12-04 12:10 · U-20 第三批（代码级剩余 + 运行时面板 + 最终验收）
 
 > **当前指针（2026-12-04 12:10 更新）**：第三批 4 个 agent 完成 DES/Shadow 190、LOD/拾取/Binder/PBR 199、校准回放/漂移/审计 212、What-if/来源/验收/实验 250；三轮累计新增断言 **2,297**。主库 `test:all` **268/268**、build **246 模块** `index-PDmNtL_-.js` 1,303,052 B、本地哨兵 **5/5**、运营面板探针 **12/0**；DES 以影子模式运行，面板标注「演示数据 / DES 影子」。最终验收 `evaluateAcceptance` 为 **fail**，阻断 `GATE_FAILED/SCORECARD_MISSING/VISUAL_MISSING/USER_TASKS_MISSING`，原因是现场数据、真实扫描资产、5 人盲评、真人任务实验、线上发布未提供；报告 `evidence/final-2026-12-04/FINAL-REPORT.md`。未完成代码项：DT-105 旧状态机确定性、DT-111 中空/夹胶 DES、DT-114 默认 des 切换、DT-209/211/212/213 真实资产/3DGS。未冒充全部通过。

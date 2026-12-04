@@ -268,6 +268,33 @@ export function stripUiBinding(src, opts = {}) {
     out = kept.join('\n');
   }
 
+  // —— 2026-12-04 U-20 工艺口径贯通（第八批换据）——
+  //   `createProcessParams(...)` 调用点新增 settings 行 + 一行线速常量块，把
+  //   tempo.js 的厂商口径真正接到产品主链路（此前 tempo/selection/capacity 等
+  //   模块在 src/ 内零产品侧引用，链路末端空转）。
+  //   与 P-26 / ⑨-3 / crane 同构：新增行整体带 `U20-PROCTEMPO` 标记 ⇒ 直接剥除。
+  //   **关键**：settings 行是"在既有调用里插一行"，剥除后剩下的 4 行必须与基线
+  //   逐字节一致（缩进/换行都不能动），所以只删带标记行、其余原样保留 —— 上方
+  //   常量块整体带标记，一并剥除后自然回到基线的空行结构。
+  //   漏剥 → 字节数变化 → 比对失败；标记块整体缺失（strip 不生效）→ 同样失败。
+  if (opts.skip !== 'proctempo') {
+    // ① 常量块整体（含其前的空行）——按**配对替换**还原成空串（基线此处没有空行）
+    out = out.replace(
+      '\r\n\r\n// U-20 口径贯通(2026-12-04):中空线速(m/min)。\r\n'
+      + '//   取值来源:演示级设定(与 simulation-config 的演示压缩节奏同档),**不是**厂商实测;\r\n'
+      + '//   待 MEASURED 现场数据采集后替换为实测值(见 src/config/param-basis.js 的 MEASURED_DATASET)。\r\n'
+      + '//   之所以必须显式给出而不是用默认值:tempo.resolveIgTempo 在缺线速时 fail-closed 返回 null,\r\n'
+      + '//   本常量的作用就是让"缺线速"这条路径在产品中**真实可达地不走**(否则开关等于没开)。\r\n'
+      + 'const U20_IG_LINE_SPEED_MMIN = 6; // U20-PROCTEMPO',
+      '',
+    );
+    // ② settings 行(在既有调用里插的一行)——整行剥除,其余 4 行保持原缩进
+    out = out
+      .split('\n')
+      .filter((line) => !line.includes('U20-PROCTEMPO'))
+      .join('\n');
+  }
+
   // —— 2026-12-03 19:01 轮：悬停节流纯函数化 + 取证锚点（第七批换据）——
   //   必须先于 PERF1203 执行：先把本轮增量还原成改前形态，PERF1203 的配对表才能继续命中。
   if (opts.skip !== 'hovergate') {

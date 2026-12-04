@@ -235,6 +235,15 @@ M3 两采样 mesh **5251 / 5253**（同带）、inst **613(0)**、instances **92
 
 ## 完成记录
 
+- **2026-12-04 18:20 U-20 链路末端贯通：tempo → process-params → glass-sim → main.js** ✅ **USER 点名「继续沿着这个思路迭代」· 修掉一个隐藏在接线里的真缺陷 · 真机 27/0 · 全量 278/278**。
+  **① 问题定位（延续上轮「数据→产品链路末端必须真的接上」）**：上轮建成的 9 个溯源模块在 `src/` 内**零产品侧引用**——`capacity`/`selection`/`equipment-profile`/`vendor-drift`/`selection-panel` 均为 0 引用，`energy-model`/`envelope` 只在孤岛内部互相引用；`main.js` 189 条 import 无一条命中。**与上一轮「equipment.json 零消费」是同一个错误，只是层次往下挪了一层。**
+  **② 接线（向后兼容第一）**：`process-params.forState()` 从只返回 `TEMPERING` 扩展为 `INSULATING`（`igVendorTempo`）/`LAMINATING`（`lamVendorTempo`），**默认均 false** ⇒ 未开启时行为与改前逐字不变，既有 277 条守卫与全部时序断言不受影响。
+  **③ 修掉真缺陷（本轮最关键的发现）**：`igDurationOf` 只读 `piece.panelLengthM`，而 `grep` 证明**全库没有任何产品代码写这个字段**（仅 `process-params.js`/`tempo.js` 命中）⇒ 即使打开开关，每片玻璃都吃 `igPanelLengthM=1.8` 默认值，"按规格推算"完全没生效，**链路看着通了、末端是空转**。改为三档回退 `piece 长边 > piece.panelLengthM > 配置默认`（导出 `panelLengthOf` 供测试与面板消费）。修后 0.9×0.6→21 s / 1.8×2.4→36 s / 2.4×3.0→42 s，三规格互异且单调。
+  **④ main.js 接线（第 8 批配对表）**：`createProcessParams` 调用点新增 `settings` 行 + 线速常量块，整体带 `U20-PROCTEMPO` 标记；`scripts/_lib/mainjs-ui-binding.mjs` 增第八批剥离，剥离后与 11-16 基线 **337,052 B 逐字节一致**；跳过该批 ⇒ 多出 **693 B** 可对账（`test-hover-gate` 已固化 4 条反向自证）。`src/main.js` 351,867 → 352,560 B（+693，CRLF +8、裸 LF 不变 3），备份 `scripts/_attic/_bak-pdca-20261204-u20-proctempo/main.js`。
+  **⑤ 判据与反证**：新增 `scripts/test-ig-lam-tempo.mjs` **67/0**（8 个 section，变异体 A~H）；**两界验证**——把「只认 panelLengthM」的改前缺陷注入回代码，同一判据集 **59/8** 立即红（含 `三规格节拍互异(30/30/30)`），还原后 67/0。新增真机探针 `scripts/probe-ig-tempo-live.mjs` **27/0**（异源手算期望、6 条反证、绕过 `__PROCPARAMS__` 直读 `__GLASS_SIM__.stageDurationOf` 得 36 s、PAGEERROR 0）。
+  **⑥ 总闸门**：`test:all` **278/278**；build **250 模块** `index-CzczeaVj.js` 1,317,321 B（此前 249 / 1,309,659 B；+7,662 B）。
+  **⑦ 决策与代价（如实披露）**：`U20_IG_LINE_SPEED_MMIN = 6`（m/min）为**演示级**取值，代码注释与文档均已标明"**不是**厂商实测，待 MEASURED 现场数据采集后替换为 `param-basis.js` 的 `MEASURED_DATASET`"；之所以必须显式给值而非用默认，是为了让 `resolveIgTempo` 的 fail-closed 路径在产品中**真实可达地不走**（否则开关等于没开）。
+  **⑧ 未做（不得冒充完成）**：线上重新发布、`MEASURED` 现场实测采集、5 人盲评/真人任务实验/真实扫描资产；`evidence/final-2026-12-04/FINAL-REPORT.md` 仍为 **fail**（4 类阻断）。
 - **2026-12-04 12:10 U-20 第三批：代码级剩余模块 + 运行时面板 + 最终验收报告** ✅ **USER 点名「继续剩余任务，一次性全部做完」· 第三批 4 个 agent 并行 · 主库 268/268 · 面板真机 12/0 · 验收 fail 如实登记**。
   **① 并行结果**：`feat/dt-simulation` 钢化线 DES + LegacyAdapter + Shadow **105+85=190/0**（`0530879`）；`feat/dt-assets` LOD 控制器 + PickProxy + AssetBinder + PBR 描述符 + 后处理兼容 **40+43+51+65=199/0**（`ad6e650`）；`feat/dt-calibration` 数据可用性 + 回放 + 漂移 + 范围 **55+88+69=212/0**（`7253598`）；`feat/dt-experience` What-if + 来源标签 + 验收门 + 实验汇总 **55+57+55+83=250/0**（`6b49770`）。第三批合计 **851**；三轮累计 **2,297**。
   **② 运行时接入（不修改 main.js）**：新增 `src/dt-boot.js` + `src/ui/dt-ops-panel.js`，以独立 module script 挂载；面板显示瓶颈 Top3、前三等待原因、数据来源等级、What-if 情景；`window.__DT_OPS__` 暴露 `refresh/des/snapshot`。DES 以影子模式运行（`createDesRunner`，durationScale 0.01），实际面板仍标注「演示数据 / DES 影子」，不冒充现场实测。`index.html` 仅新增一个独立 script 标签，`src/main.js` 零改动。

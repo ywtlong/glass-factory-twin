@@ -13,6 +13,9 @@
 //  ⑤ 温度曲线联动:temperLoad(th) 厚度加权吸热系数(厚玻璃吸热多,炉温微降),
 //     main.js 传给 TempSim.update ctx.temperLoad。
 import { temperParams, autoclaveCurve } from './production-data.js';
+// U-20 口径贯通:中空/夹胶段节拍由 tempo.js 按厂商口径推算(缺输入 fail-closed)。
+//   只 import 纯逻辑模块(零 THREE / 零 DOM),不破坏本模块的 node 可测性。
+import { resolveIgTempo, resolveLamTempo } from './tempo.js';
 
 export function normalizeProcSettings(opts) {
   const o = opts && typeof opts === 'object' ? opts : {};
@@ -25,6 +28,18 @@ export function normalizeProcSettings(opts) {
     // 厚度加权吸热系数(每 +1mm 相对 5mm 的负荷增量,温度曲线联动)
     temperLoadPerMm: Number.isFinite(o.temperLoadPerMm) && o.temperLoadPerMm >= 0 ? o.temperLoadPerMm : 0.15,
     autoclave: o.autoclave && typeof o.autoclave === 'object' ? o.autoclave : autoclaveCurve(),
+
+    // ---------- U-20 新增:中空 / 夹胶段是否采用厂商口径节拍 ----------
+    // **默认全部 false** —— 保持 forState 与改前逐字一致(既有 277 条守卫不受影响)。
+    // 开启后中空按"(板长+站间距)×60÷线速"推算,夹胶辊压段按厂商口径;
+    // 缺任何必要输入则**回退固定时长**并在 snapshot 披露,绝不返回 0。
+    igVendorTempo: o.igVendorTempo === true,
+    lamVendorTempo: o.lamVendorTempo === true,
+    // 中空线速(m/min)与站间距(m)、默认板长(m)。线速**不给就整体回退**
+    //   (中空节拍强依赖线速,猜一个数等于编造厂商参数)。
+    igLineSpeedMMin: Number.isFinite(o.igLineSpeedMMin) && o.igLineSpeedMMin > 0 ? o.igLineSpeedMMin : null,
+    igStationGapM: Number.isFinite(o.igStationGapM) && o.igStationGapM >= 0 ? o.igStationGapM : 1.2,
+    igPanelLengthM: Number.isFinite(o.igPanelLengthM) && o.igPanelLengthM > 0 ? o.igPanelLengthM : 1.8,
   };
 }
 
@@ -36,6 +51,12 @@ export function createProcessParams({ settings, temper, autoclave } = {}) {
   const curve = autoclave && typeof autoclave === 'object'
     ? autoclave
     : (typeof autoclave === 'function' ? autoclave() : cfg.autoclave);
+
+  // U-20:最近一次回退原因(IG / LAM 各一)。null = 未回退或该段未启用厂商口径。
+  //   存在的意义是**可证伪的披露**:面板能显示"本段用的是固定时长,因为缺线速",
+  //   而不是让观众以为这就是厂商节拍。
+  let lastIgFallback = null;
+  let lastLamFallback = null;
 
   // 钢化阶段时长(秒):soakTime(随厚度)+ 进出炉常数
   function temperDurationOf(piece) {
@@ -95,10 +116,76 @@ export function createProcessParams({ settings, temper, autoclave } = {}) {
     return +(1 + (th - 5) * cfg.temperLoadPerMm).toFixed(3);
   }
 
+  // ---------- U-20 口径贯通:中空 / 夹胶段接入厂商节拍 ----------
+  // 背景:上面 forState 原先只接 TEMPERING,INSULATING(24s)与 LAMINATING(14s)
+  //   是**固定值、不随规格变化** —— 大板与小片同节拍,与物理事实不符。
+  //   而 `src/simulation/tempo.js` 已能按规格推算(中空 = (板长+站间距)×60÷线速,
+  //   1.8m→30s / 2.4m→36s),但那条链的末端此前**没有接到产品上**。
+  //
+  // 接入原则(**向后兼容是第一约束**):
+  //   ① 默认 `igVendorTempo=false` / `lamVendorTempo=false` → forState 行为与改前
+  //      **逐字不变**(仍只返回 TEMPERING 钩子),既有 277 条守卫与全部时序断言不受影响;
+  //   ② 开启后若 tempo 返回 null(缺线速/缺规格)→ **回退固定时长**并记一次
+  //      fallback 原因,绝不返回 0 或负数(那会让玻璃瞬间迁移,是可见的假象);
+  //   ③ 中空缺少真实线速时**不猜**:`igLineSpeedMMin` 未给就整体回退固定 24s,
+  //      并在 snapshot 里如实标 basis='DEMO_FALLBACK' + 原因,面板可披露。
+  //   ④ 夹胶只影响**辊压段**(LAMINATING);高压釜是批次工艺(小时级),不可塞进
+  //      秒级阶段时长 —— 这条口径红线在 tempo.js 里已分离,此处不重新合并。
+
+  // 板长(m)。**按玻璃自身尺寸取值**,跨字段三档回退:
+  //   ① piece.panelLengthM —— 显式覆盖(测试/外部注入用);
+  //   ② piece.height / piece.width —— GlassPiece 的真实字段(米,出厂即带),
+  //      取两者较长边作为"进入中空线的板材长度"(玻璃在辊道上以长边顺行进给);
+  //   ③ cfg.igPanelLengthM —— 都没有时的演示默认值(1.8 m)。
+  //   2026-12-04 修的正是这里:上一版只读 ①,而**全库没有任何产品代码写
+  //   panelLengthM**(grep 仅本文件与 tempo.js 命中)⇒ 即使开开关,所有玻璃都吃
+  //   默认 1.8 m,"按规格推算"等于没生效 —— 与"equipment.json 零消费"同一类错误。
+  function panelLengthOf(piece) {
+    const explicit = Number(piece && piece.panelLengthM);
+    if (Number.isFinite(explicit) && explicit > 0) return explicit;
+    const w = Number(piece && piece.width);
+    const h = Number(piece && piece.height);
+    const longSide = Math.max(Number.isFinite(w) && w > 0 ? w : 0, Number.isFinite(h) && h > 0 ? h : 0);
+    if (longSide > 0) return +longSide.toFixed(4);
+    return cfg.igPanelLengthM;
+  }
+
+  // 中空单站节拍(秒)。板长来源见 panelLengthOf(玻璃真实尺寸优先,默认值垫底)。
+  function igDurationOf(piece) {
+    if (!cfg.enabled || !cfg.igVendorTempo) return null;
+    const panelLengthM = panelLengthOf(piece);
+    const r = resolveIgTempo({
+      panelLengthM,
+      stationGapM: cfg.igStationGapM,
+      lineSpeedMMin: cfg.igLineSpeedMMin,
+    });
+    if (!r || !(r.secondsPerStation > 0)) {
+      lastIgFallback = r && r.reason ? r.reason : 'IG_TEMPO_UNAVAILABLE';
+      return null; // 回退固定 24s(glass-sim 的 stageDurationOf 负责)
+    }
+    lastIgFallback = null;
+    return +r.secondsPerStation.toFixed(2);
+  }
+
+  // 夹胶辊压段节拍(秒)。仅供 LAMINATING;高压釜另计(不可混入)。
+  function lamDurationOf() {
+    if (!cfg.enabled || !cfg.lamVendorTempo) return null;
+    const r = resolveLamTempo();
+    const v = r && r.roller && r.roller.secondsPerSheet;
+    if (!(v > 0)) {
+      lastLamFallback = 'LAM_TEMPO_UNAVAILABLE';
+      return null;
+    }
+    lastLamFallback = null;
+    return +v.toFixed(2);
+  }
+
   // 玻璃级阶段时长钩子:state → fn(piece) → 秒(秒>0 用,否则回退固定时长)
   function forState(state) {
     if (!cfg.enabled) return null;
     if (state === 'TEMPERING') return temperDurationOf;
+    if (state === 'INSULATING') return cfg.igVendorTempo ? igDurationOf : null;
+    if (state === 'LAMINATING') return cfg.lamVendorTempo ? lamDurationOf : null;
     return null;
   }
 
@@ -110,8 +197,27 @@ export function createProcessParams({ settings, temper, autoclave } = {}) {
       temper: { th5: temperDurationOf({ type: { thickness: 5 } }), th4: temperDurationOf({ type: { thickness: 4 } }), th6: temperDurationOf({ type: { thickness: 6 } }) },
       autoclave: { total: autoclaveDuration(), stages: (curve.stages || []).map((s) => ({ name: s.name, dur: s.dur, to: s.to, temp: s.temp })) },
       argon: argonPct({ type: { name: '白玻' } }),
+      // U-20:中空/夹胶段的厂商口径状态。basis 三值:
+      //   'VENDOR'        —— 已开启且 tempo 推算成功(seconds 为厂商口径值)
+      //   'DEMO_FALLBACK' —— 已开启但缺输入,已回退固定时长(reason 说明缺什么)
+      //   'DEMO'          —— 未开启厂商口径(沿用固定时长,与改前一致)
+      igTempo: {
+        basis: !cfg.igVendorTempo ? 'DEMO' : (lastIgFallback ? 'DEMO_FALLBACK' : 'VENDOR'),
+        seconds: cfg.igVendorTempo ? (igDurationOf(null) ?? null) : null,
+        lineSpeedMMin: cfg.igLineSpeedMMin,
+        stationGapM: cfg.igStationGapM,
+        // 默认板长(未传 piece 时的兜底值);实际每片按 panelLengthOf() 取自身长边
+        panelLengthM: cfg.igPanelLengthM,
+        panelLengthSource: 'piece 长边 > piece.panelLengthM > 配置默认',
+        reason: lastIgFallback,
+      },
+      lamTempo: {
+        basis: !cfg.lamVendorTempo ? 'DEMO' : (lastLamFallback ? 'DEMO_FALLBACK' : 'VENDOR'),
+        seconds: cfg.lamVendorTempo ? (lamDurationOf() ?? null) : null,
+        reason: lastLamFallback,
+      },
     };
   }
 
-  return { temperDurationOf, autoclaveCurve: curve, autoclaveDuration, autoclaveStageAt, argonPct, temperLoad, forState, snapshot };
+  return { temperDurationOf, autoclaveCurve: curve, autoclaveDuration, autoclaveStageAt, argonPct, temperLoad, forState, snapshot, igDurationOf, lamDurationOf, panelLengthOf };
 }

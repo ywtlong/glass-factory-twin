@@ -138,6 +138,20 @@ console.log('悬停拾取节流判定 · 守卫');
     { skipped: Buffer.byteLength(skipped) });
   assert(Buffer.byteLength(skipped) - Buffer.byteLength(bak) === 1979,
     '跳过后多出的字节 = 本轮增量 1,979 B（可对账）', Buffer.byteLength(skipped) - Buffer.byteLength(bak));
+
+  // 第八批（U-20 工艺口径贯通，2026-12-04）反向自证：跳过 proctempo 剥离 ⇒ 多出 693 B。
+  //   没有这条，`createProcessParams` 的 settings 接线即使被整段误删也不会有人发现
+  //   （默认剥离路径照样全绿）—— 这正是"判据集漏一整个维度最隐蔽"。
+  const skippedProc = stripUiBinding(main, { skip: 'proctempo' });
+  assert(Buffer.byteLength(skippedProc) - Buffer.byteLength(bak) === 693,
+    '跳过 proctempo 剥离 ⇒ 多出 693 B（第八批增量可对账）',
+    Buffer.byteLength(skippedProc) - Buffer.byteLength(bak));
+  assert(skippedProc !== stripped, '跳过 proctempo 与正常剥离结果必须不同（第八批真的在剥）');
+  assert(main.includes('settings: { igVendorTempo: true, lamVendorTempo: true'),
+    'main.js 真的开启了厂商口径节拍（不是只在纯逻辑里可实现）');
+  assert(main.split('U20-PROCTEMPO').length - 1 === 2,
+    'main.js 内 U20-PROCTEMPO 标记恰 2 处',
+    main.split('U20-PROCTEMPO').length - 1);
 }
 
 console.log(`\n结果：${passed} 通过，${failed} 失败`);
