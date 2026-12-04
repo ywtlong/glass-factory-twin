@@ -8,8 +8,8 @@
 //   接地的特殊要求 + CGC/GF 003.1:2009《并网光伏发电专用逆变器技术条件》:
 //   ① 屋顶分布式光伏阵列(GB/T 50866-2013 §4.2 接入电压等级 + §6 电能质量)
 //     —— 单晶硅光伏组件(标准 1.65m×0.99m,功率 350~400Wp,转化效率 19~21%),
-//     沿屋面两坡排布(从屋脊向檐口,避开天窗采光带 z=±8 宽 3m),组件倾角与
-//     屋面坡度一致(~7.13° 钢柱网 80m 屋面)符合 NB/T 32004 最佳倾角;
+//     沿屋面两坡排布(从屋脊向檐口,避开天窗采光带),组件倾角与
+//     屋面坡度一致(~26.57° 多跨每跨 20m,S4 · L2)符合 NB/T 32004 最佳倾角;
 //   ② 屋顶检修走道(GB 50794-2012 §5.2 屋面作业安全:沿屋脊贯通 0.6m 宽走道
 //     + 两侧防坠落护栏,定期清扫组件灰尘);
 //   ③ 汇流箱(GB 50794-2012 §6.3 直流汇流:16 进 1 出,IP65 户外,落屋顶下方
@@ -41,13 +41,14 @@
 // 设计:
 //  ① 屋顶光伏阵列 —— 2 坡(南坡/北坡)各 6 行 × 30 列 = 180 块/坡 × 2 坡 =
 //     360 块 InstancedMesh(2 坡各 1 IM,1 坡 1 draw call 承载 180 块,2 坡
-//     共 2 draw call),沿屋面贴装(与屋面坡度 ~7.13° 一致,平铺),每块 1.65m
+//     共 2 draw call),沿屋面贴装(与屋面坡度 ~26.57° 一致,平铺),每块 1.65m
 //     × 0.99m,组件边框银色铝合金,电池面深蓝(单晶硅),背板银白;
-//     位置 —— 南坡:z∈[1, 6](避开天窗 z=±8 宽 3m,屋脊 z=0),北坡:z∈[-6, -1];
+//     位置 —— 南阵列 z∈[1, 6](落于[0,20]跨北坡,邻中央谷线 z=0),北阵列
+//     z∈[-6, -1](落于[-20,0]跨南坡);避开各跨天窗采光带;
 //     行间距 1m(沿 Z 屋面方向),列间距 1.8m(沿 X 长向);每块组件在 z 处的
-//     屋面 y = 12 + 5 × (1 - |z|/40)(eaveHeight=12, roofRise=5, half=40);
-//  ② 屋顶检修走道 —— 沿屋脊 z=0 沿 X 全长 x∈[-55, 55] 0.6m 宽走道板
-//     (3 段 × ~37m × 0.6m, 跳过 T-179 屋脊通风器 8 处 ~3m 长),两侧防坠落
+//     屋面 y 由 roof-profile.roofY(z) 给出(S4 · L2 多跨分段线性,谷=12/脊=17);
+//  ② 屋顶检修走道 —— 沿各屋脊线(ROOF.ridgeZs)各一条,0.6m 宽走道板
+//     (每脊 3 段 × ~37m × 0.6m, 跳过 T-179 屋脊通风器 8 处 ~3m 长),两侧防坠落
 //     护栏(0.15m 间距立柱 + 横杆 × 2);
 //  ③ 8 屋顶汇流箱(0.4×0.3×0.15m IP65 户外壁挂,落西墙内侧 y=10,8 台沿
 //     X 方向 4m 间距 z=8,贴外墙可见);
@@ -77,19 +78,12 @@
 // =============================================================================
 import * as THREE from 'three';
 import { makeLabelSprite } from './label-sprite.js';
+// 屋盖剖面统一事实源(S4 · L2 多跨):building.js / vent-system.js 共用,杜绝"单脊 z=0"漂移
+import { ROOF, roofY, roofSlope } from '../factory/roof-profile.js';
 
-// 厂房屋面参数(与 src/factory/building.js 一致)
-const FACTORY_EAVE = 12;        // 檐口高度
-const FACTORY_RISE = 5;         // 屋脊相对檐口抬升
-const FACTORY_HALF = 40;        // 屋面半深(SITE.buildingDepth / 2)
-
-// 屋面 y 高度 = eave + rise × (1 - |z|/half)
-function roofY(z) {
-  return FACTORY_EAVE + FACTORY_RISE * (1 - Math.abs(z) / FACTORY_HALF);
-}
-
-// 屋面坡度(约 7.13°, atan(5/40))
-const ROOF_SLOPE = Math.atan2(FACTORY_RISE, FACTORY_HALF);
+// 厂房屋面参数(由 roof-profile 派生,与 src/factory/building.js 一致)
+// 多跨:每跨跨度 20m、抬升 5m → 屋面坡度 ~26.57°(原单跨 80m 时为 ~7.13°)
+const ROOF_SLOPE = roofSlope();
 
 // ---------- 配置归一化(防御非法/残缺配置,冒烟/探针共用防漂移) ----------
 export function normalizePV(cfg) {
@@ -130,9 +124,9 @@ export function normalizePV(cfg) {
     labelColor: col(o.labelColor, 0x4ade80),           // 标识牌 绿(光伏主题)
     // 屋顶参数
     roof: {
-      eave: fin(arr.eave, FACTORY_EAVE),
-      rise: pos(arr.rise, FACTORY_RISE),
-      half: pos(arr.half, FACTORY_HALF),
+      eave: fin(arr.eave, ROOF.eaveY),
+      rise: pos(arr.rise, ROOF.riseY),
+      half: pos(arr.half, ROOF.half),
     },
     // 光伏阵列参数(单晶硅 1.65m × 0.99m × 0.04m 350Wp,GB/T 50866 标准组件)
     array: {
@@ -250,7 +244,8 @@ function addPvArray(group, cfg, leds) {
   return rowsPerSlope * colsPerSlope * 2; // 2 坡 PV 板总数
 }
 
-// ---------- ② 屋顶检修走道(沿屋脊 + 防坠落护栏) ----------
+// ---------- ② 屋顶检修走道(每条屋脊各一条 + 防坠落护栏) ----------
+// S4 · L2 多跨:原单脊 z=0 现为谷线,走道改沿每条屋脊线(ROOF.ridgeZs)贯通。
 function addWalkway(group, cfg) {
   const { walkwayColor } = cfg;
   const walkwayMat = new THREE.MeshStandardMaterial({
@@ -259,49 +254,50 @@ function addWalkway(group, cfg) {
   const railMat = new THREE.MeshStandardMaterial({
     color: 0xb0b0b0, metalness: 0.7, roughness: 0.3,
   });
-  const ridgeY = roofY(0); // 17
   const walkW = 0.6;
-  // 走道板:沿屋脊(z=0) 贯通 110m 减去通风器 8 处 × 3.2m = 25.6m
-  // 简化为 3 段(段间留 4m 跳开通风器)
+  // 每条脊线 3 段(段间留 4m 跳开通风器)
   const segs = [
     { xStart: -55, xEnd: -45 },
     { xStart: -32, xEnd: 22 },
     { xStart: 36, xEnd: 55 },
   ];
-  for (const s of segs) {
-    const len = s.xEnd - s.xStart;
-    const midX = (s.xStart + s.xEnd) / 2;
-    // 走道板
-    const plate = new THREE.Mesh(
-      new THREE.BoxGeometry(len, 0.05, walkW),
-      walkwayMat,
-    );
-    plate.position.set(midX, ridgeY + 0.04, 0);
-    mark(plate); group.add(plate);
-    // 两侧护栏(沿 Z 方向,每个护栏间距 4m)
-    for (let side = -1; side <= 1; side += 2) {
-      // 侧立柱(沿 X 方向每隔 4m 1 根)
-      for (let x = s.xStart; x <= s.xEnd; x += 4) {
-        const post = new THREE.Mesh(
-          new THREE.BoxGeometry(0.05, 0.9, 0.05),
-          railMat,
-        );
-        post.position.set(x, ridgeY + 0.5, side * walkW / 2);
-        mark(post); group.add(post);
-      }
-      // 横杆(沿 X 方向,2 道)
-      for (let h = 0; h < 2; h++) {
-        const hgt = 0.35 + h * 0.45;
-        const bar = new THREE.Mesh(
-          new THREE.BoxGeometry(len, 0.04, 0.04),
-          railMat,
-        );
-        bar.position.set(midX, ridgeY + hgt, side * walkW / 2);
-        mark(bar); group.add(bar);
+  for (const ridgeZ of ROOF.ridgeZs) {
+    const ridgeY = roofY(ridgeZ); // = peakY (17)
+    for (const s of segs) {
+      const len = s.xEnd - s.xStart;
+      const midX = (s.xStart + s.xEnd) / 2;
+      // 走道板
+      const plate = new THREE.Mesh(
+        new THREE.BoxGeometry(len, 0.05, walkW),
+        walkwayMat,
+      );
+      plate.position.set(midX, ridgeY + 0.04, ridgeZ);
+      mark(plate); group.add(plate);
+      // 两侧护栏(沿 Z 方向,每个护栏间距 4m)
+      for (let side = -1; side <= 1; side += 2) {
+        // 侧立柱(沿 X 方向每隔 4m 1 根)
+        for (let x = s.xStart; x <= s.xEnd; x += 4) {
+          const post = new THREE.Mesh(
+            new THREE.BoxGeometry(0.05, 0.9, 0.05),
+            railMat,
+          );
+          post.position.set(x, ridgeY + 0.5, ridgeZ + side * walkW / 2);
+          mark(post); group.add(post);
+        }
+        // 横杆(沿 X 方向,2 道)
+        for (let h = 0; h < 2; h++) {
+          const hgt = 0.35 + h * 0.45;
+          const bar = new THREE.Mesh(
+            new THREE.BoxGeometry(len, 0.04, 0.04),
+            railMat,
+          );
+          bar.position.set(midX, ridgeY + hgt, ridgeZ + side * walkW / 2);
+          mark(bar); group.add(bar);
+        }
       }
     }
   }
-  return segs.length * 4; // 4 段
+  return ROOF.ridgeZs.length * segs.length * 4; // 每脊 12 段计数
 }
 
 // ---------- ③ 屋顶汇流箱 × 8(贴西墙 y=10) ----------
@@ -495,8 +491,8 @@ function addCableTray(group, cfg) {
   const y = 8.5;
   // 4 段桥架:从屋脊 PV 阵列(y≈17 降 8.5) → 汇流箱(y=10) → 逆变器(y=9) → 并网柜(y=1)
   const segs = [
-    // 屋脊 PV → 汇流箱(西墙 y=10):竖直桥架
-    { from: [-50, 17, 0], to: [-50, 10, 8], w: 0.3, h: 0.08 },
+    // 屋脊 PV → 汇流箱(西墙 y=10):竖直桥架(锚于一条屋脊线)
+    { from: [-50, roofY(ROOF.ridgeZs[1]), ROOF.ridgeZs[1]], to: [-50, 10, 8], w: 0.3, h: 0.08 },
     // 汇流箱 → 逆变器(同墙 y=10→9):水平桥架
     { from: [-50, 9.5, 8], to: [-50, 9.5, 9], w: 0.5, h: 0.08 },
     // 逆变器 → 并网柜(y=9→1):竖直桥架
@@ -629,7 +625,7 @@ export function createPV(scene, rawCfg) {
   let labelCount = 0;
   if (cfg.labels) {
     const labels = [
-      { text: '屋顶分布式光伏(示意)', pos: { x: cfg.factoryRect.xMax + 1.0, y: 17, z: 0 } },
+      { text: '屋顶分布式光伏(示意)', pos: { x: cfg.factoryRect.xMax + 1.0, y: roofY(ROOF.ridgeZs[1]), z: ROOF.ridgeZs[1] } },
       { text: '光伏·并网接入柜', pos: { x: -55.4, y: 4.0, z: 8 } },
       { text: '光伏·监控中心', pos: { x: -49.0, y: 3.4, z: 11 } },
       { text: '光伏·组串逆变器', pos: { x: -38, y: 10, z: 9 } },

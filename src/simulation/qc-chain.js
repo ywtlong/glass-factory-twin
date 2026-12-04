@@ -56,7 +56,8 @@ export function createQcChain({ settings, onInspect } = {}) {
     ok: 0, // 合格检次
     defect: 0, // 缺陷检次
     pieces: 0, // 完成全部适用站质检的玻璃数(按片)
-    firstPass: 0, // 首检全过玻璃数
+    firstPass: 0, // 首检全过玻璃数(一次合格率分子)
+    finalPass: 0, // P1-④ 第 2 轮:最终合格片数(返工后仍合格、且未降级 → 最终合格率分子)
     events: [], // 最近质检事件(环形)
   };
 
@@ -112,6 +113,11 @@ export function createQcChain({ settings, onInspect } = {}) {
         p._qcCounted = true;
         state.pieces += 1;
         if (passAll(p)) state.firstPass += 1;
+        // P1-④ 第 2 轮 · **最终合格率**:走完全程、返工后仍合格、且**未降级为次品**的片占比。
+        // 与"一次合格率"的行业口径区别:返工后复检通过的片**不计入一次合格率**(须首检即全过),
+        // 但**计入最终合格率** —— **两者差值即"返工带来的增益"**。
+        // (报废片到不了 FINISHED,天然不进分母;降级片虽完工但属次品,排除。)
+        if (passAll(p) && !p.degraded) state.finalPass += 1;
       }
     }
     return out;
@@ -137,6 +143,9 @@ export function createQcChain({ settings, onInspect } = {}) {
       firstPass: state.firstPass,
       // 一次合格率(按片,0..1;无完工片保持 1 = 未生产无不合格)
       firstPassRate: state.pieces > 0 ? +(state.firstPass / state.pieces).toFixed(4) : 1,
+      // P1-④ 第 2 轮:最终合格片数 + 最终合格率(含"返工后复检通过"的片;见 update 内注释)
+      finalPass: state.finalPass,
+      finalPassRate: state.pieces > 0 ? +(state.finalPass / state.pieces).toFixed(4) : 1,
       events: state.events.slice(),
     };
   }

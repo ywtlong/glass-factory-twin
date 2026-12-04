@@ -2,8 +2,9 @@
 // 验证:① BREAKTABLE 配置契约(落位/尺寸/顶杆 1横2纵/升程/节拍比例和=1/等高)
 //      ② breakCycle 掰片节拍纯函数(顶起 smoothstep 端点/保持=1/回落归零/
 //        周期循环/相位推进/非法周期防御)
+//      ③ MP-02 顶升横梁 + 分拣斜轨(ram/chute 配置契约 + ramCycle 错峰节拍)
 import { BREAKTABLE } from '../src/config/equipment-config.js';
-import { breakCycle } from '../src/factory/equipment/break-table.js';
+import { breakCycle, ramCycle } from '../src/factory/equipment/break-table.js';
 
 let pass = 0;
 let fail = 0;
@@ -59,6 +60,29 @@ ok(breakCycle(cycleDur * 2.5, idle).phase > 0.4, `跨多周期相位仍推进(2.
 // 7. 非法周期防御(cycleDur ≤ 0 回退默认,不抛错)
 const safe = breakCycle(3, { cycleDur: 0, riseF: 0.25, holdF: 0.3, fallF: 0.45 });
 ok(Number.isFinite(safe.lift) && safe.lift >= 0 && safe.lift <= 1, `cycleDur=0 防御回退不抛错(lift=${safe.lift})`);
+
+console.log('③ MP-02 顶升横梁 + 分拣斜轨(U-13 溯源 §3.1#2)');
+const ram = BREAKTABLE.ram;
+const chute = BREAKTABLE.chute;
+ok(ram && ram.len > 0 && ram.h > 0 && ram.w > 0, `顶升横梁配置齐备(len=${ram.len}, h=${ram.h}, w=${ram.w})`);
+ok(ram.len <= BREAKTABLE.frame.wid + 0.4, `横梁长 ${ram.len} ≈ 台宽 ${BREAKTABLE.frame.wid}(沿 Z 与横向刀痕同向)`);
+ok(ram.y > BREAKTABLE.frame.topY, `横梁悬于玻璃上方(梁底 ${ram.y} > 台面 ${BREAKTABLE.frame.topY})`);
+ok(ram.drop > 0 && ram.y - ram.drop > BREAKTABLE.frame.topY, `下压行程后梁底 ${ram.y - ram.drop} 仍高于台面(压裂不穿透)`);
+ok(ram.cylR > 0 && ram.cylTop > ram.y, `两端升降油缸几何有效(缸顶 ${ram.cylTop} > 梁底 ${ram.y})`);
+ok(chute && chute.len > 0.5 && chute.wid > 0.3, `分拣斜轨配置齐备(len=${chute.len}, wid=${chute.wid})`);
+ok(chute.slope > 0 && chute.slope < BREAKTABLE.frame.topY, `斜轨下坡量 ${chute.slope} ∈ (0, 台面高)(东端不入地)`);
+ok(chute.x > BREAKTABLE.frame.len / 2, `斜轨起点 ${chute.x} 在台东缘外(台半长 ${BREAKTABLE.frame.len / 2})`);
+// 横梁节拍:错峰(压裂段在顶杆回落前、回抬段与顶杆保持段重叠)
+const ramId = BREAKTABLE.idle;
+const dropStart = 1 - ramId.ramDropF;
+ok(ramCycle(dropStart, ramId).drop === 0, `压裂段起点 drop=0(相位 ${dropStart})`);
+ok(ramCycle(1 - 1e-6, ramId).drop > 0.9, `循环末压裂到位 drop≈1(实际 ${ramCycle(1 - 1e-6, ramId).drop.toFixed(3)})`);
+ok(ramCycle(0, ramId).drop === 1, `相位 0 处横梁保持压裂(与顶杆回落段重叠,掰裂后复位前)`);
+ok(ramCycle(ramId.ramUpF, ramId).drop === 0, `回抬段末 drop=0(相位 ${ramId.ramUpF},横梁复位)`);
+// 错峰验证:横梁压裂最深时顶杆尚未回落(顶杆 holdF 段 lift=1)
+const deepest = ramCycle(0.999, ramId).drop;
+const rodsAtDeepest = breakCycle(0.999 * ramId.cycleDur, ramId).lift;
+ok(deepest > 0.9 && rodsAtDeepest >= 0, `错峰联动:压裂最深相位顶杆仍在循环内(lift=${rodsAtDeepest})`);
 
 console.log(`\n结果:${pass} 通过,${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

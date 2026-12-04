@@ -25,7 +25,10 @@ const GAP = SIM.conveyor.gap;
 console.log('① 初始入链(状态机玻璃 → 链上登记)');
 {
   const st = conv.stats();
-  ok(st.pieces === 6, `链上玻璃 6 片(EDGING2+WASHING2+TEMPERING2),实际 ${st.pieces}`);
+  // A2 齐套后:初始批次含中空成组投料(2 片/件),链上片数 = 处于链上状态的**片数**
+  // (不再硬编码 6;改为与状态机派生值对齐,断言更强且不依赖订单类型随机分布)
+  const onChain = flow.byState('EDGING').length + flow.byState('WASHING').length + flow.byState('TEMPERING').length;
+  ok(st.pieces === onChain, `链上玻璃 ${st.pieces} 片 = 状态机 EDGING+WASHING+TEMPERING 片数 ${onChain}(含中空配片)`);
   ok(st.chains.length === 2, `两条链(磨边清洗链/钢化线链),实际 ${st.chains.length}`);
   const chain0 = st.chains.find((c) => c.name === '磨边清洗链');
   const chain1 = st.chains.find((c) => c.name === '钢化线链');
@@ -95,7 +98,8 @@ console.log('⑤ 跨链迁移(WASHING → TEMPERING):过桥转运滑行,不再�
   // 转运推进:沿桥滑行,位置不在链起点(在桥上),完成后入链 D=half
   const p1 = conv.pieces().find((p) => p.id === wid);
   ok(p1 && p1.transit === 'edge-temp', `${wid} pieces() 暴露转运状态(${p1 && p1.transit})`);
-  ok(p1 && Math.abs(p1.z - 4) < 1e-6 && p1.x > -26, `${wid} 转运中位于桥起点西段(过桥折线,非链起点)(${p1 && p1.x},${p1 && p1.z})`);
+  // U-17:桥②桥面中心由 z=4.0 上移到 z=4.5(避让下片台卸片机械手立柱 z≤3.5),转运首段同轴 z=4.5
+  ok(p1 && Math.abs(p1.z - 4.5) < 1e-6 && p1.x > -26, `${wid} 转运中位于桥起点西段(过桥折线 z=4.5,非链起点)(${p1 && p1.x},${p1 && p1.z})`);
   // 推进 5s(edge-temp dur=5):转运完成,入链 D=half,mesh 归链定位
   for (let i = 0; i < 50; i++) conv.update(0.1);
   const after2 = conv.entries.get(wid);
@@ -169,6 +173,47 @@ console.log('⑨ pieceNearD 出炉口触发查询(T-088:按链 + D 区间计数)
   // 重置后全链清空
   conv.reset();
   ok(conv.pieceNearD(1, 0, 1000) === 0 && conv.pieceNearD(0, 0, 1000) === 0, `reset 后两链均为 0`);
+}
+
+console.log('⑩ U-12 批① 转弯朝向:transit 滑行玻璃长边随折线转向,链上回正');
+{
+  // 造一片 WASHING 玻璃推入 TEMPERING,触发 edge-temp 过桥转运(含 90° 弯)
+  const ids = flow.createOrder(1, { orderType: '中空' });
+  const tid = ids[0];
+  flow.place(tid, 'WASHING');
+  conv.update(0.016);
+  flow.advanceTo(tid, 'TEMPERING');
+  conv.update(0.016);
+  const p0 = conv.pieces().find((p) => p.id === tid);
+  ok(p0 && p0.transit === 'edge-temp', `${tid} 触发 edge-temp 转运`);
+  ok(p0 && Number.isFinite(p0.rot), `${tid} pieces() 暴露朝向角 rot(${p0 && p0.rot})`);
+  // 桥②首段东行(-24,4.5)→(-18.9,4.5):Δx>0,Δz=0 → ang = atan2(0, +) = 0(长边沿 +X,横向滑行)
+  ok(p0 && Math.abs(p0.rot) < 1e-3, `首段西行朝向 ≈ 0(长边沿行进方向),实际 ${p0 && p0.rot}`);
+  // 推进越过南行折点(-16.4,4.5)→(-16.4,-10.9):Δx=0,Δz<0 → ang = atan2(+, 0) = +π/2(纵行)
+  // 桥②路径(U-17):东让 2.5m + 南行 15.4m + 东行 16.4m + 北上 1.26m,dur 5s → 全程 5s,
+  // 东让段占 2.5/35.56 ≈ 0.07(0~0.35s);用 0.1s 步长在第 4~50 步之间取样(南行段内)
+  let sampled = null;
+  for (let i = 0; i < 50 && !sampled; i++) {
+    conv.update(0.1);
+    const p = conv.pieces().find((q) => q.id === tid);
+    if (p && p.transit && Math.abs(Math.abs(p.rot) - Math.PI / 2) < 0.05) sampled = p;
+  }
+  ok(sampled, `南行段出现朝向 ≈ ±π/2(转向生效,玻璃纵行过弯),实际 ${sampled ? sampled.rot : '未捕获'}`);
+  // 完成转运 → 入链回正(取样循环最长已推进 5s,再给 5s 余量覆盖剩余滑行)
+  for (let i = 0; i < 60 && conv.entries.get(tid) && conv.entries.get(tid).transit; i++) conv.update(0.1);
+  const pEnd = conv.pieces().find((p) => p.id === tid);
+  ok(pEnd && !pEnd.transit, `${tid} 转运完成`);
+  // 2026-11-10 朝向修正:edge-temp 终点入**钢化线链(axis=z)**,链上朝向 = -π/2
+  // (长边沿 +Z 行进方向,与转运航向同源),不再是错误的 0(长边横架辊道)。
+  ok(pEnd && Math.abs(pEnd.rot + Math.PI / 2) < 1e-3, `${tid} 入 Z 轴钢化链后朝向 = -π/2(长边沿行进方向),实际 ${pEnd && pEnd.rot}`);
+  // X 轴链(磨边清洗)仍是 0:长边沿 X 行进,无需旋转
+  const idsX = flow.createOrder(1, { orderType: '中空' });
+  const xid = idsX[0];
+  flow.place(xid, 'EDGING');
+  conv.update(0.016);
+  const pX = conv.pieces().find((p) => p.id === xid);
+  ok(pX && pX.axis === 'x' && Math.abs(pX.rot) < 1e-6, `X 轴磨边清洗链朝向 = 0(长边沿 +X),实际 ${pX && pX.rot}`);
+  conv.reset();
 }
 
 console.log(`\n结果:${pass} 通过 / ${fail} 失败`);

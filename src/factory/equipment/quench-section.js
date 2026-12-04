@@ -10,6 +10,9 @@
 //      ⑥ 风管(下路水平接入下栅;上路经顶梁下接入上栅;
 //        管端法兰环 + 警示黄标识色环 + 沿程落地支架/顶梁吊架);
 //      ⑦ 急冷玻璃(演示工件,沿 Z 连续送进循环)。
+// MP-05(U-13 溯源 §3.1#5,docs/modeling-provenance.md):进风蝶阀组 ——
+//      真实风栅箱分段独立进风,下路/上路进风管各设蝶阀(阀体+红色手轮,
+//      GB 2893 工业阀门标准色)分区调节风量(港信/兰迪形态)。
 // T-024 升级要点:① 变频风机细节(数显面板/散热格栅/门把手/铭牌/顶置电机/加强箍);
 //                ② 风管走向细节(法兰环/色环/支架吊架);
 //                ③ 喷嘴阵列可动动画(球头可调风嘴,奇偶行交错密排,
@@ -468,6 +471,32 @@ function addDucts(group, mats) {
   const xFanWall = fw.x - fw.w / 2; // 风机箱西壁
   const xGridEdge = f.wid / 2; // 栅体东端
   const ductMat = mats.duct;
+  // MP-05 蝶阀建模(阀体 + 手轮:真实风栅分段独立进风,每路蝶阀分区调风)
+  const valveCfg = dp.valve;
+  function addValve(px, py, pz, axis) {
+    const v = new THREE.Group();
+    v.name = '进风蝶阀(MP-05)';
+    const bodyMat = new THREE.MeshStandardMaterial({ color: valveCfg.color, metalness: 0.6, roughness: 0.4 });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: valveCfg.wheel, metalness: 0.3, roughness: 0.5 });
+    const body = mesh(new THREE.CylinderGeometry(valveCfg.bodyR, valveCfg.bodyR, valveCfg.bodyW, 14), bodyMat);
+    if (axis === 'x') body.rotation.z = Math.PI / 2;
+    v.add(body);
+    // 手轮(阀体侧面,垂直于管轴伸出轮杆)
+    const stem = mesh(new THREE.CylinderGeometry(0.012, 0.012, valveCfg.bodyR + 0.06, 8), bodyMat, { castShadow: false });
+    stem.rotation.z = Math.PI / 2;
+    stem.position.x = valveCfg.bodyW / 2 + (valveCfg.bodyR + 0.06) / 2;
+    v.add(stem);
+    const wheel = mesh(new THREE.TorusGeometry(valveCfg.wheelR, 0.014, 8, 18), wheelMat);
+    wheel.position.x = valveCfg.bodyW / 2 + valveCfg.bodyR + 0.06;
+    wheel.rotation.y = Math.PI / 2;
+    v.add(wheel);
+    // 整组按管轴定向:x 路阀体沿 X(默认已对),y 路竖管阀体沿 Y
+    if (axis === 'y') {
+      v.rotation.z = -Math.PI / 2; // 管轴沿 Y:阀体圆柱轴 Y,手轮朝 +X
+    }
+    v.position.set(px, py, pz);
+    return v;
+  }
 
   // —— 下风路:风机 A(z1)西壁 → 水平管(y = 下栅中心高)接入下栅东端
   const lowY = lw.topY - lw.h / 2; // 下栅体中心高 0.64
@@ -480,6 +509,7 @@ function addDucts(group, mats) {
   addPipeEnds(g, mats, 'x', lowCX - lenLow / 2, lowY, fw.z1); // 西端(贴风机壁)
   addPipeEnds(g, mats, 'x', lowCX + lenLow / 2, lowY, fw.z1); // 东端(接下栅)
   addBracket(g, mats, 'ground', lowCX, lowY, fw.z1); // 落地支架(中段)
+  g.add(addValve(lowCX, lowY, fw.z1, 'x')); // MP-05 下路蝶阀(管段中段)
 
   // —— 上风路:风机 B(z2)顶部风筒 → 竖管 → 顶梁下水平管 → 竖管接入上栅顶
   const fanTop = fw.h + fw.housingH; // 风筒顶 y≈1.4
@@ -492,6 +522,7 @@ function addDucts(group, mats) {
   g.add(v1);
   addPipeEnds(g, mats, 'y', fw.x, fanTop + 0.01, fw.z2); // 下端(风筒口)
   addPipeEnds(g, mats, 'y', fw.x, elbowY - 0.01, fw.z2); // 上端(接弯头)
+  g.add(addValve(fw.x, (fanTop + elbowY) / 2, fw.z2, 'y')); // MP-05 上路竖管蝶阀
   // 弯头节点 1(竖管 → 水平管)
   const kn1 = mesh(new THREE.SphereGeometry(r * 1.15, 10, 8), ductMat, { castShadow: false });
   kn1.position.set(fw.x, elbowY, fw.z2);

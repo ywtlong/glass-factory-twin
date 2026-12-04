@@ -3,8 +3,11 @@
 //      ② 台上待涂铝间隔框(矩形铝框 + 四角角码 + 黑色丁基胶条示意,
 //         与 SPACER.frame 同款;丁基胶 = 第一道密封);
 //      ③ 涂布龙门(两侧立柱 + 顶部横梁,胶枪头沿横梁下矩形轨迹);
-//      ④ 胶枪头(枪体 + 出胶嘴,绕铝框四边匀速涂布,朝向沿行进切线);
-//      ⑤ 热熔胶箱(胶缸 + 加热带 + 温控数显(130℃)+ 加热指示灯);
+//      ④ 涂布头(MP-13:胶缸供胶 → 双涂布轮[挤压轮 φ30 + 成型轮 φ24,轮距 6~20mm
+//         可调]压出胶条 + 调节手轮 + 调整螺钉 + 出胶嘴,绕铝框四边涂布,朝向沿切线;
+//         溯源 docs/modeling-provenance.md §3.2#13);
+//      ⑤ 热熔胶箱(胶缸 + 同轴液压缸/挤胶活塞 + 加热盘 ×3/加热棒 ×2 + 排气阀 +
+//         温控数显(130℃)+ 加热指示灯);
 //      ⑥ 集气排烟罩(罩体 + 排烟管,涂布废气收集);
 //      ⑦ 电控柜(触控屏 + 三色信号灯,台南侧操作位)。
 // 去品牌化:参考行业主流丁基胶涂布机通用形态(工作台 + 龙门涂布 +
@@ -23,24 +26,61 @@ import { createOperatorConsole, createPushButtonStation } from './operator-conso
 //      (沿行进切线,弧度;枪头模型默认 +Z,绕 Y 旋转对齐运动方向)。
 // 非法/退化配置防御:cycleDur/halfX/halfZ 非有限或 ≤0 → 回退默认值,
 // 任何输入不产生 NaN(与 T-093 breakCycle / T-099 hstCycle 同族)。
-export function butylCycle(t, cfg) {
+//
+// A1 残余「涂胶/输送速度」参数对齐(2026-11-07,U-14 真实性迭代):
+//   官方依据摘句 —— 济南贝佳 JT02(顺企网/粉体网)"涂胶速度:0~22m/min"、"四档变频调速";
+//   麦克玛(切它网)、济南天翔/济南明达(中玻网)、昌盛数控(企业站)五源同值;
+//   工艺要求恒速涂布(胶条均匀连续),真机由变频传送实现 **0~22 m/min 可调恒线速**。
+//   ⚠️ 旧实现四段**等时长**(各 T/4)而长边 2a ≠ 短边 2b → 长边 52.1 m/min、
+//   短边 37.1 m/min,与"匀速"注释矛盾(胶条厚度会随边长跳变)。本轮改为
+//   **按弧长分配相位**:s = ph × 周长,四段时长 ∝ 各自弧长,全程线速度恒为 周长/T。
+//   演示工作点 ≈44.6 m/min 高于官方上限(演示压缩,约 2×)属**有意偏离**,
+//   按 A4 第 7 轮纪律只登记不面板化(不得把演示口径挂面板当真值);见
+//   `BUTYLCOAT.spec.coatSpeedDemoNote` 与 docs/authenticity-params.md §2。
+//   溯源 docs/modeling-provenance.md §3.2#13(涂布头机构)、参数出处见上。
+export function butylTrack(cfg) {
   const c = cfg || {};
   const dur = Number.isFinite(c.cycleDur) && c.cycleDur > 0 ? c.cycleDur : 6.4;
   const a = Number.isFinite(c.halfX) && c.halfX > 0 ? c.halfX : 0.7; // 半长
   const b = Number.isFinite(c.halfZ) && c.halfZ > 0 ? c.halfZ : 0.5; // 半宽
+  // 四段弧长(底边→右边→顶边→左边),单一事实源:butylCycle 与参数对照断言共用
+  const seg = [2 * a, 2 * b, 2 * a, 2 * b];
+  const perimeter = seg[0] + seg[1] + seg[2] + seg[3]; // = 4(a+b)
+  return {
+    halfX: a, halfZ: b, cycleDur: dur, seg, perimeter,
+    speedMs: perimeter / dur, // 恒定线速度 m/s
+    speedMPerMin: (perimeter / dur) * 60, // 恒定线速度 m/min
+    // 四段终点相位 = 累计弧长 / 周长(拐角命中时刻,取代旧版等时段 0.25/0.5/0.75)
+    cornerPh: [seg[0] / perimeter, (seg[0] + seg[1]) / perimeter,
+      (seg[0] + seg[1] + seg[2]) / perimeter, 1],
+  };
+}
+
+export function butylCycle(t, cfg) {
+  const tr = butylTrack(cfg);
   const tt = Number.isFinite(t) ? t : 0;
   // 相位归一 0..1(负 t / 超长 t 均安全,不产生 NaN)
-  const ph = (((tt % dur) + dur) % dur) / dur;
-  const q = ph * 4; // 0..4
-  const seg = Math.min(3, Math.floor(q));
-  const f = q - seg; // 段内 0..1
+  const ph = (((tt % tr.cycleDur) + tr.cycleDur) % tr.cycleDur) / tr.cycleDur;
+  const s = ph * tr.perimeter; // 沿轨迹已行进弧长(m) —— 匀速 ⇒ 弧长与时间成正比
+  const c1 = tr.seg[0];
+  const c2 = c1 + tr.seg[1];
+  const c3 = c2 + tr.seg[2];
   let px = 0;
   let pz = 0;
   let ry = 0;
-  if (seg === 0) { px = -a + 2 * a * f; pz = -b; ry = Math.PI / 2; } // 底边 → +X
-  else if (seg === 1) { px = a; pz = -b + 2 * b * f; ry = 0; } // 右边 → +Z
-  else if (seg === 2) { px = a - 2 * a * f; pz = b; ry = -Math.PI / 2; } // 顶边 → -X
-  else { px = -a; pz = b - 2 * b * f; ry = Math.PI; } // 左边 → -Z
+  if (s < c1) { // 底边 → +X
+    const f = s / tr.seg[0];
+    px = -tr.halfX + 2 * tr.halfX * f; pz = -tr.halfZ; ry = Math.PI / 2;
+  } else if (s < c2) { // 右边 → +Z
+    const f = (s - c1) / tr.seg[1];
+    px = tr.halfX; pz = -tr.halfZ + 2 * tr.halfZ * f; ry = 0;
+  } else if (s < c3) { // 顶边 → -X
+    const f = (s - c2) / tr.seg[2];
+    px = tr.halfX - 2 * tr.halfX * f; pz = tr.halfZ; ry = -Math.PI / 2;
+  } else { // 左边 → -Z
+    const f = (s - c3) / tr.seg[3];
+    px = -tr.halfX; pz = tr.halfZ - 2 * tr.halfZ * f; ry = Math.PI;
+  }
   return { phase: +ph.toFixed(4), px, pz, ry };
 }
 
@@ -65,6 +105,9 @@ function createMaterials() {
     screen: new THREE.MeshStandardMaterial({ color: u.cabinet.screen, emissive: 0x2c5f8a, emissiveIntensity: 0.5, roughness: 0.4 }),
     melter: new THREE.MeshStandardMaterial({ color: u.melter.color, metalness: 0.4, roughness: 0.5 }),
     drum: new THREE.MeshStandardMaterial({ color: 0x8a96a2, metalness: 0.7, roughness: 0.35 }),
+    // MP-13:涂布头/双轮/手轮(不锈钢 + 合金钢轮)与加热件(暖橙)
+    rollSteel: new THREE.MeshStandardMaterial({ color: u.gun.roll.color, metalness: 0.75, roughness: 0.35 }),
+    hotPart: new THREE.MeshStandardMaterial({ color: u.melter.hot, emissive: u.melter.hot, emissiveIntensity: 0.35, roughness: 0.5 }),
     hoodFrame: new THREE.MeshStandardMaterial({ color: u.hood.frame, metalness: 0.5, roughness: 0.5 }),
     hoodGlass: new THREE.MeshStandardMaterial({
       color: u.hood.glass, transparent: true, opacity: 0.35, roughness: 0.15, side: THREE.DoubleSide,
@@ -181,11 +224,21 @@ function addGantry(group, mats) {
   group.add(root);
 }
 
-// ---------- ④ 胶枪头(枪体 + 出胶嘴,绕框四边涂布)----------
+// ---------- ④ 涂布头(胶缸供胶 → 双涂布轮压出胶条,绕框四边涂布) ----------
+// MP-13(U-13 溯源 §3.2#13,台账 docs/modeling-provenance.md):
+//   官方依据:济南盛信丁基胶涂布机"打胶装置 = 打胶头 + 开关轴 + 打胶座 + 加热棒 +
+//   调整装置;打胶头可通过手轮调节间距,调整螺钉调节打胶流量";参数字典"胶头可调
+//   范围 6~20mm、打胶温度 100~140℃、挤胶压力 9~15MPa";百度爱采购"涂布头为关键
+//   部件,耐磨合金钢制,内部精密流道 + 可调节刮刀"。
+//   形态:涂布头座(装夹双轮)+ **挤压轮**(φ30,先行挤压排气)+ **成型轮**(φ24,
+//   压出定形胶条)+ 双轮轮距 gap(6~20mm 可调)+ 调节手轮 + 调整螺钉 + 出胶嘴;
+//   双轮随涂布滚动(轮轴沿 X,垂直行进方向)。
 function addGun(group, mats) {
+  const g = BUTYLCOAT.gun;
+  const rd = g.roll;
   const root = new THREE.Group();
   root.name = '胶枪头';
-  // 枪体(垂直短柱,连接横梁滑座 → 出胶嘴)
+  // 枪体(垂直短柱,连接横梁滑座 → 涂布头)
   const body = mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.22, 12), mats.drum);
   body.position.y = -0.1;
   root.add(body);
@@ -193,15 +246,60 @@ function addGun(group, mats) {
   const slide = mesh(new THREE.BoxGeometry(0.1, 0.06, 0.14), mats.body);
   slide.position.y = 0.02;
   root.add(slide);
-  // 出胶嘴(细锥下探,贴铝框顶面涂布)
+
+  // 涂布头座(双轮装夹体,水平扁座)
+  const head = mesh(new THREE.BoxGeometry(rd.headW, rd.headH, rd.headD), mats.rollSteel);
+  head.position.y = rd.y + 0.055;
+  root.add(head);
+
+  // 双涂布轮组:挤压轮 + 成型轮(轮轴沿 X → 行进方向 +Z 上滚动)
+  const rollers = [];
+  const pairs = [
+    { r: rd.pressR, dz: rd.gap / 2, name: '挤压轮' },
+    { r: rd.formR, dz: -rd.gap / 2, name: '成型轮' },
+  ];
+  for (const pr of pairs) {
+    const holder = new THREE.Group(); // 定向组:local Y → 世界 X(轮轴)
+    holder.name = pr.name;
+    holder.rotation.z = Math.PI / 2;
+    const roll = mesh(new THREE.CylinderGeometry(pr.r, pr.r, rd.len, 14), mats.rollSteel);
+    holder.add(roll);
+    holder.position.set(0, rd.y, pr.dz);
+    root.add(holder);
+    rollers.push(roll); // 自转轴 = 局部 Y(父组已把轴摆到 X)
+  }
+
+  // 出胶嘴(细锥下探至双轮隙上方,胶自轮隙压出成条)
   const tip = new THREE.Group();
   tip.name = '出胶嘴';
   const nozzle = mesh(new THREE.CylinderGeometry(0.012, 0.008, 0.09, 10), mats.butyl);
-  nozzle.position.y = -0.1;
+  nozzle.position.set(0, rd.y + rd.pressR + 0.045, 0);
   tip.add(nozzle);
   root.add(tip);
+
+  // 调节手轮 + 调整螺钉(官方:手轮调轮距 6~20mm,螺钉调流量)
+  const wheel = new THREE.Group();
+  wheel.name = '轮距调节手轮';
+  const hub = mesh(new THREE.CylinderGeometry(rd.wheelHubR, rd.wheelHubR, 0.026, 10), mats.rollSteel);
+  wheel.add(hub);
+  const rim = mesh(new THREE.TorusGeometry(rd.wheelR, rd.wheelTube, 6, 16), mats.rollSteel);
+  wheel.add(rim);
+  for (let i = 0; i < 3; i++) {
+    const spoke = mesh(new THREE.CylinderGeometry(0.004, 0.004, rd.wheelR, 6), mats.rollSteel);
+    spoke.rotation.z = Math.PI / 2;
+    spoke.rotation.y = (i / 3) * Math.PI * 2;
+    wheel.add(spoke);
+  }
+  wheel.rotation.y = Math.PI / 2; // 手轮面朝行进侧(操作可视)
+  wheel.position.set(rd.headW / 2 + 0.02, rd.y + 0.055, 0);
+  root.add(wheel);
+  const screw = mesh(new THREE.CylinderGeometry(rd.screwR, rd.screwR, rd.screwH, 8), mats.rollSteel);
+  screw.rotation.z = Math.PI / 2; // 螺钉轴沿 X(微调流量)
+  screw.position.set(-rd.headW / 2 - 0.015, rd.y + 0.055, 0);
+  root.add(screw);
+
   group.add(root);
-  return { gun: root, gunTip: tip };
+  return { gun: root, gunTip: tip, rollers };
 }
 
 // ---------- ⑤ 热熔胶箱(胶缸 + 加热带 + 温控数显 + 加热指示灯)----------
@@ -216,6 +314,28 @@ function addMelter(group, mats) {
   const drum = mesh(new THREE.CylinderGeometry(m.drumR, m.drumR, m.drumH, 16), mats.drum);
   drum.position.set(m.x, m.h + m.drumH / 2, m.z);
   root.add(drum);
+  // MP-13:胶缸加热盘 ×3(环,缸身抱箍) + 加热棒 ×2(缸侧,暖橙) + 顶端排气阀
+  const drumCy = m.h + m.drumH / 2;
+  for (let i = 0; i < 3; i++) {
+    const band = mesh(new THREE.CylinderGeometry(m.bandR, m.bandR, m.bandH, 16), mats.hotPart, { castShadow: false });
+    band.position.set(m.x, drumCy - m.drumH / 2 + (i + 1) * (m.drumH / 4), m.z);
+    root.add(band);
+  }
+  for (const sx of [-1, 1]) {
+    const rod = mesh(new THREE.CylinderGeometry(m.rodR, m.rodR, m.rodH, 8), mats.hotPart);
+    rod.position.set(m.x + sx * (m.drumR + 0.02), drumCy, m.z);
+    root.add(rod);
+  }
+  const valve = mesh(new THREE.CylinderGeometry(m.valveR, m.valveR, m.valveH, 8), mats.rollSteel);
+  valve.position.set(m.x + m.drumR * 0.4, m.h + m.drumH + m.valveH / 2, m.z);
+  root.add(valve);
+  // MP-13:液压缸与挤胶活塞(同轴置于胶缸之上;官方"胶缸和液压缸同轴安装")
+  const cyl = mesh(new THREE.CylinderGeometry(m.cylR, m.cylR, m.cylH, 14), mats.rollSteel);
+  cyl.position.set(m.x, m.h + m.drumH + m.valveH + m.cylH / 2, m.z);
+  root.add(cyl);
+  const piston = mesh(new THREE.CylinderGeometry(m.pistonR, m.pistonR, m.pistonH, 10), mats.rollSteel);
+  piston.position.set(m.x, m.h + m.drumH + m.valveH + m.cylH + m.pistonH / 2, m.z);
+  root.add(piston);
   // 温控数显屏(箱正面,自发光模拟点亮,显示 130℃)
   const screen = mesh(new THREE.BoxGeometry(0.2, 0.14, 0.02), mats.screen);
   screen.position.set(m.x + m.w / 2 + 0.01, m.h * 0.62, m.z);
@@ -322,6 +442,7 @@ export function createButylCoater(scene) {
   const joints = {
     gun: gun.gun,
     gunTip: gun.gunTip,
+    gunRollers: gun.rollers, // MP-13:双涂布轮(挤压轮 + 成型轮;主循环随涂布滚动)
     frame: null,
     melterScreen: melter.screen,
     melterLamp: melter.lamp,

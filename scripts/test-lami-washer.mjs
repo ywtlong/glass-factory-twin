@@ -42,12 +42,19 @@ const gapE = Math.abs(cleanWest - washEast); // 清洗机→合片室间距
 ok(gapE <= 0.3, `清洗机东端 ${washEast.toFixed(2)} → 合片室西墙 ${cleanWest.toFixed(2)} 间距 ${gapE.toFixed(2)}m ≤ 0.3m(清洗后玻璃直接进合片室)`);
 ok(washEast < cleanWest + 0.01, `清洗机不侵入合片室(东端 ${washEast} ≤ 西墙 ${cleanWest})`);
 
-console.log('③ 北缘净空(避开均质炉及其电控柜)');
-const north = pos.z + frame.wid / 2; // 清洗机北缘
-const hstCabSouth = HSTFURNACE.pos.z + HSTFURNACE.cabinet.z - HSTFURNACE.cabinet.d / 2; // 均质炉电控柜南缘
-const hstBodySouth = HSTFURNACE.pos.z - HSTFURNACE.body.wid / 2; // 均质炉炉体南缘
-ok(north <= hstCabSouth - 0.2, `清洗机北缘 ${north.toFixed(2)} ≤ 均质炉电控柜南缘 ${hstCabSouth.toFixed(2)} 净空 ${(hstCabSouth - north).toFixed(2)}m`);
-ok(north <= hstBodySouth - 0.5, `北缘 ${north.toFixed(2)} ≤ 均质炉炉体南缘 ${hstBodySouth.toFixed(2)} 净空 ${(hstBodySouth - north).toFixed(2)}m`);
+console.log('③ z 向脱开量(均质炉及其电控柜 vs 夹胶线首站)');
+// U-18a(2026-12-02):均质炉由 z=30.5 北迁至 z=18.8 ⇒ 两机位置关系由「清洗机在炉北侧」
+//   变为「炉在清洗机北侧」。旧断言把方向写死(清洗机北缘 ≤ 炉电控柜南缘),位次一变即
+//   恒假;换据为**与方向无关**的脱开量:两个设备 z 带不重叠且近侧净距 ≥3.0m
+//   (真实意义 = 炉体与夹胶线之间留出转运/检修通道)。
+const hstZMin = HSTFURNACE.pos.z - HSTFURNACE.body.wid / 2; // 炉体 z 带(含电控柜所在侧)
+const hstZMax = HSTFURNACE.pos.z + HSTFURNACE.body.wid / 2;
+const washZMin = pos.z - frame.wid / 2;
+const washZMax = pos.z + frame.wid / 2;
+const zGap = Math.max(washZMin - hstZMax, hstZMin - washZMax); // >0 = 两带脱开
+ok(zGap >= 3.0, `两机 z 带脱开 ${zGap.toFixed(2)}m ≥ 3.0m(炉体 [${hstZMin.toFixed(2)},${hstZMax.toFixed(2)}] vs 清洗机 [${washZMin.toFixed(2)},${washZMax.toFixed(2)}])`);
+const cabZMax = HSTFURNACE.pos.z + HSTFURNACE.cabinet.z + HSTFURNACE.cabinet.d / 2;
+ok(cabZMax < washZMin, `电控柜近侧边 ${cabZMax.toFixed(2)} 落在清洗机 z 带外(< ${washZMin.toFixed(2)},零重叠)`);
 
 console.log('④ 设备面板定义 DEVICE_DEFS.lamwash(第 25 台)');
 const d = DEVICE_DEFS.lamwash;

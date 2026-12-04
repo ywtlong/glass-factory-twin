@@ -16,11 +16,15 @@
 //   utilReal —— 实时利用率 = 设计利用率 × 实时负载:满负荷 = 设计利用率(静态产能
 //     配置),空载 = 0 —— 演示"利用率随在制数实时跳动"(PLAN 第 7 节三大卖点
 //     之"数据在眼前变化");
-//   lamp     —— 状态灯:run(绿,运行)/ idle(黄,轻载)/ wait(灰,待料),按负载分档
+//   lamp     —— 状态灯:run(绿,运行)/ idle(轻载,黄)/ wait(待料,灰),按负载分档
 //     (SIM.linesPanel.lamp.runLoad)—— 整厂"哪条线在生产"一眼可读。
+//     P1 ⑤c:三态词表、中文标签、CSS 类名与令牌映射已收敛到
+//     config/line-lamp-palette.js 单一事实源,分档规则由 lineLampOf() 派生,
+//     行为与改造前逐位一致(见 docs/authenticity-params.md §18)。
 // 语义:纯派生、无内部状态 —— snapshot() 随时可调,结果只取决于输入;暂停
 //   (delta=0)时在制分布不变 → 看板自然冻结(与 T-045 时钟一致);reset 后随状态机回初始。
 import { SIM } from '../config/simulation-config.js';
+import { lineLampOf } from '../config/line-lamp-palette.js';
 import { stageTakts, utilizations } from '../simulation/scheduler.js';
 
 // 产线定义:状态键组 + 主工序键(节拍/设计利用率取该工序)+ 主题色。
@@ -62,8 +66,9 @@ export class LineStatus {
       // ③ 设计利用率(静态产能配置:工序节拍 ÷ 瓶颈)与实时利用率(设计 × 负载)
       const designUtil = +(util[def.taktKey] ?? 0).toFixed(4);
       const utilReal = +(designUtil * load).toFixed(4);
-      // ④ 状态灯:按负载分档(运行 / 轻载 / 待料)
-      const lamp = inLine === 0 ? 'wait' : load >= runLoad ? 'run' : 'idle';
+      // ④ 状态灯:按负载分档(运行 / 轻载 / 待料)。P1 ⑤c 起由单一事实源派生,
+      //    三态词与本行分档规则同改一处,杜绝派生层与渲染层各自硬编码。
+      const lamp = lineLampOf(inLine, load, runLoad);
       return {
         key: def.key,
         name: def.name,

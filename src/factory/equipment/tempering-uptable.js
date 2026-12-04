@@ -4,6 +4,8 @@
 //      ③ 侧导向轨(辊道两侧沿 Z 长条 + 支脚,约束玻璃行进);
 //      ④ 翻片机构(台尾南端:翻转轴 + 轴承座 + 翻板 + 板底加强筋 + 板上玻璃,
 //        翻板绕 X 轴立/平翻转,把 AGV 送来的竖直玻璃"放平"落到辊道面);
+//      ④b 真空吸盘阵列(MP-11:翻板实为"真空吸盘翻转臂" —— 双层吸盘 ×6 嵌板面 +
+//         沿 X 真空分配管 + 每行独立气阀 + 真空压力表,溯源 docs/modeling-provenance.md §3.2#11);
 //      ⑤ 定位挡板(台头北端:横跨台宽的挡板 + 橡胶缓冲条 + 顶沿警示黄);
 //      ⑥ 电控柜(柜体 + 触控屏 + 三色信号灯,台西侧);
 //      ⑦ 辊道上玻璃(演示工件,沿 Z 往复模拟向炉送片)。
@@ -35,6 +37,11 @@ function createMaterials() {
     plate: new THREE.MeshStandardMaterial({ color: u.flip.plate, metalness: 0.55, roughness: 0.5 }),
     rib: new THREE.MeshStandardMaterial({ color: u.flip.rib, metalness: 0.6, roughness: 0.45 }),
     bearing: new THREE.MeshStandardMaterial({ color: u.flip.bearing, metalness: 0.75, roughness: 0.3 }),
+    // MP-11:真空吸盘阵列(橡胶碗 NBR 黑 / 不锈钢杆管阀 / 表盘白 + 红针)
+    vacCup: new THREE.MeshStandardMaterial({ color: u.flip.vac.cup, roughness: 0.9 }),
+    vacSteel: new THREE.MeshStandardMaterial({ color: u.flip.vac.steel, metalness: 0.75, roughness: 0.3 }),
+    vacFace: new THREE.MeshBasicMaterial({ color: u.flip.vac.face }),
+    vacNeedle: new THREE.MeshBasicMaterial({ color: u.flip.vac.needle }),
     stop: new THREE.MeshStandardMaterial({ color: u.stop.color, metalness: 0.55, roughness: 0.5 }),
     bumper: new THREE.MeshStandardMaterial({ color: u.stop.bumper, roughness: 0.9 }),
     stripe: new THREE.MeshStandardMaterial({ color: u.stop.stripe, metalness: 0.3, roughness: 0.5 }),
@@ -173,11 +180,87 @@ function addFlip(group, mats) {
   sheet.position.set(0, fl.t / 2 + 0.008, -fl.len / 2 + 0.05);
   pivot.add(sheet);
 
+  // MP-11:真空吸盘阵列(翻板实为"真空吸盘翻转臂",靠真空吸附取片/放片)
+  const vacuum = addVacuumCups(pivot, mats, fl);
+  vacuum.name = '真空吸盘阵列';
+
   pivot.position.set(0, pivotY, fl.pivotZ);
   g.add(pivot);
 
   group.add(g);
-  return { pivot, sheet }; // joints.flip = pivot(绕 X 立/平翻转)/ joints.flipSheet = 板上玻璃(送片衔接显隐用)
+  return { pivot, sheet, vacuum }; // joints.flip = pivot(绕 X 立/平翻转)/ joints.flipSheet = 板上玻璃(送片衔接显隐用)
+}
+
+// ---------- ④b 真空吸盘阵列(MP-11,U-13 溯源 §3.2#11,台账 docs/modeling-provenance.md) ----------
+// 官方依据:瑞龙 SY-4028 上片机"主翻转臂 + 真空吸盘 NBR 材质(双层吸附结构)+ 真空泵",
+//   参数"单臂吸盘数 3 个 / 真空压力 -70~-90kPa / 每个吸盘都有独立阀门开关控制";
+//   晶菱 JLSP-3624"吸盘翻转取片机构",单臂吸盘数 4,"吸盘吹压缩空气快速释放玻璃";
+//   蓝桥 LQ-S.4228"吸盘可前伸 150mm(连杆伸缩机构)"。
+// 形态:双层吸盘 ×(rows×cols) 嵌于板面(内层支撑杯 + 外层橡胶碗),沿 X 一条真空
+//   分配管汇流至板端,每行一只独立气阀,板东端一只真空压力表(白面红针)。
+function addVacuumCups(pivot, mats, fl) {
+  const v = fl.vac;
+  const g = new THREE.Group();
+  const y0 = fl.t / 2; // 板面上表面(玻璃就位于其上)
+  const zC = -fl.len / 2 + 0.05; // 与板上玻璃同中心(Z)
+  const cx = ((v.cols - 1) * v.dx) / 2;
+  const cz = ((v.rows - 1) * v.dz) / 2;
+
+  // ① 双层吸盘阵列 + 吸盘杆
+  for (let r = 0; r < v.rows; r++) {
+    for (let c = 0; c < v.cols; c++) {
+      const x = -cx + c * v.dx;
+      const z = zC - cz + r * v.dz;
+      // 外层橡胶碗(NBR,双层吸附的外层)
+      const cup = mesh(new THREE.CylinderGeometry(v.cupR, v.cupR * 0.7, v.cupH, 12), mats.vacCup);
+      cup.position.set(x, y0 + v.cupH / 2, z);
+      g.add(cup);
+      // 内层支撑杯(双层结构的内层)
+      const inner = mesh(new THREE.CylinderGeometry(v.innerR, v.innerR, v.innerH, 10), mats.vacCup);
+      inner.position.set(x, y0 + v.innerH / 2, z);
+      g.add(inner);
+      // 吸盘杆(下接板面/分配管)
+      const stem = mesh(new THREE.CylinderGeometry(v.stemR, v.stemR, v.stemH, 8), mats.vacSteel);
+      stem.position.set(x, y0 - v.stemH / 2 + 0.002, z);
+      g.add(stem);
+    }
+  }
+
+  // ② 真空分配管(沿 X,汇流各列表吸盘)
+  const manZ = zC + v.manZBias;
+  const manLen = (v.cols - 1) * v.dx + 0.24;
+  const man = mesh(new THREE.CylinderGeometry(v.manR, v.manR, manLen, 10), mats.vacSteel);
+  man.rotation.z = Math.PI / 2; // 轴沿 X
+  man.position.set(0, y0 - v.stemH - v.manR + 0.002, manZ);
+  g.add(man);
+
+  // ③ 每行一只独立气阀(官方"每个吸盘都有独立的阀门进行开关控制"的成组体现)
+  for (let r = 0; r < v.rows; r++) {
+    const z = zC - cz + r * v.dz;
+    const valve = mesh(new THREE.CylinderGeometry(v.valveR, v.valveR, v.valveH, 8), mats.vacSteel);
+    valve.position.set(-cx - 0.16, y0 - v.stemH - v.manR, z);
+    valve.rotation.z = Math.PI / 2; // 阀轴沿 X(接分配管端)
+    g.add(valve);
+  }
+
+  // ④ 真空压力表(板面东端:表盘 + 表壳 + 红针)
+  const gx = v.gaugeX;
+  const gz = zC + v.manZBias;
+  const face = mesh(new THREE.CylinderGeometry(v.gaugeR, v.gaugeR, v.gaugeT, 16), mats.vacFace, { castShadow: false });
+  face.rotation.x = Math.PI / 2; // 表盘朝上
+  face.position.set(gx, y0 + v.gaugeT / 2, gz);
+  g.add(face);
+  const ring = mesh(new THREE.TorusGeometry(v.gaugeR, 0.008, 6, 18), mats.vacSteel);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(gx, y0 + v.gaugeT / 2, gz);
+  g.add(ring);
+  const needle = mesh(new THREE.BoxGeometry(v.gaugeR * 0.8, 0.004, 0.008), mats.vacNeedle, { castShadow: false });
+  needle.position.set(gx + v.gaugeR * 0.32, y0 + v.gaugeT + 0.002, gz + 0.006);
+  needle.rotation.y = -0.5; // 指针偏转(示意 -70~-90kPa 真空度)
+  g.add(needle);
+
+  pivot.add(g);
+  return g;
 }
 
 // ---------- ⑤ 定位挡板(台头北端:支脚 + 挡板 + 橡胶缓冲条 + 顶沿警示条) ----------
@@ -262,7 +345,7 @@ export function createTemperingUptable(scene) {
   addFrame(root, mats);
   const rollers = addConveyor(root, mats);
   addGuides(root, mats);
-  const { pivot, sheet } = addFlip(root, mats);
+  const { pivot, sheet, vacuum } = addFlip(root, mats);
   addStop(root, mats);
   addCabinet(root, mats);
   const glass = addGlass(root, mats);
@@ -285,5 +368,5 @@ export function createTemperingUptable(scene) {
   if (u.pos.ry) root.rotation.y = u.pos.ry;
 
   scene.add(root);
-  return { root, joints: { rollers, flip: pivot, flipSheet: sheet, glass } }; // rollers[11] 滚动 / flip 立平翻转 / flipSheet 板上玻璃 / glass 沿 Z 往复
+  return { root, joints: { rollers, flip: pivot, flipSheet: sheet, glass, vacuumCups: vacuum } }; // rollers[11] 滚动 / flip 立平翻转 / flipSheet 板上玻璃 / glass 沿 Z 往复 / vacuumCups 吸盘阵列(MP-11)
 }

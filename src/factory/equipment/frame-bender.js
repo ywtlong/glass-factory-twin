@@ -11,10 +11,19 @@
 //      ⑦ 边角料桶(柜体东侧地面:铝条边角料收集,环评"集中收集后外售")。
 // 去品牌化:参考行业主流全自动铝框折弯机通用形态(立式机身 + 数控折弯
 // 工作头 + 储料槽 + PLC 触摸屏),不含品牌标识。
-// 关节(供 T-035 骨骼封装 / 巡检探针复用):
-//      joints.bender 折弯工作头(折弯臂绕垂直轴摆动)、joints.strip 进料
-//      铝条(微动进料)、joints.frame 成型铝框、joints.screen 触摸屏、
-//      joints.lamps 三色信号灯。
+//      ⑧ 定尺挡料机构(MP-15:挡料架[拖板 + 立式挡板]沿 X 平移定尺 + 双丝杆 + 链传动
+//         [链轮 ×2 + 链节 ×9] + 驱动电机/联轴器 + 行程开关 ×2 + 台面标尺)与
+//         成品框下料托架(矩形管架 + 顶部圆钢滚轮 ×5[高于侧梁] + 行走轮 ×4)。
+//         官方依据:机床网"挡料采用电机传动,**通过链传动带动两丝杆同步移动**,数控系统
+//         控制挡料尺寸;电动机带动**挡料架前后移动**,最小读数 0.01mm,**前后行程开关
+//         限位**";专利 CN107716656A"工作台上设有**标尺**";折弯机托料轮架"**4-5 个圆钢
+//         滚轮设于托架顶部且高于两侧支撑梁**,轴承连接运动自由;支架总成采用**矩形管架
+//         结构**;行走轮总成经滚轮与地面导轨连接"。
+//         溯源 docs/modeling-provenance.md §3.2#15。
+// 关节(供 T-035 骨骼封装 / 巡检探针复用):joints.bender 折弯工作头、joints.strip 进料
+//      铝条、joints.frame 成型铝框、joints.screen 触摸屏、joints.lamps 三色信号灯、
+//      joints.cutter 断料机构、joints.gaugeSlide/gaugeSprockets/gaugeScrews 定尺挡料、
+//      joints.outrigRolls 下料托架滚轮。
 import * as THREE from 'three';
 import { BENDER } from '../../config/equipment-config.js';
 import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
@@ -43,9 +52,22 @@ export function bendCycle(t, cfg) {
   }
   // 进料铝条微动(伺服进料感:随折弯周期小幅进退)
   const stripX = Math.sin(ph * Math.PI * 2) * 0.02;
+  // MP-15 定尺挡料架位置(数控定尺:慢速三角波在 0..gaugeTravel 往返,
+  //   表示按铝条长度设定挡料距离;周期 gaugeDur 远长于折弯周期,便于肉眼辨识)
+  const gDur = Number.isFinite(c.gaugeDur) && c.gaugeDur > 0 ? c.gaugeDur : 18;
+  const gTravel = Number.isFinite(c.gaugeTravel) && c.gaugeTravel > 0 ? c.gaugeTravel : 0.12;
+  const gp = (((tt % gDur) + gDur) % gDur) / gDur; // 定尺相位 0..1
+  const tri = gp < 0.5 ? gp * 2 : (1 - gp) * 2; // 三角波 0..1..0
+  const gaugeX = tri * gTravel;
   // 三色灯:折弯期绿灯,回位/待命期黄灯(红灯仅报警,演示不触发)
   const lampIdx = ph < 0.6 ? 0 : 1;
-  return { phase: +ph.toFixed(4), bend: +bend.toFixed(4), stripX: +stripX.toFixed(4), lampIdx };
+  return {
+    phase: +ph.toFixed(4),
+    bend: +bend.toFixed(4),
+    stripX: +stripX.toFixed(4),
+    lampIdx,
+    gaugeX: +gaugeX.toFixed(4),
+  };
 }
 
 // ---------- T-140 断料节拍纯函数(切刀下切 → 保压 → 抬起循环) ----------
@@ -116,6 +138,14 @@ function createMaterials() {
     screen: new THREE.MeshStandardMaterial({ color: u.cabinet.screen, emissive: 0x2c5f8a, emissiveIntensity: 0.5, roughness: 0.4 }),
     scrap: new THREE.MeshStandardMaterial({ color: u.scrap.color, metalness: 0.5, roughness: 0.5 }),
     rim: new THREE.MeshStandardMaterial({ color: u.scrap.rim, metalness: 0.4, roughness: 0.45 }),
+    // MP-15:定尺挡料机构(挡板/拖板/丝杆/链轮 + 电机)与成品框下料托架(管架/圆钢滚轮/行走轮)
+    gauge: new THREE.MeshStandardMaterial({ color: u.gauge.color, metalness: 0.75, roughness: 0.3 }),
+    gaugeSteel: new THREE.MeshStandardMaterial({ color: u.gauge.steel, metalness: 0.78, roughness: 0.28 }),
+    gaugeMotor: new THREE.MeshStandardMaterial({ color: u.gauge.motor, metalness: 0.55, roughness: 0.45 }),
+    gaugeHot: new THREE.MeshBasicMaterial({ color: u.gauge.hot }),
+    outrig: new THREE.MeshStandardMaterial({ color: u.outrig.color, metalness: 0.6, roughness: 0.45 }),
+    outrigRoll: new THREE.MeshStandardMaterial({ color: u.outrig.roll, metalness: 0.8, roughness: 0.3 }),
+    outrigCaster: new THREE.MeshStandardMaterial({ color: u.outrig.caster, roughness: 0.7 }),
     // T-140 断料机构材质
     cutterPost: new THREE.MeshStandardMaterial({ color: 0x6b7682, metalness: 0.7, roughness: 0.3 }),
     cutterBlade: new THREE.MeshStandardMaterial({ color: u.cutter.blade.color, metalness: 0.85, roughness: 0.2 }),
@@ -319,6 +349,143 @@ function addScrap(group, mats) {
   group.add(g);
 }
 
+// ---------- 定尺挡料机构(MP-15,U-13 溯源 §3.2#15,台账 docs/modeling-provenance.md) ----------
+// 官方依据:机床网"折弯机挡料采用电机传动,**通过链传动带动两丝杆同步移动**,数控
+//   系统控制挡料尺寸";"工作台部分由按钮盒操纵,使电动机带动**挡料架前后移动**,最小
+//   读数 0.01mm,**前后位置均有行程开关限位**";专利 CN107716656A"工作台上设有**标尺**"。
+// 形态:挡料架(挡板 + 拖板,沿 X 微调定尺)+ 双丝杆 + 链传动(双链轮 + 链节闭环)
+//   + 驱动电机(带联轴器)+ 行程开关 ×2 + 台面标尺(定尺读数)。
+function addGauge(group, mats) {
+  const q = BENDER.gauge;
+  const g = new THREE.Group();
+  g.name = '定尺挡料机构';
+
+  // 挡料架(拖板 + 立式挡板;沿 X 平移定尺 —— 主循环改变 slide.position.x)
+  const slide = new THREE.Group();
+  slide.name = '挡料架';
+  const carriage = mesh(new THREE.BoxGeometry(q.carriageW, q.carriageH, q.carriageD), mats.gauge);
+  slide.add(carriage);
+  const plate = mesh(new THREE.BoxGeometry(q.plateW, q.plateH, q.plateD), mats.gauge);
+  plate.position.set(q.carriageW / 2 + q.plateW / 2, q.plateH / 2, 0);
+  slide.add(plate);
+  slide.position.set(q.x, q.y - q.carriageH / 2, q.z);
+  g.add(slide);
+
+  // 双丝杆(沿 X,同步转动驱动挡料架)+ 丝杆端座
+  const screws = [];
+  for (const sz of [-1, 1]) {
+    const screw = mesh(new THREE.CylinderGeometry(q.screwR, q.screwR, q.screwLen, 8), mats.gaugeSteel);
+    screw.rotation.z = Math.PI / 2; // 轴沿 X
+    screw.position.set(q.x + 0.28, q.y - q.carriageH, q.z + sz * 0.09);
+    g.add(screw);
+    screws.push(screw);
+    const seat = mesh(new THREE.BoxGeometry(0.05, 0.05, 0.05), mats.gaugeSteel);
+    seat.position.set(q.x + 0.28 + q.screwLen / 2, q.y - q.carriageH, q.z + sz * 0.09);
+    g.add(seat);
+  }
+
+  // 链传动(双链轮 + 链节闭环:电机侧经链传动带动两丝杆同步)
+  const sprockets = [];
+  for (const sx of [-1, 1]) {
+    const sp = mesh(new THREE.CylinderGeometry(q.sprocketR, q.sprocketR, q.sprocketT, 12), mats.gaugeSteel);
+    sp.rotation.x = Math.PI / 2; // 轴沿 Z(链轮面朝 X)
+    sp.position.set(q.x + 0.28 + sx * 0.19, q.y - q.carriageH - 0.06, q.z);
+    g.add(sp);
+    sprockets.push(sp);
+  }
+  const linkGeo = new THREE.BoxGeometry(q.chainPitch * 0.72, 0.012, 0.012);
+  const chainIM = new THREE.InstancedMesh(linkGeo, mats.gaugeSteel, q.chainN);
+  const span = q.chainPitch * q.chainN;
+  const m4 = new THREE.Matrix4();
+  for (let i = 0; i < q.chainN; i++) {
+    m4.makeTranslation(q.x + 0.28 - span / 2 + (i + 0.5) * q.chainPitch, q.y - q.carriageH - 0.06, q.z);
+    chainIM.setMatrixAt(i, m4);
+  }
+  chainIM.instanceMatrix.needsUpdate = true;
+  g.add(chainIM);
+
+  // 驱动电机(链轮侧,带联轴器)
+  const motor = mesh(new THREE.BoxGeometry(q.motorW, q.motorH, q.motorD), mats.gaugeMotor);
+  motor.position.set(q.x + 0.28 + 0.19 + 0.12, q.y - q.carriageH - 0.06, q.z);
+  g.add(motor);
+  const coupling = mesh(new THREE.CylinderGeometry(q.sprocketR * 0.4, q.sprocketR * 0.4, 0.06, 10), mats.gaugeSteel);
+  coupling.rotation.z = Math.PI / 2;
+  coupling.position.set(q.x + 0.28 + 0.19 + 0.06, q.y - q.carriageH - 0.06, q.z);
+  g.add(coupling);
+
+  // 行程开关 ×2(前后限位,触点暖橙)
+  for (const sx of [-1, 1]) {
+    const sw = mesh(new THREE.BoxGeometry(q.limitW, q.limitH, q.limitD), mats.gaugeMotor);
+    sw.position.set(q.x + sx * (q.travel + 0.06), q.y - q.carriageH - 0.03, q.z);
+    g.add(sw);
+    const dot = mesh(new THREE.BoxGeometry(0.008, q.limitH * 0.5, q.limitD * 0.5), mats.gaugeHot, { castShadow: false });
+    dot.position.set(sw.position.x, sw.position.y, sw.position.z) ;
+    g.add(dot);
+  }
+
+  // 台面标尺(定尺读数条)
+  const ruler = mesh(new THREE.BoxGeometry(q.rulerLen, 0.01, q.rulerW), mats.gaugeSteel);
+  ruler.position.set(q.x + 0.35, q.y - q.carriageH - 0.012, q.z + q.carriageD / 2 + 0.02);
+  g.add(ruler);
+
+  group.add(g);
+  return { root: g, slide, sprockets, screws };
+}
+
+// ---------- 成品框下料托架(MP-15,出料端) ----------
+// 官方依据:折弯机"托料轮架由 **4-5 个圆钢滚轮**组成,滚轮设置在托料轮架顶部,
+//   **高于两侧支撑梁**,滚轮之间通过轴承连接,运动自由,推片料轻快";"支架总成采用
+//   **矩形管架结构**";"行走轮总成通过滚轮与地面导轨连接"。
+// 形态:矩形管架(四腿 + 边框梁)+ 顶部圆钢滚轮 ×5(高于侧梁)+ 行走轮 ×4。
+function addOutrig(group, mats) {
+  const o = BENDER.outrig;
+  const g = new THREE.Group();
+  g.name = '成品框下料托架';
+
+  // 矩形管架:四腿
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const leg = mesh(new THREE.BoxGeometry(o.tube, o.h, o.tube), mats.outrig);
+      leg.position.set(o.x + sx * (o.w / 2 - o.tube / 2), o.h / 2, o.z + sz * (o.d / 2 - o.tube / 2));
+      g.add(leg);
+    }
+  }
+  // 边框梁(东西 ×2 + 南北 ×2)
+  for (const sz of [-1, 1]) {
+    const beam = mesh(new THREE.BoxGeometry(o.w, o.tube, o.tube), mats.outrig);
+    beam.position.set(o.x, o.h - o.tube / 2, o.z + sz * (o.d / 2 - o.tube / 2));
+    g.add(beam);
+  }
+  for (const sx of [-1, 1]) {
+    const beam = mesh(new THREE.BoxGeometry(o.tube, o.tube, o.d - o.tube * 2), mats.outrig);
+    beam.position.set(o.x + sx * (o.w / 2 - o.tube / 2), o.h - o.tube * 1.5, o.z);
+    g.add(beam);
+  }
+  // 顶部圆钢滚轮 ×5(轴沿 Z,高于侧梁;主循环驱动自转)
+  const rolls = [];
+  for (let i = 0; i < o.rollN; i++) {
+    const holder = new THREE.Group(); // 定向组:local Y → 世界 Z(滚轮轴)
+    holder.rotation.x = Math.PI / 2;
+    const roll = mesh(new THREE.CylinderGeometry(o.rollR, o.rollR, o.rollLen, 12), mats.outrigRoll);
+    holder.add(roll);
+    holder.position.set(o.x - ((o.rollN - 1) / 2) * o.rollGap + i * o.rollGap, o.h + o.rollR, o.z);
+    g.add(holder);
+    rolls.push(roll);
+  }
+  // 行走轮 ×4(万向轮)
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const caster = mesh(new THREE.CylinderGeometry(o.casterR, o.casterR, o.casterT, 10), mats.outrigCaster);
+      caster.rotation.z = Math.PI / 2; // 轮轴沿 X
+      caster.position.set(o.x + sx * (o.w / 2 - 0.06), o.casterR, o.z + sz * (o.d / 2 - 0.06));
+      g.add(caster);
+    }
+  }
+
+  group.add(g);
+  return { root: g, rolls };
+}
+
 // ---------- T-140 ⑧ 断料机构(济南利江"铝框完成自动断料") ----------
 // 组成:① 砧板(台面东端固定下砧,切刀下降剪切位置) + ② 两根导向立柱
 //      (跨 z=±0.18 引导切刀组垂直下降) + ③ 上切刀组(横跨两立柱之间,
@@ -503,6 +670,8 @@ export function createFrameBender(scene) {
   const cab = addCabinet(group, mats);
   addScrap(group, mats);
   const cutter = addCutter(group, mats); // T-140 断料机构
+  const gauge = addGauge(group, mats); // MP-15:定尺挡料机构(进料端)
+  const outrig = addOutrig(group, mats); // MP-15:成品框下料托架(出料端)
 
   // S3 建模真实性:操作侧附件(真实铝框折弯机 100% 配备,缺了像"设备自己在跑没人管")
   // 落位机身南侧(相对坐标,见 BENDER.operator)
@@ -532,6 +701,10 @@ export function createFrameBender(scene) {
     screen: cab.screen,
     lamps: cab.lamps,
     cutter, // T-140 断料机构 {root, bladeGroup, rod, anvil, cyl, chute}
+    gaugeSlide: gauge.slide, // MP-15:挡料架(主循环按 gaugeX 平移定尺)
+    gaugeSprockets: gauge.sprockets, // MP-15:链轮(随定尺联动转动)
+    gaugeScrews: gauge.screws, // MP-15:双丝杆
+    outrigRolls: outrig.rolls, // MP-15:下料托架圆钢滚轮(随下料自转)
   };
   group.traverse((o) => {
     if (o.name === '成型铝框') joints.frame = o;

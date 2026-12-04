@@ -457,7 +457,8 @@ function addWindows(group, mats) {
       lens.position.set(s * (xW + w.t / 2), w.y, z);
       g.add(lens);
       // 法兰环(嵌装于面板上)
-      const ring = mesh(new THREE.TorusGeometry(w.r + 0.03, 0.02, 8, 20), mats.windowFrame, { castShadow: false });
+      // 2026-11-10 减面:窗框环 8×20(320)→ 6×12(144);4 只视孔合计省 ~700 三角
+      const ring = mesh(new THREE.TorusGeometry(w.r + 0.03, 0.02, 6, 12), mats.windowFrame, { castShadow: false });
       ring.rotation.y = Math.PI / 2; // 环孔沿 X(垂直面板)
       ring.position.set(s * xW, w.y, z);
       g.add(ring);

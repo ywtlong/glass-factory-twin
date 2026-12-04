@@ -10,11 +10,11 @@ const ok = (cond, name) => {
   else { fail += 1; console.log(`  ✗ ${name}`); }
 };
 
-console.log('① DEVICE_DEFS 定义表完整性(25 台设备,面板结构齐备)');
+console.log('① DEVICE_DEFS 定义表完整性(27 台设备,面板结构齐备)');
 const keys = Object.keys(DEVICE_DEFS);
 console.log(`   设备数: ${keys.length}`);
-ok(keys.length === 25, `25 台可点击设备(实际 ${keys.length})`);
-const expected = ['cutting', 'breaktab', 'loading', 'edging', 'lasermark', 'washing', 'edgedown', 'deedgem', 'iglight', 'uptable', 'furnace', 'quench', 'downTable', 'hstfurnace', 'vwash', 'igpress', 'glue', 'igflip', 'lamwash', 'lamination', 'vacpress', 'autoclave', 'agv', 'agv2', 'asrs'];
+ok(keys.length === 27, `27 台可点击设备(实际 ${keys.length};A1-1bc 新增丁基胶涂布机/分子筛灌装机)`);
+const expected = ['cutting', 'breaktab', 'loading', 'edging', 'lasermark', 'washing', 'edgedown', 'deedgem', 'iglight', 'uptable', 'furnace', 'quench', 'downTable', 'hstfurnace', 'vwash', 'igpress', 'glue', 'butylcoat', 'molsieve', 'igflip', 'lamwash', 'lamination', 'vacpress', 'autoclave', 'agv', 'agv2', 'asrs'];
 ok(expected.every((k) => DEVICE_DEFS[k]), `设备键齐全:${expected.join('/')}`);
 ok(Object.values(DEVICE_DEFS).every((d) => d.name && d.params && d.params.length > 0), `每台设备有中文名 + 至少 1 行参数`);
 ok(Object.values(DEVICE_DEFS).every((d) => typeof d.markerY === 'number' && d.markerY > 0), `每台设备有监控环悬浮高 markerY > 0`);
@@ -22,7 +22,7 @@ ok(Object.values(DEVICE_DEFS).every((d) => Array.isArray(d.rules)), `每台设�
 
 console.log('② 运行时间累计(有状态:δ>0 累计,δ=0 冻结)');
 const m = new DeviceMonitor();
-ok(Object.keys(m.uptime).length === 25 && Object.values(m.uptime).every((v) => v === 0), `初始 uptime 25 键全 0`);
+ok(Object.keys(m.uptime).length === 27 && Object.values(m.uptime).every((v) => v === 0), `初始 uptime 27 键全 0`);
 m.update(2, { furnace: { active: true, params: { t1: 620 } } });
 m.update(2.5, {});
 ok(m.uptime.furnace === 4.5, `累计 2+2.5=4.5s(实际 ${m.uptime.furnace})`);
@@ -37,7 +37,7 @@ ok(Object.values(m.uptime).every((v) => v === 0) && m.simT === 0, `reset 运行�
 console.log('③ 快照组织(参数行/文本格式/单位)');
 m.update(10, {
   edging: { active: true, params: { wheelRpm: 76.4, mistPct: 85, workCount: 3 } },
-  agv: { active: true, params: { speed: 2.2, waiting: 0, taskText: '巡航', forkCm: 85 } },
+  agv: { active: true, params: { speed: 2.2, accelMs2: 0.35, navMm: 10, waiting: 0, taskText: '巡航', forkCm: 85 } },
   furnace: { active: true, params: { t1: 621.3, loadPct: 50, tempOver: 0, workCount: 14 } },
 });
 const sEdg = m.snapshot('edging');
@@ -47,8 +47,12 @@ ok(sEdg.params[0].text === '76', `磨轮转速整数格式 76(实际 ${sEdg.para
 ok(sEdg.params[1].text === '85', `水雾 % 整数格式 85(实际 ${sEdg.params[1].text})`);
 ok(sEdg.params[0].unit === 'rpm' && sEdg.params[0].name === '磨轮转速', `参数名称/单位正确`);
 const sAgv = m.snapshot('agv');
-ok(sAgv.params[1].text === '巡航', `文本型参数原样显示(${sAgv.params[1].text})`);
-ok(sAgv.params[2].text === '85', `AGV 货叉高度 cm(${sAgv.params[2].text})`);
+// 按键名查行(不依赖位置下标 —— A1-1d 残余新增「额定载重/最小转弯半径」两行后仍稳定)
+const agvTask = sAgv.params.find((p) => p.name === '当前任务');
+const agvFork = sAgv.params.find((p) => p.name === '货叉高度');
+ok(agvTask && agvTask.text === '巡航', `文本型参数原样显示(${agvTask && agvTask.text})`);
+ok(agvFork && agvFork.text === '85', `AGV 货叉高度 cm(${agvFork && agvFork.text})`);
+ok(sAgv.params.some((p) => p.name === '额定载重') && sAgv.params.some((p) => p.name === '最小转弯半径'), 'AGV 面板含 额定载重/最小转弯半径 行');
 ok(m.snapshot('unknown') === null, `未知 devKey → null`);
 ok(m.snapshot('glue').params[0].text === '--', `未采集参数显示 --(防 undefined 崩溃)`);
 ok(Math.floor(m.uptime.edging) === 10, `快照 uptime 取整 10s(实际 ${sEdg.uptime})`);
@@ -65,7 +69,7 @@ const sAc = m.snapshot('autoclave');
 ok(sAc.alerts.some((a) => a.level === 'warn' && a.text.includes('偏高')), `釜压偏高 → 黄色警示(${sAc.alerts.map((a) => a.text).join('/')})`);
 ok(sAc.status.text === '警示', `警示时状态=警示(实际 ${sAc.status.text})`);
 // AGV 让行 → warn
-m.update(0, { agv: { active: true, params: { speed: 0, waiting: 1, taskText: '让行中', forkCm: 85 } } });
+m.update(0, { agv: { active: true, params: { speed: 0, accelMs2: 0.35, navMm: 10, waiting: 1, taskText: '让行中', forkCm: 85 } } });
 const sAgv2 = m.snapshot('agv');
 ok(sAgv2.alerts.some((a) => a.level === 'warn' && a.text.includes('让行')), `AGV 交叉口让行 → 警示(${sAgv2.alerts.map((a) => a.text).join('/')})`);
 // 磨轮空转(<30rpm)→ warn(空载待料提示)

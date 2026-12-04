@@ -1,7 +1,7 @@
 // 切割动画逻辑冒烟测试(T-038,纯逻辑,零 THREE 依赖):node scripts/test-cutting.mjs
 // 验证:刀头矩形切割轨迹(四段连续/范围正确/闭环/角点减速)+ 火花粒子步进
 //       (粒子守恒/重力积分/寿命重生/方向感知/无 NaN)
-import { evalCutTrace, sparkStep } from '../src/simulation/cut-trace.js';
+import { evalCutTrace } from '../src/simulation/cut-trace.js'; // MP-23:sparkStep 已随切割火花移除
 import { CUTTING, LOADING } from '../src/config/equipment-config.js';
 
 let pass = 0;
@@ -64,60 +64,10 @@ ok(Math.abs(tr.cx - 0.8) < 1e-6 && Math.abs(tr.cz) < 1e-6,
 ok(tr.x + 1e-9 < CUTTING.table.length / 2 && tr.z + 1e-9 < CUTTING.table.width / 2,
   `矩形半范围 x=${tr.x}/z=${tr.z} 不超台面(6.5×3.4)`);
 
-// ---------- ② 切割火花粒子 ----------
-const spk = CUTTING.spark;
-const st = {
-  count: spk.count,
-  positions: new Float32Array(spk.count * 3),
-  velocities: new Float32Array(spk.count * 3),
-  life: new Float32Array(spk.count),
-};
-const origin = [0, 0.8, 0];
-
-// 8. 初始全部生命周期内(未设寿命的粒子默认为 0 → 首帧全重生)
-st.life.fill(0);
-const reborn0 = sparkStep(st, 0.016, spk, origin, 'x');
-ok(reborn0 === spk.count, `首帧 120 粒子全部重生(${reborn0})`);
-
-// 9. 粒子守恒:长跑后计数不变、无 NaN
-let totalReborn = reborn0;
-let noNaN = true;
-for (let i = 0; i < 500; i++) {
-  totalReborn += sparkStep(st, 0.016, spk, origin, i % 2 === 0 ? 'x' : 'z');
-  for (let j = 0; j < spk.count; j++) {
-    if (!Number.isFinite(st.positions[j * 3]) || !Number.isFinite(st.positions[j * 3 + 1]) ||
-        !Number.isFinite(st.velocities[j * 3 + 1]) || !Number.isFinite(st.life[j])) { noNaN = false; break; }
-  }
-}
-ok(noNaN, '500 帧步进后无 NaN/Infinity');
-ok(totalReborn >= spk.count, `粒子持续重生总量 ${totalReborn} ≥ 初始 ${spk.count}(守恒)`);
-
-// 10. 重力:同一存活粒子(寿命充足不重生)连续两帧,vy 递减 delta×g
-st.life.fill(10); // 确保存活,避免测量途中被重生重置 vy
-sparkStep(st, 0.016, spk, origin, 'x');
-const g0 = st.velocities[1];
-sparkStep(st, 0.016, spk, origin, 'x');
-const g1 = st.velocities[1];
-// Float32Array 存回有 ~1e-7 舍入,容差放宽到 1e-5
-ok(Math.abs(g1 - (g0 - spk.g * 0.016)) < 1e-5, `重力积分 vy ${g0.toFixed(3)} → ${g1.toFixed(3)}(−Δtg=${(spk.g*0.016).toFixed(4)})`);
-
-// 11. 方向感知:dirHint='z' 重生后 vz 为主方向(vz 幅值 ≥ 轴向速度下界)
-st.life.fill(0);
-sparkStep(st, 0.016, spk, origin, 'z');
-let dirOk = true;
-for (let i = 0; i < spk.count; i++) {
-  const vz = Math.abs(st.velocities[i * 3 + 2]);
-  const vx = Math.abs(st.velocities[i * 3]);
-  if (vz < spk.speed[0] * 0.9 || vx > spk.spread * 1.01) { dirOk = false; break; }
-}
-ok(dirOk, `dirHint='z' 时火花沿 Z 主导喷射( vz≥${(spk.speed[0]*0.9).toFixed(2)}、vx≤${spk.spread.toFixed(2)} )`);
-
-// 12. 寿命范围:重生后 life ∈ [min, max]
-let lifeOk = true;
-for (let i = 0; i < spk.count; i++) {
-  if (st.life[i] < spk.life[0] - 1e-9 || st.life[i] > spk.life[1] + 1e-9) { lifeOk = false; break; }
-}
-ok(lifeOk, `重生后寿命均在 [${spk.life[0]}, ${spk.life[1]}] 范围`);
+// ---------- ② 切割火花粒子 —— 已于 MP-23(2026-09-29)移除 ----------
+// 玻璃冷加工(刀轮划切)不产生火花,故切割机火花粒子系统、CUTTING.spark 配置与 sparkStep
+// 纯函数一并移除(见 modeling-authenticity-analysis.md §2.5);原此处 8~12 号断言
+// (粒子守恒/重力积分/方向感知/寿命范围)随之删除。
 
 // ---------- ③ 吸盘分片节拍参数 ----------
 const cy = LOADING.idle.cycle;

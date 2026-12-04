@@ -45,12 +45,24 @@ kpi.update(5, { perState: perStateA });
 ok(es.kw === kpi.powerKw, `同 perState 同帧 → EnergySim.kw(${es.kw}) === KpiSim.powerKw(${kpi.powerKw}) 逐位一致`);
 ok(es.snapshot().electric.kw === kpi.snapshot().powerKw, `快照层电功率与 KPI 快照 powerKw 一致`);
 
-console.log('⑤ 满厂量级(全工位有在制 → 电功率 ≈ 600kW+ 量级)');
+console.log('⑤ 满厂量级(全工位有在制 → 电功率按**负载率**派生)');
 const perStateFull = { 待切割: 2, 切割: 1, 磨边: 1, 清洗: 1, 钢化: 15, 中空: 1, 夹胶: 1, 成品: 1 };
 s = new EnergySim(cfg);
 s.update(1, { perState: perStateFull });
-const fullKw = enBase.base + enBase.agv + enBase.asrs + enBase.equip['待切割'] + enBase.equip['切割'] + enBase.equip['磨边'] + enBase.equip['清洗'] + enBase.equip['钢化'] + enBase.equip['中空'] + enBase.equip['夹胶'];
-ok(s.kw === fullKw && s.kw > 550, `满负荷 → 电功率 ${s.kw}kW(全厂量级,钢化炉 320 为大户)`);
+// A4/真实性改进(2026-09-29):功率由"二元开关"改为**负载率加载**,期望值同步按
+// load = min(1, n/fullSheets)、功耗 = 额定 × (idleFrac + (1−idleFrac) × load) 派生。
+// 本场景:钢化 15 片 ≥ fullSheets(8) → 满载 320kW;其余工位 1~2 片 → 部分负载。
+const idleFrac = enBase.idleFrac;
+const fullSheets = enBase.fullSheets;
+const pwOf = (name) => {
+  const n = perStateFull[name] || 0;
+  if (n <= 0) return 0;
+  return enBase.equip[name] * (idleFrac + (1 - idleFrac) * Math.min(1, n / fullSheets));
+};
+const fullKw =
+  enBase.base + enBase.agv + enBase.asrs +
+  ['待切割', '切割', '磨边', '清洗', '钢化', '中空', '夹胶'].reduce((sum, k) => sum + pwOf(k), 0);
+ok(near(s.kw, fullKw, 0.01) && s.kw > 450, `满负荷 → 电功率 ${s.kw}kW(负载率模型;钢化 15 片已满载 320kW)`);
 ok(enBase.equip['钢化'] === 320, `钢化炉单台功率 320kW(全厂能耗大户)`);
 
 console.log('⑥ 燃气随钢化负荷(空线值班 → 满炉峰值)');
@@ -77,7 +89,12 @@ ok(cfg.water.equip['磨边'] === 8, `磨边冷却喷淋 8m³/h(最大用水户)`
 console.log('⑧ 累计积分(电 kWh / 气 m³ / 水 m³ = 流量 × Δt ÷ 3600)');
 s = new EnergySim(cfg);
 s.update(100, { perState: { 磨边: 1, 清洗: 1 } });
-ok(s.kwh > 0 && near(s.kwh, (s.kw / 1000) * 100, 0.05), `累计耗电 kWh = 功率×100s(实际 ${s.kwh.toFixed(2)}kWh,功率 ${s.kw}kW)`);
+ok(
+  s.kwh > 0 && near(s.kwh, (s.kw / 3600) * 100, 0.05),
+  // 真实性改进(2026-09-29,P0-0):电通道量纲修正后与气/水一致 = 流量 × Δt ÷ 3600
+  // (原断言用 ÷1000,与本行上方标题及气/水断言不一致 —— 属与代码同源的历史错误)
+  `累计耗电 kWh = 功率×100s÷3600(实际 ${s.kwh.toFixed(2)}kWh,功率 ${s.kw}kW)`
+);
 ok(s.gasM3 > 0 && s.waterM3 > 0 && Number.isFinite(s.gasM3) && Number.isFinite(s.waterM3), `累计气/水 m³ 均为有限正数`);
 ok(s.gasM3 < (cfg.gas.base + cfg.gas.burner) * 100 / 3600 * 1.1, `累计气 m³ 量级合理(≈流量×时长/3600)`);
 

@@ -1,7 +1,10 @@
 // 夹胶线合片室(T-017):洁净室围护 + 合片台 + PVB 胶片合片
 // 组成:① 洁净室围护(型材立柱 + 玻璃幕墙,南墙移门开口,可透视内部);
 //      ② 顶部 FFU 风机过滤机组(箱体在棚顶、叶轮在棚内下表面可视);
-//      ③ 合片台(不锈钢台面,与各产线等高 topY=0.92);
+//      ③ 合片台(不锈钢台面,与各产线等高 topY=0.92;MP-08 台面定位刻线贴花
+//         —— 玻璃对位基准线,合片定位输送机标配,溯源 docs/modeling-provenance.md);
+//      ③b PVB 膜静电消除棒(MP-08:横杆 + 白瓷绝缘子 + 离子发射针尖,铺膜前
+//         除静电,真实夹胶线标配,溯源 docs/modeling-provenance.md);
 //      ④ 台上夹层单元工件(下玻璃 + PVB 胶片 + 上玻璃,静置待预压);
 //      ⑤ PVB 胶膜铺摊机(T-104:龙门铺膜架 + 膜卷 ×3 悬于台面上方 +
 //         电动放膜卷筒自转 + 切膜刀沿 X 往复(自动切割)+ 铺摊膜垂至台面);
@@ -406,6 +409,81 @@ function addTable(group, mats) {
       leg.position.set(sx * (t.len / 2 - 0.25), (t.topY - 0.2) / 2, sz * (t.wid / 2 - 0.25));
       g.add(leg);
     }
+  }
+
+  group.add(g);
+  addMarkLines(group, mats, t); // MP-08:台面定位刻线贴花(合片对位基准)
+}
+
+// MP-08(U-13 溯源 §3.1#8)台面定位刻线贴花:合片定位输送机标配的玻璃对位
+// 基准线(中玻网"2.合片定位输送机")—— 主定位线沿 Z 横贯台面 + 十字中线,
+// 白色贴花(微抬 1mm 防 z-fighting),人工合片按线对齐玻璃与 PVB 膜。
+function addMarkLines(group, mats, t) {
+  const ml = t.markLines;
+  const g = new THREE.Group();
+  g.name = '台面定位刻线';
+  const lineMat = new THREE.MeshBasicMaterial({ color: ml.color }); // 贴花不受光照,高辨识
+  const topY = t.topY + 0.001; // 台面上表面微抬防穿插
+
+  // 主定位线(沿 Z 横贯台面,玻璃前缘对齐基准)
+  const main = new THREE.Mesh(new THREE.PlaneGeometry(0.03, t.wid - 0.2), lineMat);
+  main.rotation.x = -Math.PI / 2;
+  main.position.set(ml.offset, topY, 0);
+  g.add(main);
+
+  // 十字中线(沿 X 短臂 + 沿 Z 短臂,台面几何中心)
+  const crossX = new THREE.Mesh(new THREE.PlaneGeometry(ml.crossHalf * 2, 0.025), lineMat);
+  crossX.rotation.x = -Math.PI / 2;
+  crossX.position.set(0, topY, 0);
+  g.add(crossX);
+  const crossZ = new THREE.Mesh(new THREE.PlaneGeometry(0.025, ml.crossHalf * 2), lineMat);
+  crossZ.rotation.x = -Math.PI / 2;
+  crossZ.position.set(0, topY, 0);
+  g.add(crossZ);
+
+  group.add(g);
+}
+
+// MP-08(U-13 溯源 §3.1#8)PVB 膜静电消除棒:铺膜前除静电(真实夹胶线标配 ——
+// PVB 膜高绝缘易积静电吸尘/卷曲,铺膜前以离子棒中和)。形态:横向离子棒
+// (深钢灰金属管 + 两端白瓷绝缘子 + 顶悬吊支杆)+ 棒底离子发射针尖(青色)。
+// 落位:台面西侧铺膜区上方(膜卷 rollY=1.62 之下、铺摊膜面之上),跨台面宽。
+function addStaticBar(group, mats) {
+  const sb = CLEANROOM.staticBar;
+  const g = new THREE.Group();
+  g.name = 'PVB静电消除棒';
+  const barMat = new THREE.MeshStandardMaterial({ color: sb.bar, metalness: 0.6, roughness: 0.4 });
+  const insMat = new THREE.MeshStandardMaterial({ color: sb.insulator, metalness: 0.1, roughness: 0.5 });
+  const emMat = new THREE.MeshBasicMaterial({ color: sb.emitter }); // 发射针尖自发光示意电离
+
+  // 横向离子棒(轴沿 Z,横跨台面宽)
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(sb.barR, sb.barR, sb.barLen, 16), barMat);
+  bar.rotation.x = Math.PI / 2;
+  bar.position.set(sb.x, sb.y, 0);
+  bar.castShadow = true;
+  g.add(bar);
+
+  // 两端白瓷绝缘子(伞裙状短圆柱,与棒体同轴)
+  for (const sz of [-1, 1]) {
+    const ins = new THREE.Mesh(
+      new THREE.CylinderGeometry(sb.insulatorR, sb.insulatorR, sb.insulatorH, 12),
+      insMat,
+    );
+    ins.rotation.x = Math.PI / 2;
+    ins.position.set(sb.x, sb.y, sz * (sb.barLen / 2 - sb.insulatorH / 2));
+    g.add(ins);
+    // 悬吊支杆(绝缘子顶至顶梁下方)
+    const hang = new THREE.Mesh(new THREE.CylinderGeometry(sb.hangerR, sb.hangerR, sb.hangerH, 8), barMat);
+    hang.position.set(sb.x, sb.y + sb.hangerH / 2 + sb.insulatorH / 2, sz * (sb.barLen / 2 - sb.insulatorH / 2));
+    g.add(hang);
+  }
+
+  // 离子发射针尖(棒底一排 5 枚,青色自发光示意电离放电)
+  for (let i = 0; i < 5; i++) {
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.03, 6), emMat);
+    tip.position.set(sb.x, sb.y - sb.barR - 0.015, (i - 2) * sb.barLen / 6);
+    tip.rotation.x = Math.PI; // 尖朝下
+    g.add(tip);
   }
 
   group.add(g);
@@ -1076,6 +1154,7 @@ export function createLaminationRoom(scene) {
   addEnclosure(root, mats);
   const fans = addFfu(root, mats);
   addTable(root, mats);
+  addStaticBar(root, mats); // MP-08:PVB 膜静电消除棒(铺膜前除静电,真实标配)
   const stack = addStack(root, mats); // 台上夹层单元工件(返回组)
   const spreader = addSpreader(root, mats); // T-104 PVB 胶膜铺摊机(返回关节)
   const hoist = addHoist(root, mats); // T-105 剪式行走吸盘吊架(返回关节)

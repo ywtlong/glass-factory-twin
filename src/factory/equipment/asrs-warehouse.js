@@ -1,7 +1,10 @@
 // 智能立体仓库(T-020 基础 + T-029 堆垛机细节升级):AS/RS 自动化立体仓库
 // (双排货架 + 巷道堆垛机 + 出入库输送线)
 // 组成:① 双排立体货架(巷道南北两侧,沿 X 12 列 × 5 层,层梁承载;部分货位
-//         存放玻璃货箱(木托盘 + 玻璃片垛),约 7 成货位有货、钢架如林,体现真实高密度库存);
+//         存放玻璃货箱(木托盘 + 玻璃片垛),约 7 成货位有货、钢架如林,体现真实高密度库存;
+//         MP-18:货架结构加强件(**顶部水平横撑 + 斜撑三角撑 + 顶部纵拉杆**,依 CECS 23:90
+//         / EN 15512 / GB/T 39681-2020,斜撑与立柱夹角 ≈49.1° 落在 45~60° 规范区间)
+//         + **逐货位编号牌**(依 SB/T 10846-2012 四级储位编码;100×75mm 牌面,InstancedMesh);
 //      ② 巷道堆垛机(单立柱悬臂式,T-029 细节升级):
 //         底轨沿 X 行走(底轮×2 + 底部行走驱动电机外挂),顶部导向轮沿顶轨
 //         (巷道上方,两端门架立柱支撑)导向 + 顶部行走小车(驱动箱 + 驱动电机);
@@ -141,8 +144,122 @@ function addRack(group, mats) {
     }
     addBinsInstanced(rack, mats, zc, cells);
 
+    // MP-18:货架结构加强件(顶部横撑 + 斜撑三角撑 + 顶部纵拉杆)+ 逐货位编号牌
+    addRackBracing(rack, mats, r, zc);
+    addBinSigns(rack, mats, r, zc);
+
     group.add(rack);
   }
+}
+
+// ---------- 货架结构加强件(MP-18,U-13 溯源 §3.2#18,台账 docs/modeling-provenance.md) ----------
+// 官方依据:CECS 23:90《钢货架结构设计规范》"无侧移的货架结构必须在沿巷道长度方向的
+//   竖向框架内列柱(即货架背部)之间设置**垂直支撑**,并在货架结构**顶面及垂直支撑交点处
+//   设置水平交叉支撑**";EN 15512"支撑须满足最小水平力 ≥1.5% 竖向荷载或 3kN";行业做法
+//   "**在立柱顶部加装顶横梁和斜撑**,将多组货架连接成整体抵抗水平力""斜撑与立柱夹角
+//   控制在 **45°~60°**";GB/T 39681-2020《立体仓库货架系统设计规范》。
+// 形态:每榀框架(前后立柱)顶部一道**水平横撑** + 一道**斜撑**(与横撑、立柱构成三角,
+//   夹角 atan(depth/levelH)=atan(1.5/1.3)≈49.1°,落在 45~60° 规范区间)+ 沿 X 两道
+//   **顶部纵拉杆**(把各榀连成整体);全部 InstancedMesh(同型件合批)。
+function addRackBracing(rack, mats, r, zc) {
+  const br = ASRS.rack.brace;
+  const nFrame = r.cols + 1; // 每排榀数(立柱对数)
+  const yTop = r.h - 0.18; // 顶部加强件高(立柱顶部之下)
+  const yDiag = r.h - 0.18 - r.levelH; // 斜撑下端高(下跨一层)
+  const zSide = r.depth / 2 - r.post / 2; // 前后立柱中心 Z 偏移
+  const diagLen = Math.hypot(r.depth, r.levelH); // 斜撑长度(几何实长)
+  const diagAng = Math.atan2(r.depth, r.levelH); // 斜撑相对竖直轴的夹角(≈49.1°)
+
+  const steelMat = new THREE.MeshStandardMaterial({ color: br.color, metalness: 0.7, roughness: 0.4 });
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const eul = new THREE.Euler();
+  const vp = new THREE.Vector3();
+  const vs = new THREE.Vector3(1, 1, 1);
+
+  // ① 顶部水平横撑 ×nFrame(连同一榀的前后立柱,沿 Z)
+  const tieGeo = new THREE.CylinderGeometry(br.tieR, br.tieR, r.depth, 8);
+  const tieIM = new THREE.InstancedMesh(tieGeo, steelMat, nFrame);
+  tieIM.name = '货架顶部横撑';
+  for (let i = 0; i < nFrame; i++) {
+    eul.set(Math.PI / 2, 0, 0); // 圆柱轴由 Y 转到 Z
+    q.setFromEuler(eul);
+    vp.set(-r.len / 2 + i * r.colW, yTop, zc);
+    tieIM.setMatrixAt(i, m4.compose(vp, q, vs));
+  }
+  tieIM.instanceMatrix.needsUpdate = true;
+  rack.add(tieIM);
+
+  // ② 斜撑 ×nFrame(榀平面内之字形,自前立柱顶 → 后立柱下跨,与横撑/立柱成三角)
+  const diagGeo = new THREE.CylinderGeometry(br.diagR, br.diagR, diagLen, 8);
+  const diagIM = new THREE.InstancedMesh(diagGeo, steelMat, nFrame);
+  diagIM.name = '货架顶部斜撑';
+  for (let i = 0; i < nFrame; i++) {
+    // 奇数榀反向(之字形),避免同位同向显得呆板
+    const dir = i % 2 === 0 ? 1 : -1;
+    eul.set(dir * diagAng, 0, 0); // 绕 X 倾斜 → 在 Y-Z 平面内成斜撑
+    q.setFromEuler(eul);
+    vp.set(-r.len / 2 + i * r.colW, (yTop + yDiag) / 2, zc);
+    diagIM.setMatrixAt(i, m4.compose(vp, q, vs));
+  }
+  diagIM.instanceMatrix.needsUpdate = true;
+  rack.add(diagIM);
+
+  // ③ 顶部纵拉杆 ×2(沿 X 贯长,把各榀连成整体抵抗水平力)
+  const lonGeo = new THREE.CylinderGeometry(br.tieR * 0.8, br.tieR * 0.8, r.len, 8);
+  const lonIM = new THREE.InstancedMesh(lonGeo, steelMat, 2);
+  lonIM.name = '货架顶部纵拉杆';
+  for (let k = 0; k < 2; k++) {
+    eul.set(0, 0, Math.PI / 2); // 圆柱轴由 Y 转到 X
+    q.setFromEuler(eul);
+    vp.set(0, yTop - 0.02, zc + (k === 0 ? -1 : 1) * zSide);
+    lonIM.setMatrixAt(k, m4.compose(vp, q, vs));
+  }
+  lonIM.instanceMatrix.needsUpdate = true;
+  rack.add(lonIM);
+}
+
+// ---------- 货位编号牌(MP-18:逐货位标识牌,InstancedMesh 批量) ----------
+// 官方依据:SB/T 10846-2012《物流仓库货架储位编码》(储位编码行业标准)+ WMS/厂商惯例
+//   "**区-排-层-位**定长四级编码";"铝合金标识牌 **100mm×75mm** 腐蚀刻字,安装于横梁端头
+//   或立柱,背靠背两侧均须有,含编码 + 条码(仓库首选 Code 128)"。
+// 形态(1:1 尺度下 100×75mm 牌面文字不可读 → LOD 取三件示意):白牌 + 深色**编码条**
+//   (示意"区-排-层-位"文本块)+ 顶部**区域色标条**;逐货位一块(面向巷道),牌面贴层梁上沿。
+function addBinSigns(rack, mats, r, zc) {
+  const sg = ASRS.rack.sign;
+  const n = r.cols * r.levels;
+  const zcAisle = zc > 0 ? zc - (r.depth / 2 + 0.004) : zc + (r.depth / 2 + 0.004); // 面向巷道一侧
+  const signMat = new THREE.MeshStandardMaterial({ color: sg.color, roughness: 0.6, metalness: 0.05 });
+  const codeMat = new THREE.MeshStandardMaterial({ color: sg.code, roughness: 0.7 });
+  const bandMat = new THREE.MeshStandardMaterial({ color: sg.band, roughness: 0.6 });
+
+  const plateIM = new THREE.InstancedMesh(new THREE.BoxGeometry(sg.w, sg.h, sg.t), signMat, n);
+  plateIM.name = '货位编号牌';
+  const codeIM = new THREE.InstancedMesh(new THREE.BoxGeometry(sg.codeW, sg.codeH, sg.t * 0.5), codeMat, n);
+  const bandIM = new THREE.InstancedMesh(new THREE.BoxGeometry(sg.bandW, sg.bandH, sg.t * 0.5), bandMat, n);
+
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion(); // 无旋转(牌面法线沿 Z,朝巷道)
+  const vp = new THREE.Vector3();
+  const vs = new THREE.Vector3(1, 1, 1);
+  const dir = zc > 0 ? -1 : 1; // 牌面朝向巷道(+Z 排朝 -Z 看,反之亦然)
+  let idx = 0;
+  for (let col = 0; col < r.cols; col++) {
+    for (let level = 0; level < r.levels; level++) {
+      const x = -r.len / 2 + col * r.colW + r.colW / 2; // 与货箱同列中心
+      const y = 0.3 + level * r.levelH + sg.offY; // 层梁上沿
+      plateIM.setMatrixAt(idx, m4.compose(vp.set(x, y, zcAisle), q, vs));
+      codeIM.setMatrixAt(idx, m4.compose(vp.set(x, y - sg.h * 0.1, zcAisle + dir * (sg.t * 0.4)), q, vs));
+      bandIM.setMatrixAt(idx, m4.compose(vp.set(x, y + sg.h * 0.32, zcAisle + dir * (sg.t * 0.4)), q, vs));
+      idx += 1;
+    }
+  }
+  plateIM.instanceMatrix.needsUpdate = true;
+  codeIM.instanceMatrix.needsUpdate = true;
+  bandIM.instanceMatrix.needsUpdate = true;
+  rack.add(plateIM);
+  rack.add(codeIM);
+  rack.add(bandIM);
 }
 
 // ---------- 玻璃货箱(木托盘 + 玻璃片垛,InstancedMesh 实例化) ----------
@@ -544,6 +661,109 @@ function addSign(group, mats) {
 }
 
 // ---------- 入口:构建智能立体仓库 ----------
+// ---------- S3-③ 原片立放 A 型架(双榀 "A" 形桁架,玻璃倚架立放) ----------
+// 玻璃深加工厂原料大板玻璃以 A 型架立放存储(相对立体货架托盘码放,构成
+// "原料立放 + 成品码放"完整仓储图景);A 型架为**前后两榀**桁架(侧视 "A" 形),
+// 玻璃倚架斜立存放(靠放倾角 ≈ 12.6°,见 ASRS.aFrame)。落位于仓库西端开阔地,
+// 不占堆垛机行走道(巷道西端 x<-12 以外)。
+//
+// ⚠️ 2026-10-08 穿模修复(用户截图实测暴露):
+//   原实现为**单榀** ∧ 立柱,且落在 Z = 0 —— 而玻璃沿 Z 跨全宽(glassW = 2.0 m)
+//   → 立柱与底连梁正好从**玻璃中部穿过**(三维 AABB 相交),视觉为"铁架插进玻璃里"。
+//   根因:承力桁架的平面与玻璃的宽度方向共面 —— 桁架必须位于玻璃**宽度之外的两端**。
+//   修复:① 立柱改为**前后两榀**(Z = ±(glassW/2 + 0.08)),玻璃夹在两榀之间;
+//        ② 侧视由纯 ∧ 改为 "A" 形(顶角收口 topHalf),使玻璃顶部落在架内;
+//        ③ 补纵向顶连系梁(沿 Z 连两榀)+ 底部托梁(承托玻璃堆底缘,位于玻璃底面之下);
+//        ④ 玻璃底面抬高到托梁顶面之上,避免"玻璃陷入底梁"。
+function addAFrames(root, mats) {
+  const a = ASRS.aFrame;
+  if (!a || a.enabled === false) return null;
+  const g = new THREE.Group();
+  g.name = '原片立放 A 型架';
+  const legMat = new THREE.MeshStandardMaterial({ color: a.legColor, metalness: 0.6, roughness: 0.45 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: a.glassColor, metalness: 0.0, roughness: 0.12,
+    transparent: true, opacity: 0.34,
+  });
+  const lean = Number.isFinite(a.lean) ? a.lean : 0.22;          // 玻璃倚架斜立倾角(rad)
+  const half = a.span / 2;                                        // 底脚半距
+  const topHalf = Number.isFinite(a.topHalf) ? a.topHalf : 0.3;   // 顶角收口半宽(0 = 纯 ∧)
+  const gap = 0.06;                                               // 同架玻璃片间距(沿 X 堆叠)
+  const railT = 0.05;                                             // 型材截面(方管)
+  const zHalf = a.glassW / 2 + 0.08;                              // 两榀位于玻璃宽度之外(不穿玻璃)
+  const bedH = 0.07;                                              // 底部托梁高
+  const glassY0 = bedH + 0.01;                                    // 玻璃底面 y(坐于托梁顶面之上)
+  const bedX = (a.glassH / 2) * Math.sin(lean);                   // 玻璃底面相对板中心的 X 偏移(斜立所致)
+
+  // 单座 A 型架:两榀 "A" 形桁架 + 纵向顶连梁 + 底托梁 + 立放玻璃(glassN 片)
+  const buildOne = (cx) => {
+    const f = new THREE.Group();
+    f.position.set(cx, 0, a.baseZ);
+
+    // ① 前后两榀桁架(侧视 "A":底脚 ±half → 顶角 ±topHalf)
+    const dx = half - topHalf;
+    const legLen = Math.hypot(dx, a.height);
+    const legAng = Math.atan2(dx, a.height); // 斜腿相对竖直轴的倾角
+    // 上部横撑高度与半宽(位于玻璃顶之上,不穿玻璃)
+    const braceY = a.height - 0.12;
+    const braceHalf = half + ((topHalf - half) * braceY) / a.height;
+    for (const zs of [-1, 1]) {
+      const ring = new THREE.Group();
+      ring.position.z = zs * zHalf;
+      for (const s of [-1, 1]) {
+        const leg = mesh(new THREE.BoxGeometry(railT, legLen, railT), legMat);
+        leg.name = 'A架斜腿';
+        leg.position.set((s * (half + topHalf)) / 2, a.height / 2, 0);
+        leg.rotation.z = -s * legAng;
+        ring.add(leg);
+      }
+      const tie = mesh(new THREE.BoxGeometry(half * 2, railT, 0.06), legMat);
+      tie.name = 'A架底连梁';
+      tie.position.set(0, railT / 2, 0);
+      ring.add(tie);
+      const top = mesh(new THREE.BoxGeometry(topHalf * 2 + railT, railT, 0.06), legMat);
+      top.name = 'A架顶横梁';
+      top.position.set(0, a.height - railT / 2, 0);
+      ring.add(top);
+      const brace = mesh(new THREE.BoxGeometry(braceHalf * 2, railT * 0.8, 0.045), legMat);
+      brace.name = 'A架上横撑';
+      brace.position.set(0, braceY, 0);
+      ring.add(brace);
+      f.add(ring);
+    }
+    // ② 纵向顶连系梁(沿 Z 连两榀顶横梁;y = height,高于玻璃顶)
+    const topTie = mesh(new THREE.BoxGeometry(railT * 0.8, railT * 0.8, zHalf * 2), legMat);
+    topTie.name = 'A架顶纵连梁';
+    topTie.position.set(0, a.height - railT / 2, 0);
+    f.add(topTie);
+    // ③ 底部托梁(沿 Z 承托玻璃堆底缘;位于玻璃底面之下)
+    const bedW = a.glassN * gap + 0.12;
+    const bed = mesh(new THREE.BoxGeometry(bedW, bedH, zHalf * 2), legMat);
+    bed.name = 'A架托梁';
+    bed.position.set(bedX, bedH / 2, 0);
+    f.add(bed);
+    // ④ 立放玻璃(glassN 片,倚架斜立,沿 X 堆叠)
+    for (let k = 0; k < a.glassN; k++) {
+      const xk = (k - (a.glassN - 1) / 2) * gap;
+      const gh = mesh(new THREE.BoxGeometry(a.glassT, a.glassH, a.glassW), glassMat, {
+        receiveShadow: true,
+      });
+      gh.name = 'A架立放玻璃';
+      gh.position.set(xk, (a.glassH / 2) * Math.cos(lean) + glassY0, 0);
+      gh.rotation.z = lean; // 沿竖直微倾(倚架斜立)
+      f.add(gh);
+    }
+    g.add(f);
+  };
+
+  for (let i = 0; i < a.perRow; i++) {
+    const cx = a.baseX + (i - (a.perRow - 1) / 2) * a.spacing;
+    buildOne(cx);
+  }
+  root.add(g);
+  return g;
+}
+
 export function createAsrsWarehouse(scene) {
   const d = ASRS;
   const root = new THREE.Group();
@@ -554,6 +774,7 @@ export function createAsrsWarehouse(scene) {
   const { stacker, lift, fork, forkMid, forkTop, carry } = addStacker(root, mats);
   const { rollers, pallet } = addConveyor(root, mats);
   addSign(root, mats);
+  const aFrames = addAFrames(root, mats); // S3-③ 原片立放 A 型架(仓库西端开阔地)
 
   // S3 建模真实性:操作侧附件(真实立体库 100% 配备,缺了像"设备自己在跑没人管")
   // 落位货架西端南侧(相对坐标,见 ASRS.operator;不占巷道与出入库输送线)
@@ -584,6 +805,7 @@ export function createAsrsWarehouse(scene) {
       carry, // 搬运货箱(T-043:挂上叉随动,取货托起显示/放货放下隐藏)
       rollers, // 出入库输送辊 ×10(滚动)
       pallet, // 线上入库玻璃托盘(沿 Z 送进)
+      aFrames, // S3-③ 原片立放 A 型架(静态几何,仓库西端开阔地)
     },
   };
 }

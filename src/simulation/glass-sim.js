@@ -32,6 +32,9 @@ export class GlassPiece {
     this.stateT = 0;            // 当前阶段已耗时(秒,达 stageDuration 自动迁移)
     this.history = [];          // 迁移留痕 [{state, at}](含初始状态)
     this.createdAt = sim.time;  // 入厂时刻(仿真时间)
+    // A2 中空齐套:中空片成组投料(2 片一组 → 1 件中空单元)
+    this.kitId = null;          // 齐套组号(同一中空单元的两片共用)
+    this.kitRole = null;        // 'lead'(主片,计件) | 'mate'(配片,随主片消耗,不计件)
   }
 
   // 当前状态中文名(展示用)
@@ -102,6 +105,9 @@ export class GlassFlow {
 
   // 创建一片指定规格的玻璃(T-044 调度按订单切割任务下发;spec 支持
   // {width, height, type, orderType, orderId, sheet, onSheet}),返回 GlassPiece
+  // A2 齐套:中空片**成组投料** —— 建片时若为中空且非"配片补建"(spec.noMate),
+  //   自动补建配片并共用 kitId(lead/mate)。如此**无论调用方投 1 片还是 N 片**,
+  //   齐套门都不会把片卡死(demo 单投也不会悬空)。
   createPiece(spec = {}) {
     const id = this._nextId();
     const piece = new GlassPiece(this, {
@@ -117,17 +123,60 @@ export class GlassFlow {
     piece.history.push({ state: piece.state, at: this.time });
     this.pieces.set(id, piece);
     this.order.push(id);
+    if (!spec.noMate && this._branchOf(piece) === 'INSULATING') {
+      this._kitSeq = (this._kitSeq || 0) + 1;
+      piece.kitId = `K${this._kitSeq}`;
+      piece.kitRole = 'lead';
+      const mate = this.createPiece({
+        width: piece.width, height: piece.height, type: piece.type,
+        orderType: piece.orderType, orderId: piece.orderId, noMate: true,
+      });
+      mate.kitId = piece.kitId;
+      mate.kitRole = 'mate';
+      mate.state = piece.state;      // 与主片同步起跑(同进同出)
+      mate.stateT = piece.stateT;
+    }
     return piece;
   }
 
-  // 创建一个订单批次(count 片),返回玻璃 ID 列表
+  // A2 齐套:同一齐套组的另一片(无则 null)
+  mateOf(p) {
+    if (!p || !p.kitId) return null;
+    for (const id of this.order) {
+      const q = this.pieces.get(id);
+      if (q !== p && q.kitId === p.kitId) return q;
+    }
+    return null;
+  }
+
+  // A2 齐套:该片是否受齐套约束(按订单类型分支查 cfg.kitting)
+  _kittingRuleOf(p) {
+    const ot = this.cfg.orderTypes.find((o) => o.id === p.orderType);
+    const branch = ot ? ot.branch : null;
+    return branch && this.cfg.kitting ? this.cfg.kitting[branch] || null : null;
+  }
+
+  // A2 齐套:配对是否就绪(中空片须与配片处于**同一状态**;无规则/无配片则放行,
+  //   后者兜底防历史数据或外部注入把片卡死)
+  kitReady(p) {
+    if (!this._kittingRuleOf(p)) return true;
+    const m = this.mateOf(p);
+    if (!m) return true;
+    return m.state === p.state;
+  }
+
+  // 创建一个订单批次,返回玻璃 ID 列表
   // orderType 可指定('中空'|'夹胶' 字符串 或 {id,branch} 配置对象),缺省随机(演示分流)
+  // A2 口径:**中空订单的 count = 件数**(N 件 = 2N 片,成组投料);其它品类 count = 片数。
   createOrder(count, { orderType } = {}) {
     const ids = [];
     for (let i = 0; i < count; i++) {
       const ot = orderType || this._randOrderType();
       const orderId = typeof ot === 'string' ? ot : ot.id; // 兼容字符串/配置对象两种入参
-      ids.push(this.createPiece({ orderType: orderId }).id);
+      const lead = this.createPiece({ orderType: orderId }); // 中空在此处自动补建配片
+      ids.push(lead.id);
+      const m = this.mateOf(lead);
+      if (m) ids.push(m.id); // 一并返回配片 id,便于调用方按"片"记账
     }
     return ids;
   }
@@ -148,17 +197,62 @@ export class GlassFlow {
     return out;
   }
 
-  // 状态分布统计:{total, wip, finished, perState{中文状态名: 片数}}
+  // 状态分布统计:{total, wip, finished, unitsFinished, wipUnits, perState{中文状态名: 片数}}
+  // A2 双口径:**finished = 玻璃片数**;**unitsFinished = 件数**(中空单元 2 片→1 件:
+  //   仅主片 lead 计件,配片 mate 随主片消耗不计件;夹胶等无 kitRole 的片照常计件);
+  //   **wipUnits = 在制投料单位数**(mate 不计入,供 spawn.cap 使用)。
   stats() {
     const perState = {};
     for (const name of Object.values(this.cfg.states)) perState[name] = 0;
     let finished = 0;
+    let unitsFinished = 0;
+    let wipUnits = 0;
+    let scrapped = 0; // P1-④ 新增:报废片数(不计在制/完工/投料单位)
+    let reworked = 0; // P1-④ 新增:发生过返工的片数
+    let degraded = 0; // P1-④ 新增:降级为次品的片数(仍流转完工,但不属合格品)
+    // A4 第 7 轮(2026-10-19):完工**成品面积**双口径(㎡)—— 单位电耗 kWh/㎡ 的分母。
+    //   · finishedM2  = 片口径:所有完工片面积之和(中空 lead+mate 各计一片 → 2 片面积);
+    //   · finishedUnitsM2 = 件口径:只数 lead 片(中空成品投影面积 = 单片面积)。
+    //   行业「单位电耗」分母是**成品投影面积**,故能耗面板取件口径(与 unitsFinished 同源)。
+    let finishedM2 = 0;
+    let finishedUnitsM2 = 0;
     for (const id of this.order) {
       const p = this.pieces.get(id);
+      // P1-④ A3:报废品**退出流转** —— 不计 perState(不占工位在制)、不计完工/投料单位,
+      // 单独计数供报废率统计。放在最前,使下方所有累加都被跳过。
+      if (p.scrapped) {
+        scrapped += 1;
+        continue;
+      }
+      if (p.reworkCount > 0) reworked += 1;
+      if (p.degraded) degraded += 1; // P1-④:降级为次品(仍完工,但非合格品)
       perState[p.stateName] += 1;
-      if (p.state === 'FINISHED') finished += 1;
+      const isMate = p.kitRole === 'mate';
+      if (p.state === 'FINISHED') {
+        finished += 1;
+        const m2 = (p.width || 0) * (p.height || 0);
+        finishedM2 += m2;
+        if (!isMate) {
+          unitsFinished += 1;
+          finishedUnitsM2 += m2; // 件口径:成品投影面积(中空不计双片)
+        }
+      } else if (!isMate) {
+        wipUnits += 1;
+      }
     }
-    return { total: this.order.length, wip: this.order.length - finished, finished, perState };
+    return {
+      total: this.order.length,
+      wip: this.order.length - finished - scrapped, // 在制 = 总片 − 完工 − 报废
+      finished,
+      unitsFinished,
+      wipUnits,
+      finishedM2, // A4 第 7 轮:完工面积 片口径(㎡)
+      finishedUnitsM2, // A4 第 7 轮:完工面积 件口径(㎡,成品投影面积;单位电耗分母)
+      scrapped, // P1-④:报废统计
+      reworked, // P1-④:返工统计
+      degraded, // P1-④:降级统计(次品 —— 仍完工,但不计入合格品)
+      perState,
+    };
   }
 
   // ---------- 状态迁移 ----------
@@ -175,14 +269,24 @@ export class GlassFlow {
   }
 
   // 显式迁移(外部事件驱动:如"切割完成"):合法则推进并留痕
+  // A2 齐套:**配片同进同出** —— 主片迁移时,若配片与其同处原状态,则一并迁移
+  //   (递归一次即止;配片已在目标态或不同态则跳过,防重复迁移与误拖带)。
   advanceTo(id, to) {
     const chk = this.canAdvance(id, to);
     if (!chk.ok) return chk;
     const p = this.getById(id);
+    const from = p.state;
     p.state = to;
     p.stateT = 0;
     p.history.push({ state: to, at: this.time });
     if (to === 'FINISHED') this.lastFinished = id; // 记录最近完工(看板用)
+    const m = this.mateOf(p);
+    if (m && m.state === from && m.state !== to) {
+      m.state = to;
+      m.stateT = 0;
+      m.history.push({ state: to, at: this.time });
+      if (to === 'FINISHED') this.lastFinished = m.id;
+    }
     return { ok: true };
   }
 
@@ -193,8 +297,15 @@ export class GlassFlow {
   }
 
   // 自动推进的下一状态:终态返回 null;唯一后续返回该后续;分支(钢化)按订单类型
+  // A2 齐套门:中空分支须**配对就绪**才放行(未就绪返回 null = 留在 TEMPERING 等待),
+  //   杜绝"单片进中空 → 单片计一件成品"的口径错误。因 createPiece 已**成组投料**
+  //   且 advanceTo 会**拖带配片**,正常情况下两片始终同态,此门为安全网。
   _nextOf(p) {
-    if (p.state === 'TEMPERING') return this._branchOf(p);
+    if (p.state === 'TEMPERING') {
+      const branch = this._branchOf(p);
+      if (branch === 'INSULATING' && !this.kitReady(p)) return null;
+      return branch;
+    }
     const tos = this.cfg.transitions[p.state] || [];
     return tos.length === 1 ? tos[0] : null;
   }
@@ -213,13 +324,88 @@ export class GlassFlow {
     return { ok: p.state === target };
   }
 
+  // ---------- 返工与报废(P1-④ A3:让 NG 品走真实处置路径) ----------
+  // 真实工艺依据(联网检索,见 docs/modeling-authenticity-analysis.md §5 P1-④):
+  //   · **崩边**在**未钢化**时可回**磨边**重磨;钢化后不可切割/磨削(会破坏均匀压应力、
+  //     碎成颗粒)→ 只能**报废**。**钢化是不可逆工序**是这条规则的根本原因。
+  //   · 返工有成本(中空返修人工 + 玻璃报废 + 再制作 ≈65 元/㎡,中玻网),同类缺陷反复
+  //     返工不合理 → 设**返工次数上限**,超出即报废。
+  // 实现要点:**不走 `transitions` 表** —— 若把回边写进表里,会让 `_nextOf` 出现多个后续
+  //   而返回 null,导致玻璃卡死在工位(与 A2 齐套门同类陷阱)。故此处**直接置状态**并留痕。
+
+  // 是否已过钢化(不可逆工序):history 中是否出现过钢化及其之后的状态
+  _hasBeenTempered(p) {
+    return p.history.some(
+      (h) => h.state === 'TEMPERING' || h.state === 'INSULATING' || h.state === 'LAMINATING'
+    );
+  }
+
+  // 报废:标记 + 退出流转(stats 计入 scrapped;perState/完工/投料单位均不再计)
+  _scrap(p, reason) {
+    if (p.scrapped) return { ok: false, reason: '已报废' };
+    p.scrapped = true;
+    p.scrapReason = reason;
+    p.scrapAt = this.time;
+    p.history.push({ state: p.state, at: this.time, scrap: reason });
+    return { ok: true, action: 'scrap', reason };
+  }
+
+  // 返工(id, reason):按**缺陷**决定返回哪道工序;未超次数则返工,否则**降级或报废**。
+  // 返回 { ok, action: 'rework'|'degrade'|'scrap', ... }
+  //
+  // P1-④ 第 2 轮扩展(三类缺陷的返工目标):
+  //   · 崩边      → 回 **磨边** 重磨(受"钢化不可逆"约束:钢化后无法磨 → 报废)
+  //   · 露点不合格 → 回 **中空线** 重新合片(拆开→清洗→二次打胶;不受钢化约束)
+  //   · 夹胶气泡   → 回 **夹胶线** 返高压釜二次蒸压(不受钢化约束)
+  // 降级:返工次数用尽后,**外观类**缺陷降为次品继续流转(不退出);**功能性失效**(露点)
+  //   降级无意义 → 只能报废。规则全部在 `SIM.rework` 配置里,此处只执行。
+  rework(id, reason = '崩边') {
+    const p = this.getById(id);
+    if (!p) return { ok: false, reason: '无此玻璃' };
+    if (p.scrapped) return { ok: false, reason: '已报废' };
+    if (p.state === 'FINISHED') return { ok: false, reason: '已完工' };
+    const rw = this.cfg.rework || {};
+    const maxRework = rw.maxCount || 2;
+    // 目标工序:按**缺陷**决定
+    const target = (rw.targetOf && rw.targetOf[reason]) || 'EDGING';
+    // ① 工艺铁律:仅"磨边/抛光类"缺陷受**钢化不可逆**约束(钢化后实施会破坏压应力 → 报废);
+    //    露点/气泡属合片/蒸压问题,钢化后仍可拆开重做/返釜,**不受此约束**。
+    const blocked = (rw.temperedBlocked || ['崩边']).includes(reason);
+    if (blocked && this._hasBeenTempered(p)) return this._scrap(p, `${reason}(已钢化,不可返工)`);
+    // ② 返工次数用尽:可降级缺陷 → 降为次品继续流转;功能性失效 → 报废
+    if ((p.reworkCount || 0) >= maxRework) {
+      if ((rw.degradable || []).includes(reason)) {
+        p.degraded = true;
+        p.degradeReason = `${reason}(返工 ${p.reworkCount} 次后降级)`;
+        p.history.push({ state: p.state, at: this.time, degrade: p.degradeReason });
+        return { ok: true, action: 'degrade', reason: p.degradeReason, count: p.reworkCount };
+      }
+      return this._scrap(p, `${reason}(返工 ${p.reworkCount} 次仍未合格)`);
+    }
+    // ③ 回**目标工序**返工(拖带配片,保持中空成组同态)
+    const from = p.state;
+    p.reworkCount = (p.reworkCount || 0) + 1;
+    p.state = target;
+    p.stateT = 0;
+    p.history.push({ state: target, at: this.time, rework: reason, count: p.reworkCount });
+    const m = this.mateOf(p);
+    if (m && m !== p && !m.scrapped) {
+      m.state = target;
+      m.stateT = 0;
+      m.history.push({ state: target, at: this.time, rework: reason, count: p.reworkCount, follow: true });
+    }
+    return { ok: true, action: 'rework', from, to: target, count: p.reworkCount, reason };
+  }
+
   // ---------- 自动推进(主循环每帧调用) ----------
 
   update(delta) {
     this.time += delta;
     // ① 在制补片:未达上限时按节奏持续下发新订单(演示"活工厂"持续流转)
     const sp = this.cfg.spawn;
-    const wip = this.stats().wip;
+    // A2:在制上限按**投料单位**计(wipUnits,mate 配片不计入) —— 否则中空成组投料
+    //   会把上限顶爆(cap 20 时实际片数可达 cap×2)
+    const wip = this.stats().wipUnits;
     if (wip < sp.cap) {
       this._spawnT += delta;
       if (this._spawnT >= sp.interval) {
@@ -231,6 +417,7 @@ export class GlassFlow {
     for (const id of this.order) {
       const p = this.pieces.get(id);
       if (p.state === 'FINISHED') continue;
+      if (p.scrapped) continue; // P1-④:报废品**退出流转**,停在原地等清运(不推进状态计时)
       p.stateT += delta;
       // U-05 工艺参数驱动:时长按玻璃厚度/品种动态计算(钢化段),回退固定时长
       const dur = this.stageDurationOf(p);
@@ -247,7 +434,13 @@ export class GlassFlow {
   //       避免推进到对方分支后卡在 FINISHED 终态(启动即误计完工)。
   _spreadDemo(ids) {
     const base = ['PENDING_CUT', 'CUTTING', 'EDGING', 'WASHING', 'TEMPERING'];
-    ids.forEach((id, i) => {
+    // A2 齐套:铺开时**跳过配片**(mate)—— 配片随主片同进同出(advanceTo 拖带),
+    //   若单独铺开会破坏"成组同态",导致齐套门与投料单位统计失真。
+    const leads = ids.filter((id) => {
+      const q = this.getById(id);
+      return q && q.kitRole !== 'mate';
+    });
+    leads.forEach((id, i) => {
       const p = this.getById(id);
       const branch = p.orderType === '夹胶' ? 'LAMINATING' : 'INSULATING';
       const stages = [...base, branch]; // 6 个可达工位,按订单类型裁剪

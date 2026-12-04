@@ -4,6 +4,10 @@
 //      ③ 横梁刀头(行走小车 + 切割头主轴 + U 形刀轮座/刀轮/压簧/切割油滴嘴 + 润滑油壶);
 //      ④ 电控柜(柜体 + 触控屏 + 三色信号灯 + 通风栅 + 门缝线 + 运行灯 + 红色急停蘑菇头);
 //      ⑤ 安全围栏(立柱 + 上下横杆 + 黄黑踢脚板,西侧留来料口、东端留操作门)。
+// MP-04(U-13 溯源 §3.1#4,docs/modeling-provenance.md):① 台下气浮风机箱组
+//      (3 箱沿 X 阵列直连气室,分区供风 —— Bavelloni/Lisec 桥切多风机形态);
+//      ② 电控压力缸(切割压力按玻璃厚度程序分级,非纯弹簧浮动);
+//      ③ 沿桥油管(桥端油箱沿横梁布管至刀头滴注,集中供油非独立油壶)。
 // 去品牌化:参考行业主流玻璃切割机(桥式结构)形态,不含任何品牌标识。
 // 关节(T-035 骨骼封装登记):joints.bridge 沿 X 往复、joints.carriage 沿 Z 往复、
 //      joints.gears 驱动齿轮滚动、joints.guides 导向轮滚动;
@@ -15,7 +19,9 @@ import { CUTTING } from '../../config/equipment-config.js';
 import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 import { brushedMetal, paintedMetal, glassMaterial, plasticMaterial } from '../materials.js';
 import { Equipment } from './equipment-base.js'; // T-035 统一设备基类(骨骼封装样板)
-import { evalCutTrace, sparkStep } from '../../simulation/cut-trace.js'; // T-038 切割轨迹/火花粒子逻辑
+// MP-23(2026-09-29 真实性改进):移除切割火花 —— 玻璃冷加工不产生火花(物理失真),
+// 见 modeling-authenticity-analysis.md §2.5;故 sparkStep(火花粒子步进)不再引入,切割轨迹 evalCutTrace 保留。
+import { evalCutTrace } from '../../simulation/cut-trace.js'; // T-038 切割轨迹逻辑(真实工艺)
 import { walkPath } from '../../simulation/production-data.js'; // U-02 真实刀路行走器
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
@@ -66,6 +72,10 @@ function createMaterials() {
     binBody: paintedMetal({ color: c.cullet.bin.body, roughness: 0.55 }), // 收集箱壳体
     caster: plasticMaterial({ color: c.cullet.bin.caster, roughness: 0.5 }), // 脚轮
     frag: new THREE.MeshStandardMaterial({ color: c.cullet.bin.frag, roughness: 0.5, metalness: 0.1 }), // 碎玻璃
+    // S3-② 桥侧拖链(深色工程塑料坦克链)
+    chainMat: new THREE.MeshStandardMaterial({ color: CUTTING.dragChain.color, roughness: 0.7, metalness: 0.1 }),
+    // S3-② 360° 回转刀头回转台(亮钢)
+    yawMat: brushedMetal({ color: CUTTING.head.yaw.color, repeat: 2 }),
   };
 }
 
@@ -199,6 +209,32 @@ function addAirTable(root, mats) {
   pipe.rotation.x = Math.PI / 2; // 沿 Z 横置
   pipe.position.set(f.x, f.h * 0.7, (f.z + z1) / 2);
   fan.add(pipe);
+
+  // MP-04 台下气浮风机箱组(3 箱沿 X 阵列直连气室,分区供风 —— 真实桥切
+  //   Bavelloni/Lisec 形态:台面 6.5m 由多台风机箱沿台下排布,单风机不足)
+  if (c.fanBoxes && c.fanBoxes.n > 0) {
+    const fb = c.fanBoxes;
+    const boxes = new THREE.Group();
+    boxes.name = '台下气浮风机箱组(MP-04)';
+    const boxMat = new THREE.MeshStandardMaterial({ color: fb.box, metalness: 0.55, roughness: 0.5 });
+    const grilleMat = new THREE.MeshStandardMaterial({ color: fb.grille, roughness: 0.9 });
+    for (let i = 0; i < fb.n; i++) {
+      const bx = -t.length / 2 + (t.length / (fb.n + 1)) * (i + 1); // 沿 X 等分
+      const bxm = mesh(new THREE.BoxGeometry(fb.w, fb.h, fb.d), boxMat);
+      bxm.name = `气浮风机箱#${i + 1}`;
+      bxm.position.set(bx, fb.y, fb.z);
+      boxes.add(bxm);
+      // 进风栅(箱体南面深色格栅片)
+      const gr = mesh(new THREE.BoxGeometry(fb.w * 0.7, fb.h * 0.5, 0.02), grilleMat, { castShadow: false });
+      gr.position.set(bx, fb.y, fb.z + fb.d / 2 + 0.011);
+      boxes.add(gr);
+      // 立式出风短管(箱顶 → 台下气室)
+      const duct = mesh(new THREE.CylinderGeometry(0.05, 0.05, t.topY - 0.15 - fb.y - fb.h / 2, 8), new THREE.MeshStandardMaterial({ color: f.tube, metalness: 0.75, roughness: 0.3 }), { castShadow: false });
+      duct.position.set(bx, fb.y + fb.h / 2 + (t.topY - 0.15 - fb.y - fb.h / 2) / 2, fb.z);
+      boxes.add(duct);
+    }
+    fan.add(boxes);
+  }
 
   g.add(fan);
   root.add(g);
@@ -426,6 +462,21 @@ function addGantry(root, mats) {
   stripe.position.set(0.18, beamY, 0);
   bridge.add(stripe);
 
+  // MP-04 沿桥切割油管(桥端油箱 → 沿横梁背侧 → 刀头滴注嘴:真实桥切为
+  //   集中供油沿桥布管,油箱挂桥端,非小车独立油壶)
+  const ol = CUTTING.head.oilLine;
+  if (ol) {
+    const oilTank = mesh(new THREE.BoxGeometry(0.18, 0.24, 0.18), mats.oilNozzle);
+    oilTank.name = '桥端油箱';
+    oilTank.position.set(0, beamY + 0.32, -span / 2 + 0.14);
+    bridge.add(oilTank);
+    const lineLen = span - 0.3;
+    const oilLine = mesh(new THREE.CylinderGeometry(ol.r, ol.r, lineLen, 8), mats.oilNozzle, { castShadow: false });
+    oilLine.rotation.x = Math.PI / 2; // 沿 Z 横置(贴横梁背侧)
+    oilLine.position.set(-0.19, beamY - 0.08, 0.15);
+    bridge.add(oilLine);
+  }
+
   // T-022 横梁两端急停按钮(操作员就近紧急停机)
   for (const sz of [-1, 1]) {
     addEstop(bridge, mats, beamY - 0.2, { r: 0.035, h: 0.02, baseR: 0.045, baseH: 0.012, z: sz * (span / 2 - 0.05) });
@@ -447,6 +498,21 @@ function addGantry(root, mats) {
   spindle.position.y = -cartHalfH - spindleH / 2;
   cart.add(spindle);
 
+  // S3-② 360° 回转刀头:U 形刀轮座整体装于回转台,绕竖直轴偏航定向(异形/圆角切割)
+  const yaw = CUTTING.head.yaw;
+  const headYaw = new THREE.Group();
+  headYaw.name = '刀头回转台(360°)';
+  cart.add(headYaw);
+  if (yaw && yaw.enabled !== false) {
+    const tur = mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 20), mats.yawMat, { castShadow: false });
+    tur.position.y = -cartHalfH - 0.03;
+    headYaw.add(tur);
+    // 角度编码器指示盘(随回转台偏航,指示当前切割角度)
+    const ind = mesh(new THREE.CylinderGeometry(yaw.indicatorR, yaw.indicatorR, 0.02, 16), mats.yawMat, { castShadow: false });
+    ind.position.y = -cartHalfH - 0.01;
+    headYaw.add(ind);
+  }
+
   // T-022 刀轮组件(U 形刀轮座 + 刀轮 + 压紧弹簧 + 切割油滴嘴),刀轮底沿压玻璃面
   const wm = CUTTING.head.wheelMount;
   const wheelTopY = -cartHalfH - spindleH + 0.13; // 主轴下端往上一点(U 形座顶)
@@ -454,70 +520,47 @@ function addGantry(root, mats) {
   for (const sz of [-1, 1]) {
     const arm = mesh(armGeo, mats.steelLight);
     arm.position.set(0, wheelTopY - wm.armH / 2, sz * (wm.gap / 2 + wm.armD / 2));
-    cart.add(arm);
+    headYaw.add(arm);
   }
   const mountTop = mesh(new THREE.BoxGeometry(0.05, 0.02, wm.gap + wm.armD), mats.steelLight);
   mountTop.position.set(0, wheelTopY - 0.01, 0);
-  cart.add(mountTop);
+  headYaw.add(mountTop);
   // 刀轮轴 + 刀轮(轴沿 Z,滚动方向 = 小车行走方向)
   const wheelY = wheelTopY - wm.armH + 0.02; // 轮中心(臂下端附近)
   const axle = mesh(new THREE.CylinderGeometry(0.006, 0.006, wm.gap, 8), mats.spring);
   axle.rotation.x = Math.PI / 2;
   axle.position.set(0, wheelY, 0);
-  cart.add(axle);
+  headYaw.add(axle);
   const wheel = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 16), mats.steelLight);
   wheel.rotation.x = Math.PI / 2;
   wheel.position.set(0, wheelY, 0);
-  cart.add(wheel);
+  headYaw.add(wheel);
   // 压紧弹簧(主轴旁,示意刀轮浮动压紧玻璃)
   const spr = CUTTING.head.spring;
   const spring = mesh(new THREE.CylinderGeometry(spr.r, spr.r, spr.h, 8), mats.spring);
   spring.position.set(0.07, wheelTopY - 0.06, 0.06);
-  cart.add(spring);
+  headYaw.add(spring);
+  // MP-04 电控压力缸(主轴后侧,缸体+活塞杆:真实桥切切割压力电控分级可调,
+  //   按玻璃厚度程序设定,非纯弹簧浮动)
+  const pc = CUTTING.head.pressCyl;
+  if (pc) {
+    const cyl = mesh(new THREE.CylinderGeometry(pc.r, pc.r, pc.h, 12), new THREE.MeshStandardMaterial({ color: pc.color, metalness: 0.6, roughness: 0.4 }));
+    cyl.position.set(0.12, -cartHalfH - pc.h / 2 + 0.02, 0);
+    headYaw.add(cyl);
+    const rod = mesh(new THREE.CylinderGeometry(pc.rodR, pc.rodR, spindleH * 0.5, 8), mats.steelLight, { castShadow: false });
+    rod.position.set(0.12, -cartHalfH - pc.h - spindleH * 0.25 + 0.02, 0);
+    headYaw.add(rod);
+  }
   // 切割油滴嘴(细蓝管,斜向刀轮,示意切割油自动润滑)
   const nz = CUTTING.head.oilNozzle;
   const nozzle = mesh(new THREE.CylinderGeometry(nz.r, nz.r, nz.len, 8), mats.oilNozzle);
   nozzle.rotation.x = Math.PI / 2 - 0.5;
   nozzle.position.set(-0.06, wheelY + 0.03, 0.1);
-  cart.add(nozzle);
+  headYaw.add(nozzle);
 
-  // T-038 切割火花粒子系统(挂刀头小车下,随刀头移动;喷射原点 = 刀轮与玻璃
-  // 接触点,即轮底略上;粒子步进逻辑在 src/simulation/cut-trace.js sparkStep,
-  // main.js setIdle 每帧驱动,参数见 config/CUTTING.spark)
-  const spk = CUTTING.spark;
-  const sparkCount = spk.count;
-  const sparkGeo = new THREE.BufferGeometry();
-  const sparkPos = new Float32Array(sparkCount * 3);
-  sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
-  sparkGeo.setDrawRange(0, sparkCount);
-  const sparkMat = new THREE.PointsMaterial({
-    color: spk.color,
-    size: spk.size,
-    transparent: true,
-    opacity: spk.opacity,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false, // 火花自发光色,不随光照变暗
-  });
-  const sparks = new THREE.Points(sparkGeo, sparkMat);
-  sparks.name = '切割火花';
-  cart.add(sparks);
-  // 粒子状态(初始全部放原点,寿命随机错开 → 立即呈现持续喷溅)
-  const sparkVel = new Float32Array(sparkCount * 3);
-  const sparkLife = new Float32Array(sparkCount);
-  const sparkOrigin = [0, wheelY - 0.045, 0]; // 刀轮接触点(相对 cart 局部坐标)
-  for (let i = 0; i < sparkCount; i++) {
-    sparkLife[i] = Math.random() * 0.6;
-  }
-  const sparkState = {
-    pts: sparks, // T-059 粒子 Points 引用(软粒子贴图升级/探针验证用;T-038 既有字段不变)
-    count: sparkCount,
-    positions: sparkPos,
-    velocities: sparkVel,
-    life: sparkLife,
-    origin: sparkOrigin,
-    params: spk,
-  };
+  // MP-23(2026-09-29 真实性改进):移除切割火花 —— 玻璃冷加工不产生火花(物理失真),
+  // 见 modeling-authenticity-analysis.md §2.5;原 T-038 火花粒子系统(Points + sparkStep
+  // 步进,挂在刀头小车下)整体删除,刀轮接触点仅保留切割油滴嘴与"切割痕"示意。
 
   // 润滑油壶(小车顶部,示意切割油自动润滑)
   const oil = mesh(new THREE.BoxGeometry(0.2, 0.16, 0.18), mats.steelLight);
@@ -526,7 +569,43 @@ function addGantry(root, mats) {
 
   bridge.add(cart);
   root.add(bridge);
-  return { bridge, carriage: cart, gears, guides, sparks: sparkState };
+  const dragChain = addDragChain(bridge, mats); // S3-② 桥侧拖链(随刀头小车)
+  return { bridge, carriage: cart, gears, guides, headYaw, dragChain };
+}
+
+// ---------- S3-② 桥侧拖链(随刀头小车沿 Z 往复的线缆坦克链) ----------
+function addDragChain(bridge, mats) {
+  const c = CUTTING.dragChain;
+  if (!c || c.enabled === false) return null;
+  const g = new THREE.Group();
+  g.name = '桥侧拖链(随刀头小车)';
+  // 固定端锚(桥端)
+  const anchor = mesh(new THREE.BoxGeometry(0.08, c.h * 1.4, 0.08), mats.chainMat, { castShadow: false });
+  anchor.position.set(c.xOffset, c.y, c.anchorZ);
+  g.add(anchor);
+  // 链节(随刀头小车沿 Z 排布,逐帧重定位)
+  const linkGeo = new THREE.BoxGeometry(c.w, c.h, c.linkLen);
+  const links = [];
+  for (let i = 0; i < c.n; i++) {
+    const lk = mesh(linkGeo, mats.chainMat, { castShadow: false });
+    lk.position.set(c.xOffset, c.y, c.anchorZ);
+    g.add(lk);
+    links.push(lk);
+  }
+  bridge.add(g);
+  return { group: g, links, anchorZ: c.anchorZ, xOffset: c.xOffset, y: c.y, n: c.n };
+}
+
+// S3-② 拖链逐帧更新:链节沿"桥端锚 → 刀头小车"线段均布
+function updateDragChain(chain, carriageZ) {
+  if (!chain) return;
+  const a = chain.anchorZ;
+  const b = carriageZ;
+  const n = chain.n;
+  for (let i = 0; i < n; i++) {
+    const zc = a + (b - a) * (i / (n - 1));
+    chain.links[i].position.set(chain.xOffset, chain.y, zc);
+  }
 }
 
 // ---------- ④ 电控柜(柜体 + 触控屏 + 三色信号灯 + 通风栅 + 门缝 + 运行灯 + 急停) ----------
@@ -853,7 +932,7 @@ export function createCuttingMachine(scene, opts = {}) {
   addTable(root, mats);
   addAirTable(root, mats); // T-162:台面气浮孔阵列 + 台下气室 + 离心供风机
   addCulletCollection(root, mats); // T-169:台下漏斗收集斗 + 碎玻璃输送机 + 地面收集箱
-  const joints = addGantry(root, mats); // { bridge(沿 X), carriage(沿 Z), gears(驱动齿轮), guides(导向轮), sparks(火花粒子) }
+  const joints = addGantry(root, mats); // { bridge(沿 X), carriage(沿 Z), gears(驱动齿轮), guides(导向轮) }
   addCabinet(root, mats);
   addFence(root, mats);
   addLightCurtain(root); // T-171:东端操作门安全光幕(机械安全联锁防护)
@@ -891,8 +970,7 @@ export function createCuttingMachine(scene, opts = {}) {
 
   // U-02 真实排版 + 刀路:传入 plan 则构建排版图叠加层并切到刀路驱动
   eq._plan = null;
-  eq._prevX = 0;
-  eq._prevZ = 0;
+  // MP-23:原 _prevX/_prevZ(仅为火花喷射方向 dirHint 记录刀头上一帧位置)已随火花一并移除
   eq.setPlan = (plan) => {
     eq._plan = plan || null;
     if (!plan) {
@@ -910,7 +988,9 @@ export function createCuttingMachine(scene, opts = {}) {
   eq.reg('carriage', joints.carriage); // 横梁刀头小车(沿 Z 往复)
   eq.reg('gears', joints.gears); // 驱动齿轮 ×2(随桥滚动)
   eq.reg('guides', joints.guides); // 导向轮 ×4(随桥滚动)
-  eq.reg('sparks', joints.sparks); // 切割火花粒子状态(位置/速度/寿命,main.js 驱动)
+  eq.reg('headYaw', joints.headYaw); // S3-② 360° 回转刀头(绕竖轴偏航定向)
+  eq.reg('dragChain', joints.dragChain); // S3-② 桥侧拖链(随刀头小车线缆坦克链)
+  // MP-23:原 eq.reg('sparks', …) 随火花粒子系统一并移除(玻璃冷加工不产生火花)
 
   // S3 建模真实性:操作侧附件(真实切割机 100% 配备,缺了像"设备自己在跑没人管")
   // 落位机台南侧(相对坐标,见 CUTTING.operator)
@@ -930,43 +1010,32 @@ export function createCuttingMachine(scene, opts = {}) {
 
   // 待机动画(设备自管,T-035 从 main.js 主循环迁入;T-038 升级为矩形切割轨迹):
   // 刀头沿玻璃轮廓走四边(底→右→顶→左,角点 smoothstep 减速)+ 驱动齿轮与
-  // 导轨齿条啮合滚动(滚动角 = -桥位移/齿轮半径)+ 刀轮接触点火花持续喷溅;
-  // 参数见 config/CUTTING.trace / CUTTING.spark,轨迹/粒子逻辑见 cut-trace.js
-  eq.setIdle((t, delta) => {
-    const sp = eq.joints.sparks;
-    if (eq._plan) {
-      // U-02 真实刀路:刀头沿排料轮廓逐片切割,空程(rapid)不喷火花
-      const pos = walkPath(t, eq._plan.path, 0.22);
-      eq.joints.bridge.position.x = pos.x;
-      eq.joints.carriage.position.z = pos.z;
-      const gearR = CUTTING.gantry.gear.r;
-      eq.joints.gears.forEach((g) => {
-        g.rotation.y = -eq.joints.bridge.position.x / gearR;
-      });
-      if (pos.cut) {
-        const dx = eq.joints.bridge.position.x - eq._prevX;
-        const dz = eq.joints.carriage.position.z - eq._prevZ;
-        const dirHint = Math.abs(dx) >= Math.abs(dz) ? 'x' : 'z';
-        sparkStep(sp, delta, sp.params, sp.origin, dirHint);
-      }
-      sp.positions.needsUpdate = true;
-      eq._prevX = eq.joints.bridge.position.x;
-      eq._prevZ = eq.joints.carriage.position.z;
-      return;
-    }
-    // 旧行为(无 plan 时):固定矩形切割轨迹
+  // 导轨齿条啮合滚动(滚动角 = -桥位移/齿轮半径);参数见 config/CUTTING.trace,
+  // 轨迹逻辑见 cut-trace.js。
+  // MP-23:刀轮接触点"火花粒子"已移除 —— 玻璃冷加工不产生火花(物理失真),
+  // 见 modeling-authenticity-analysis.md §2.5;故 delta 不再被本动画使用。
+  eq.setIdle((t) => {
     const tr = CUTTING.trace;
-    const pos = evalCutTrace(t, tr); // { x, z, phase, seg } —— 刀头应到位置
+    // 统一取刀头当前位置(真实刀路优先,否则固定矩形轨迹)
+    const pos = eq._plan ? walkPath(t, eq._plan.path, 0.22) : evalCutTrace(t, tr);
     eq.joints.bridge.position.x = pos.x;
     eq.joints.carriage.position.z = pos.z;
     const gearR = CUTTING.gantry.gear.r;
     eq.joints.gears.forEach((g) => {
       g.rotation.y = -eq.joints.bridge.position.x / gearR; // 齿轮随龙门位移滚动
     });
-    // 火花粒子步进:沿切割段行进方向喷射(dirHint 由 seg 决定:0/2 沿 X、1/3 沿 Z)
-    const dirHint = pos.seg % 2 === 0 ? 'x' : 'z';
-    sparkStep(sp, delta, sp.params, sp.origin, dirHint);
-    sp.positions.needsUpdate = true; // 通知 GPU 更新粒子位置
+    // S3-② 360° 回转刀头:随行进方向偏航定向(异形/圆角/斜线切割时刀轮须对准切线)
+    // 取 t+Δ 处的超前点计算行进切向角,令刀头回转台偏航对齐切线。
+    const ahead = eq._plan ? walkPath(t + 0.08, eq._plan.path, 0.22) : evalCutTrace(t + 0.08, tr);
+    const dx = ahead.x - pos.x;
+    const dz = ahead.z - pos.z;
+    if (Math.abs(dx) + Math.abs(dz) > 1e-4) {
+      // local +X 对齐行进方向:绕 +Y 正旋转使 +X→-Z,故取 -atan2(dz,dx)
+      eq.joints.headYaw.rotation.y = -Math.atan2(dz, dx);
+    }
+    // S3-② 桥侧拖链:链节沿"桥端锚 → 刀头小车"线段逐帧均布(随 carriage.z 伸缩)
+    updateDragChain(eq.joints.dragChain, eq.joints.carriage.position.z);
+    // MP-23:原此处"火花粒子步进 sparkStep"(沿切割段行进方向喷射)已移除
   });
 
   eq.addTo(scene);

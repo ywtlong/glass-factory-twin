@@ -121,9 +121,35 @@ export function paintedMetal(opts = {}) {
 //   显式传 transmission:0 回退为普通半透明(与 T-021 旧行为一致)。
 // opts: { color, opacity, roughness, metalness, envMapIntensity,
 //         transmission, ior, thickness, attenuationColor, attenuationDistance }
+
+// ---------------------------------------------------------------------------
+// 2026-11-09 性能收口:玻璃物理折射总开关(默认 true = 旧视觉,零回归)。
+// 为什么必须放在「材质工厂」而不是只遍历既有场景:
+//   仿真运行时会持续新建玻璃片(conv-GL-xxxx),建场时它们并不存在;只要场景里
+//   还剩 1 个 transmission>0 的材质,three 就会为它再跑一遍全场景透射通道。
+//   本开关让**此后出生的**玻璃材质直接以 transmission:0 落地,从源头断掉残留。
+// 由 fx/glass-refraction.js 的 onDesiredChange 回调同步(单向:档位 → 工厂)。
+// ---------------------------------------------------------------------------
+let _glassRefractionEnabled = true;
+// 设计值台账(WeakMap:材质被 GC 时条目自动消失,长时间仿真不泄漏)。
+// 关档时出生的玻璃片 transmission=0,切回高档须靠此表精确还原各自原值,
+// 不能一律写回配置默认值(调用点可显式传 0.85 等自定义值)。
+const _glassDesign = new WeakMap();
+export function setGlassRefractionEnabled(on) {
+  _glassRefractionEnabled = !!on;
+  return _glassRefractionEnabled;
+}
+export function isGlassRefractionEnabled() { return _glassRefractionEnabled; }
+export function glassDesignTransmission(material) { return _glassDesign.get(material); }
+// 纯函数:给定调用点覆盖值 → 实际 transmission(零 THREE 实例,node 可直测)
+export function glassTransmissionValue(opts = {}) {
+  return _glassRefractionEnabled ? (opts.transmission ?? MATERIALS.glass.transmission) : 0;
+}
+
 export function glassMaterial(opts = {}) {
   const g = MATERIALS.glass;
-  return new THREE.MeshPhysicalMaterial({
+  const designTransmission = opts.transmission ?? g.transmission; // 不受档位影响的设计值
+  const material = new THREE.MeshPhysicalMaterial({
     color: opts.color ?? 0xacd6cc,
     transparent: true,
     opacity: opts.opacity ?? g.opacity,
@@ -132,7 +158,7 @@ export function glassMaterial(opts = {}) {
     envMapIntensity: opts.envMapIntensity ?? g.envMapIntensity,
     side: THREE.DoubleSide,
     // —— T-056 PBR 物理玻璃 ——
-    transmission: opts.transmission ?? g.transmission, // 真实折射/反射
+    transmission: glassTransmissionValue(opts), // 真实折射/反射(受性能档位总开关约束)
     ior: opts.ior ?? g.ior, // 折射率 1.5
     thickness: opts.thickness ?? g.thickness, // 感知厚度(体积衰减距离)
     attenuationColor: new THREE.Color(opts.attenuationColor ?? g.attenuationColor), // 青绿衰减色
@@ -140,6 +166,8 @@ export function glassMaterial(opts = {}) {
     normalMap: makeGlassNormalTexture(), // 表面微起伏法线(贴图法线)
     normalScale: new THREE.Vector2(g.normal.scale, g.normal.scale),
   });
+  _glassDesign.set(material, designTransmission);
+  return material;
 }
 
 // ---------- ④ 橡胶(哑光高粗糙,轮胎/安全触边/缓冲垫) ----------

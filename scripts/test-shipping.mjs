@@ -20,6 +20,9 @@ function finishedFlow(flow, pieces) {
 }
 const mkPiece = (flow, ot = '中空', w = 1.8) => {
   const p = flow.createPiece({ width: w, height: 2.4, type: { name: '白玻', thickness: 5 }, orderType: ot, orderId: ORDER.id });
+  // 真实性改进(2026-09-29,P0):qcPassed 已改为"**未检不放行**"(原"未检视为合格"是失真)。
+  // 故测试片须显式标记「终检通过」才可打包;下方 bad 会覆盖为不合格。
+  p.qc = { final: { pass: true } };
   return p;
 };
 
@@ -49,9 +52,13 @@ section('打包(规格分段 + 防重 + 终检不合格不打包)');
   assert(big._packed === true && big.pack.type === 'wood-crate', '3.5m → 木箱');
   assert(huge._packed === true && huge.pack.type === 'steel-band', '4.2m → 钢带加固');
   assert(bad._packed !== true, '终检不合格不打包');
-  assert(sp.snapshot().packed === 3, `打包 3 片,实际 ${sp.snapshot().packed}`);
-  sp.update(flow, [ORDER]);
-  assert(sp.snapshot().packed === 3, '重复 update 不重复打包(_packed 指纹)');
+// A2 齐套:3 件中空 = 6 片(成组投料);打包按**片**计,且**仅已检通过**的片可打包
+// (真实性改进 2026-09-29:口径由"未检视为合格"改为"未检不放行",断言同步)
+const packable = [...flow.pieces.values()].filter((p) => p.state === 'FINISHED'
+  && p.qc && p.qc.final && p.qc.final.pass === true).length;
+assert(sp.snapshot().packed === packable, `打包 ${sp.snapshot().packed} 片(= 可打包片数 ${packable};3 件中空成组投料)`);
+sp.update(flow, [ORDER]);
+assert(sp.snapshot().packed === packable, '重复 update 不重复打包(_packed 指纹)');
 }
 
 section('按订单集货满单发运');
@@ -76,7 +83,11 @@ section('按订单集货满单发运');
   assert(out.length === 1, '集货满单应发运(首帧打包 3 片即满)');
   const sh = out[0];
   assert(!!sh && sh.id.startsWith('SH-') && sh.orderId === 'PO-001', '发运单含编号/订单');
-  assert(sh.qty === 3 && sh.customer === '华东幕墙工程', '发运单数量/客户');
+  // A2 第 3 轮:发运单数量为**件**口径(集货只数 lead 片;3 件中空 = 6 片但只发 3 件)
+assert(
+  sh.qty === flow.stats().unitsFinished && sh.customer === '华东幕墙工程',
+  `发运单数量 ${sh.qty} 件(= 完工件数;3 件中空 = 6 片)/客户`
+);
   assert(shipments.length === 1, 'onShipment 回调触发');
   assert(sp.update(flow, [ORDER]).length === 0, '已发运订单不重复发运');
 }

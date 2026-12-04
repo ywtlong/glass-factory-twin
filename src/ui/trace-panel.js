@@ -152,10 +152,17 @@ export function createTracePanel() {
     snap.rows.slice(0, listMax).forEach((r) => {
       const row = document.createElement('div');
       row.className = 'tr-row';
+      // A3 第 2 轮:报废片行红色区分(色点/状态名/位置三处统一)——
+      //   stateName 已由 pieceRow 派生为"已报废",位置文本为"报废区(待清运)· 原因";
+      //   此处只做视觉:红点 + 红状态名,与报警面板的异常红同族(不用新颜色)。
+      const isScrap = !!r.scrap;
+      const dotCol = isScrap ? '#e05a5a' : STATE_COLOR[r.state] || '#8fa2b8';
       row.innerHTML =
-        `<i style="background:${STATE_COLOR[r.state] || '#8fa2b8'};box-shadow:0 0 4px ${STATE_COLOR[r.state] || '#8fa2b8'};"></i>` +
+        `<i style="background:${dotCol};box-shadow:0 0 4px ${dotCol};"></i>` +
         `<span class="tr-id">${r.id}</span>` +
-        `<span class="tr-st">${r.stateName}</span>` +
+        (isScrap
+          ? `<span class="tr-st" style="color:#e05a5a;">${r.stateName}</span>`
+          : `<span class="tr-st">${r.stateName}</span>`) +
         `<span class="tr-loc">${r.loc}</span>`;
       rowsHost.appendChild(row);
     });

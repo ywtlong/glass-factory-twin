@@ -28,8 +28,13 @@ export function fmtClock(sec) {
 // 避免底部 dock 换行挤压 3D 场景。默认(宽屏)行为不变。
 export function buildControlBarCss() {
   return (
+    // O-01 触控目标治理(GB/T 25000.51 易用性 / WCAG 2.5.5):原按钮实测高 27 px,
+    //   28/28 全部低于 44 px 建议值。用 min-height 提升点击目标而不改 padding/字宽,
+    //   保证按钮**宽度不变**(底部 dock 已占满 1416 px,变宽会引发换行挤压 3D 场景);
+    //   inline-flex 使文字在增高的按钮内垂直居中,视觉结构不换骨。
     '#controlbar button{background:var(--scada-btn-bg);border:1px solid var(--scada-btn-border);' +
-    'color:var(--scada-text);font:12px var(--scada-font);padding:3px 10px;' +
+    'color:var(--scada-text);font:12px var(--scada-font);padding:3px 10px;min-height:44px;' +
+    'box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;' +
     'border-radius:var(--scada-radius-sm);cursor:pointer;letter-spacing:.5px;line-height:1.6;}' +
     '#controlbar button:hover{background:var(--scada-btn-hover);}' +
     '#controlbar button.on{background:var(--scada-orange);border-color:var(--scada-orange);color:#141a22;font-weight:600;}' +
@@ -49,7 +54,9 @@ export function buildControlBarCss() {
     'border-radius:var(--scada-radius);padding:8px 10px;box-shadow:var(--scada-shadow);z-index:5;' +
     'display:flex;flex-direction:column;gap:6px;align-items:center;}' +
     '#controlbar .cb-more{display:inline-flex;}' +
-    '}'
+    '}' +
+    // O-01:触摸/投屏触控设备补齐水平目标尺寸(桌面鼠标态宽度不变,避免 dock 换行)
+    '@media (pointer:coarse){#controlbar button{min-width:44px;}}'
   );
 }
 
@@ -71,17 +78,19 @@ export function createControlBar({ clock, camera, controls, homeView, tour, foll
   root.innerHTML =
     '<div class="cb-head" style="display:flex;align-items:center;justify-content:space-between;gap:10px;' +
     'background:var(--scada-bg);border:1px solid var(--scada-line);border-radius:var(--scada-radius);' +
-    'padding:3px 10px;cursor:pointer;pointer-events:auto;">' +
+    'padding:2px 10px;cursor:pointer;pointer-events:auto;">' +
     '<span style="color:var(--scada-text-soft);font:600 11px/1.3 var(--scada-font);letter-spacing:2px;">控制栏</span>' +
     '<span style="display:flex;align-items:center;gap:8px;">' +
-    '<button id="cb-more" data-tip="展开/收起次要控件(后期/相机/模式/性能)" title="展开/收起次要控件" ' +
+    '<button id="cb-more" class="cb-more" data-tip="展开/收起次要控件(后期/相机/模式/性能)" title="展开/收起次要控件" ' +
     'style="background:var(--scada-btn-bg);border:1px solid var(--scada-btn-border);color:var(--scada-text);' +
-    'font:11px var(--scada-font);padding:1px 8px;border-radius:var(--scada-radius-sm);cursor:pointer;line-height:1.5;display:none;">更多 ▼</button>' +
+    // O-01 附带修复:按钮标签里写死的内联隐藏样式会压过 @media 里的 .cb-more{display:inline-flex},
+    //   导致窄视口下「更多 ▼」永远不出现。显示与否统一交回 buildControlBarCss()。
+    'font:11px var(--scada-font);padding:1px 8px;border-radius:var(--scada-radius-sm);cursor:pointer;line-height:1.5;">更多 ▼</button>' +
     '<span class="cb-caret" style="color:var(--scada-text-faint);font:11px/1 var(--scada-font);transition:transform .18s ease;">▾</span>' +
     '</span>' +
     '</div>' +
-    '<div class="cb-body" style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;row-gap:6px;' +
-    'align-items:flex-end;margin-top:6px;pointer-events:auto;"></div>';
+    '<div class="cb-body" style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;row-gap:4px;' +
+    'align-items:flex-end;margin-top:4px;pointer-events:auto;"></div>';
 
   const body = root.querySelector('.cb-body');
   const head = root.querySelector('.cb-head');
@@ -98,11 +107,13 @@ export function createControlBar({ clock, camera, controls, homeView, tour, foll
     root.classList.toggle('cb-aux-open');
   });
 
+  // O-03:O-01 把按钮提升到 44px 后底部 dock 由 153→186px,压缩组内间距与内边距
+  //   回收约 18px(不改字号、不删控件、不动分组结构),使四条带回到 ISA-101 目标区间。
   function sub(id, label) {
     const d = document.createElement('div');
     d.id = id;
     d.style.cssText = 'background:var(--scada-bg);border:1px solid var(--scada-line);' +
-      'border-radius:var(--scada-radius);padding:6px 10px;font:12px/1.4 var(--scada-font);' +
+      'border-radius:var(--scada-radius);padding:4px 8px;font:12px/1.4 var(--scada-font);' +
       'color:var(--scada-text);letter-spacing:.5px;display:flex;gap:6px;align-items:center;';
     if (label) {
       const l = document.createElement('span');
@@ -114,7 +125,7 @@ export function createControlBar({ clock, camera, controls, homeView, tour, foll
   }
   function group(title) {
     const g = document.createElement('div');
-    g.style.cssText = 'display:flex;flex-direction:column;gap:4px;';
+    g.style.cssText = 'display:flex;flex-direction:column;gap:2px;';
     const t = document.createElement('div');
     t.style.cssText = 'color:var(--scada-text-faint);font-size:10px;letter-spacing:3px;text-align:center;';
     t.textContent = title;

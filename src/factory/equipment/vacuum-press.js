@@ -74,7 +74,35 @@ function createMaterials() {
     }),
     dial: new THREE.MeshStandardMaterial({ color: 0xdfe6ec, metalness: 0.4, roughness: 0.4 }),
     needle: new THREE.MeshStandardMaterial({ color: 0xd54b3a, emissive: 0x4a1208, emissiveIntensity: 0.5, roughness: 0.5 }),
+    // S3-④ 压辊端加热环炽热材质(辊压预热宜 75~80℃,辊端加热环暖橙微辉;稳态由主循环驱动)
+    rollerHeat: new THREE.MeshStandardMaterial({
+      color: d.rollerHeat.glowColor,
+      emissive: d.rollerHeat.glowColor,
+      emissiveIntensity: 0, // 稳态由主循环 vacpressHeaterState 驱动
+      roughness: 0.5,
+      metalness: 0.2,
+    }),
   };
+}
+
+// S3-④ 辊端加热温度指示牌贴图(节点环境无 document 时降级为橙色发光板,保证 node 直构不崩)
+function makeHeatLabelMat(rh) {
+  try {
+    const cv = document.createElement('canvas');
+    cv.width = 256; cv.height = 128;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#0e1216'; ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = '#ff6a2a'; ctx.lineWidth = 4;
+    ctx.strokeRect(6, 6, 244, 116);
+    ctx.fillStyle = '#ff8a4a'; ctx.font = 'bold 36px sans-serif';
+    ctx.textAlign = 'center'; ctx.fillText('加热辊', 128, 50);
+    ctx.fillStyle = '#ffd9bf'; ctx.font = 'bold 48px sans-serif';
+    ctx.fillText(rh.setTemp + '℃', 128, 104);
+    const tex = new THREE.CanvasTexture(cv);
+    return new THREE.MeshStandardMaterial({ map: tex, emissive: rh.glowColor, emissiveIntensity: 0.22, roughness: 0.6, metalness: 0.1 });
+  } catch (e) {
+    return new THREE.MeshStandardMaterial({ color: 0x161b20, emissive: rh.glowColor, emissiveIntensity: 0.22, roughness: 0.6, metalness: 0.1 });
+  }
 }
 
 // ---------- 压辊加热状态机(纯函数,node 可测,零 THREE 依赖) ----------
@@ -259,8 +287,34 @@ function addRoller(group, mats) {
     g.add(shaft);
   }
 
+  // S3-④ 压辊端加热环(辊压预热 75~80℃:辊两端套暖橙炽热环,直观呈现"加热辊压")
+  // 环默认 XY 平面、对称轴沿 Z = 辊轴,直接套在辊端外侧,共享 rollerHeat 炽热材质。
+  const rh = VACPRESS.rollerHeat;
+  const heatRings = [];
+  if (rh && rh.enabled !== false) {
+    const ringGeo = new THREE.TorusGeometry(rh.ringR, 0.025, 8, 20);
+    for (const sz of [-1, 1]) {
+      const ring = mesh(ringGeo, mats.rollerHeat, { castShadow: false });
+      ring.position.set(0, -r.r - 0.08, sz * (r.len / 2 - 0.06));
+      ring.name = '压辊端加热环';
+      g.add(ring);
+      heatRings.push(ring);
+    }
+    // S3-④ 温度指示牌(+Z 辊端:示意"加热辊 80℃",贴图失败降级为橙色发光板)
+    if (rh.tempIndicator) {
+      const post = mesh(new THREE.BoxGeometry(0.025, 0.2, 0.025), mats.steel, { castShadow: false });
+      post.position.set(0, -r.r - 0.08 + 0.1, r.len / 2 + 0.12);
+      g.add(post);
+      const lbMat = makeHeatLabelMat(rh);
+      const plate = mesh(new THREE.BoxGeometry(0.24, 0.12, 0.012), lbMat, { castShadow: false });
+      plate.position.set(0, -r.r - 0.08 + 0.22, r.len / 2 + 0.12); // 牌面朝 +Z(操作侧可视)
+      plate.name = '压辊加热温度牌';
+      g.add(plate);
+    }
+  }
+
   group.add(g);
-  return { rig: g, roller };
+  return { rig: g, roller, heatRings };
 }
 
 // ---------- ⑥ 真空泵(泵体 + 真空管路接入台面) ----------
@@ -387,7 +441,7 @@ export function createVacuumPress(scene) {
   const wk = addGlass(root, mats); // 夹层单元工件(返回组)
   addBag(root, mats);
   addRig(root, mats);
-  const { rig, roller } = addRoller(root, mats);
+  const { rig, roller, heatRings } = addRoller(root, mats);
   addPump(root, mats);
   addCabinet(root, mats);
   const heater = addHeater(root, mats); // T-150 压辊加热段(红外石英管 ×3 区 + 温度计)
@@ -425,6 +479,9 @@ export function createVacuumPress(scene) {
       heaterGlowMat: mats.heaterGlow, // 共享炽热材质(主循环改 emissiveIntensity)
       heaterNeedle: heater.needle, // 温度计指针(随温度偏转)
       heaterDial: heater.dial, // 温度计表盘
+      // S3-④ 压辊端加热环共享炽热材质 + 环组(主循环按 vacpressHeaterState 驱动 emissiveIntensity)
+      rollerHeatMat: mats.rollerHeat,
+      rollerHeatRings: heatRings,
     },
   };
 }

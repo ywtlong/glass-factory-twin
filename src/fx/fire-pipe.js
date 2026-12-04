@@ -91,8 +91,10 @@ function addPipe(group, a, b, radius, mat) {
 
 // 标识牌(CanvasTexture → Sprite,始终朝向相机、置顶可读)
 // S1 瘦身:标识牌实现已统一至 src/fx/label-sprite.js(原 32 行本地副本删除,参数等效)
+// ⑥-3 §3.4 样式治理:消防设施属 GB 2894-2025 红色识别对象,描边取 alarm 异常色;
+//   底色与文字仍由事实源统一为高级灰底 + 高对比浅字,不再用传入彩色当文字色。
 function makeLabel(text, color) {
-  return makeLabelSprite(text, color, { w: 2.4, h: 0.6 });
+  return makeLabelSprite(text, color, { w: 2.4, h: 0.6, tone: 'alarm' });
 }
 
 // 通用构件标记(阀体/手轮/接头/吊架/室外栓/泵房 等)

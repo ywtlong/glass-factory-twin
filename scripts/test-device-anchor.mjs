@@ -35,7 +35,8 @@ section('锚定参数归一');
 section('DOM 冒烟(需 document)');
 if (typeof document !== 'undefined' && typeof window !== 'undefined') {
   const dp = createDevicePanel();
-  dp.show({ name: 'CNC 玻璃切割机', status: { text: '运行中', cls: 'run', color: '#5ad06a' } });
+  // M2 P2-6:夹具色值取 §3.3 权威值(本组只验锚定/mini/钳制,不验灯色)。
+  dp.show({ name: 'CNC 玻璃切割机', status: { text: '运行中', cls: 'run', color: '#8a95a3' } });
   assert(dp.anchorSnapshot().anchored === true, 'show 后应进入锚定');
   // 中距离 → 全展开跟随
   dp.anchorScreen({ x: 800, y: 300, dist: 5 });

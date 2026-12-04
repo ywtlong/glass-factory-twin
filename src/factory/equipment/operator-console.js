@@ -8,7 +8,20 @@
 //   风栅急冷段(均属按 3「设备特写」机位覆盖范围)。
 // 设计(对照真实产线):
 //  ① 落地操作台:底座柜 + 25° 斜面台 + 触摸屏(HMI,自发光)+ 启停按钮 + 状态灯;
-//  ② 就地按钮站:立柱 + 按钮盒 + 急停蘑菇头(红)+ 启动(绿)/ 停止(红);
+//  ② 就地按钮站:立柱 + 按钮盒 + 急停蘑菇头(红,**黄色背景板**)+ 启动(绿)/ 停止(红);
+// 官方依据(MP-21,U-13 溯源 §3.3 P2,台账 docs/modeling-provenance.md):
+//   · **GB/T 16754-2021《机械安全 急停功能 设计原则》**(等同采用 **ISO 13850:2015**):
+//     "致动器(按钮、拉绳等)必须为**红色**,背景(安装面板)应为**黄色**;急停按钮通常为
+//     红色蘑菇头按钮带**黄色背景**";"急停装置应位于**每个操作控制站**,除非风险评估显示
+//     没有必要";"预定手动触发的急停装置,其致动机构宜安装在站立面(地面/平台面)
+//     **0.6m~1.7m**";"电气急停装置应采用**机械锁闩的直接断开原理**";"按下后……**手动
+//     复位**,禁止自动复位"(对照 IEC 60204-1 电气设备要求、ISO 13849-1/IEC 62061
+//     性能等级至少 PLr=c 或 SIL1)。
+//   · 落地 HMI 操作台形态为**通用工业人机界面面板**(底座柜 + 斜面台 + 触摸屏 + 启停按钮
+//     + 状态灯)通用做法,不涉品牌。
+//   本模型据此核对:按钮站高 1.2m、急停致动器高约 1.16m → **均落在 0.6~1.7m 区间**;
+//   急停红色致动器已配**黄色背景板**(MP-21 补:原模型缺黄底,属国标强制项,故破例做这一
+//   处非注释级修正,非纯注释)。
 //  ③ 纯几何增量,不进可点击设备清单(设备表 25 台零漂移),userData.diagram 标记
 //     → 拾取读作"XX 操作台(示意)"而非漂浮;
 //  ④ 全部构件随父组落位,调用方只给相对坐标。
@@ -142,6 +155,15 @@ export function createPushButtonStation(cfg) {
   box.position.set(0, c.stationH - 0.12, 0.05);
   mark(box, c.label); g.add(box);
 
+  // 急停背景黄板(GB/T 16754-2021 / ISO 13850:2015 强制:致动器须红色、背景须黄色)
+  const estopBack = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.052, 0.052, 0.008, 16),
+    new THREE.MeshStandardMaterial({ color: 0xf0c419, metalness: 0.2, roughness: 0.5 }),
+  );
+  estopBack.position.set(0, c.stationH - 0.045, 0.045);
+  estopBack.rotation.x = Math.PI / 2;
+  mark(estopBack, c.label); g.add(estopBack);
+
   // 急停蘑菇头(红,顶部)
   const estop = new THREE.Mesh(
     new THREE.CylinderGeometry(0.036, 0.03, 0.03, 14),
@@ -161,6 +183,15 @@ export function createPushButtonStation(cfg) {
     btn.rotation.x = Math.PI / 2;
     mark(btn, c.label); g.add(btn);
   }
+
+  // A5(2026-09-29 人因与安全联锁):急停"**按下态**" —— 急停触发时蘑菇头**下沉**。
+  //   依据 GB/T 16754-2021 / ISO 13850:2015:电气急停装置应采用"**机械锁闩的直接断开原理**",
+  //   按下后保持按下位置、须**手动复位**才弹起。以 **Group 方法**形式暴露,
+  //   **不改返回值类型** → 23+ 调用方(各设备模块)零改动。
+  const estopZ0 = estop.position.z;
+  g.setEstopPressed = (pressed) => {
+    estop.position.z = estopZ0 - (pressed ? 0.022 : 0);
+  };
 
   return g;
 }

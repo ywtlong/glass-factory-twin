@@ -111,14 +111,24 @@ export function gasPhase(p, cfg) {
 // ---------- ⑥ 连续世界位姿(T-135:每片玻璃 ID 连续可追溯) ----------
 // 中空/夹胶线玻璃的连续世界坐标:玻璃沿 path 有序滑移(站间不再"瞬移"),
 //   钢化下片台出口(temperExit)→ 线首为 AGV 上料连续过渡(上料滑移窗口);
-//   返回 {x, z, y, station, phase, progress, continuous}:
+//   返回 {x, z, y, ang, station, phase, progress, continuous}:
 //     · phase 'arrive'  = 上料滑移期(从 temperExit 滑入线首,玻璃未到工位)
 //     · phase 'dwell'   = 在工位加工(玻璃停在 station 锚点,设备工艺动画驱动)
 //     · phase 'travel'  = 站间滑移(在两 station 锚点间连续过渡)
 //     · phase 'hold'    = 末站之后保持(等待 FINISHED 迁移,坐标不跳变)
+//   ang = 行进方向角(rad,局部 +X 对齐行进方向;U-12 批① 转弯连续性):
+//     · arrive/travel 滑移段:沿折线当前段方向(进入中空线前的西行→北拐 L 形弯,
+//       玻璃随行进方向纵/横摆,不再横着平移过弯;纯几何推导,零新配置);
+//     · dwell/hold 停留段:产线轴对齐(中空/夹胶线体沿 X 东行 → ang=0),
+//       工艺动画(压板/打胶/压辊轨迹)以工位轴向为基准,停留期玻璃必须回正;
 //   纯函数、零 THREE 依赖,node 可冒烟(node 可测);cfg 取 SIM(读 cfg.lines.*)。
 //   设计要点:slide 窗口放置在工位边界,不侵占 lineSlot 工位加工时长,故设备
 //   工艺节拍(lineSlot)与本位姿完全解耦 —— 既消除视觉"瞬移",又保真工艺动画。
+// 折线段方向角(局部 +X 对齐行进方向;与过桥 pointAt ang 同构):
+function segAng(pts, i) {
+  const a = pts[i], b = pts[i + 1];
+  return Math.atan2(-(b.z - a.z), b.x - a.x);
+}
 export function linePose(state, stateT, cfg) {
   if (state !== 'INSULATING' && state !== 'LAMINATING') return null; // 仅处理线体状态
   const lines = cfg.lines;
@@ -132,36 +142,62 @@ export function linePose(state, stateT, cfg) {
   const { pts, marks } = route;
   const firstIdx = marks[0].idx;
   // ① 上料滑移期:钢化下片台出口 → 线首,沿世界模型 L 形转运过道(连续、有辊道承载,非对角悬浮)
+  //    ang = 当前段方向(西行段 → 北拐段,玻璃随行进方向转向;L 形弯连续过弯)
   if (stateT < slide) {
     const k = slide > 0 ? stateT / slide : 1;
     const p = lerpAlong(pts, 0, firstIdx, k);
-    return { x: p.x, z: p.z, y: temperExit.y, station: marks[0].key, phase: 'arrive', progress: 0, continuous: true };
+    const ang = segAngLerped(pts, 0, firstIdx, k);
+    return { x: p.x, z: p.z, y: temperExit.y, ang, station: marks[0].key, phase: 'arrive', progress: 0, continuous: true };
   }
   // ② 线体阶段:逐个工位停留(dwell)+ 站间滑移(travel,沿折线连续过渡)
   const localT = stateT - slide;
   let t = 0;
   for (let i = 0; i < marks.length; i++) {
     const m = marks[i];
-    // 停留段 [t, t+dur](玻璃停在工位锚点,设备工艺动画驱动)
+    // 停留段 [t, t+dur](玻璃停在工位锚点,设备工艺动画驱动;ang=0 产线轴对齐)
     if (localT < t + m.dur) {
       const prog = m.dur > 0 ? (localT - t) / m.dur : 1;
       const a = pts[m.idx];
-      return { x: a.x, z: a.z, y: y0, station: m.key, phase: 'dwell', progress: +prog.toFixed(4), continuous: true };
+      return { x: a.x, z: a.z, y: y0, ang: 0, station: m.key, phase: 'dwell', progress: +prog.toFixed(4), continuous: true };
     }
     t += m.dur;
-    // 站间滑移:沿折线从本标记滑到下一标记(连续过渡,无瞬移)
+    // 站间滑移:沿折线从本标记滑到下一标记(连续过渡,无瞬移;ang 沿段方向)
     if (i < marks.length - 1) {
       const next = marks[i + 1];
       if (localT < t + slide) {
         const k = slide > 0 ? (localT - t) / slide : 1;
         const p = lerpAlong(pts, m.idx, next.idx, k);
-        return { x: p.x, z: p.z, y: y0, station: null, phase: 'travel', progress: 0, continuous: true };
+        const ang = segAngLerped(pts, m.idx, next.idx, k);
+        return { x: p.x, z: p.z, y: y0, ang, station: null, phase: 'travel', progress: 0, continuous: true };
       }
       t += slide;
     }
   }
-  // ③ 末站之后保持(等待 FINISHED 迁移,坐标不跳变)
+  // ③ 末站之后保持(等待 FINISHED 迁移,坐标不跳变;ang=0 回正)
   const last = marks[marks.length - 1];
   const a = pts[last.idx];
-  return { x: a.x, z: a.z, y: y0, station: last.key, phase: 'hold', progress: 1, continuous: true };
+  return { x: a.x, z: a.z, y: y0, ang: 0, station: last.key, phase: 'hold', progress: 1, continuous: true };
+}
+
+// 滑移段航向:取点所在子段的方向角。lerpAlong 在 pts[i0..i1] 内按弧长推进,
+// 折线拐点在子段内时 ang 随 k 从前段方向切到后段方向(分段恒定,拐点处切换);
+// 与过桥 pointAt 的"段内恒定"口径一致(90° 弯一帧切换,配合前视取样可平滑,
+// 演示 0.6s 滑移窗口内仅 1~2 帧跨越,直接段向即可,视觉无跳变感)。
+function segAngLerped(pts, i0, i1, k) {
+  // 计算子段总长与各段弧长(与 lerpAlong 同构的弧长推进)
+  const segs = [];
+  let total = 0;
+  for (let i = i0; i < i1; i++) {
+    const len = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
+    segs.push({ len, start: total });
+    total += len;
+  }
+  if (total === 0 || !segs.length) return 0;
+  const d = Math.max(0, Math.min(1, k)) * total;
+  for (let s = 0; s < segs.length; s++) {
+    if (d <= segs[s].start + segs[s].len || s === segs.length - 1) {
+      return segAng(pts, i0 + s); // 取点所在子段的方向角
+    }
+  }
+  return segAng(pts, i1 - 1);
 }

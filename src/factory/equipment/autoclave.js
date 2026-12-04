@@ -11,6 +11,9 @@
 //         T-026:表盘玻璃罩 + 针毂);
 //      ⑤ 警示标识(罐壁中文警示牌 + 顶部红色旋转警示灯 + T-026:蜂鸣器 +
 //         罐体东端"当心烫伤"警示牌)。
+// MP-07(U-13 溯源 §3.1#7,docs/modeling-provenance.md):釜尾双安全阀 +
+//      泄压消音管(GB/T 150 压力容器强制配置,超压自动泄放)+ 圆盘温度
+//      记录仪(机械记录纸走纸,工艺温度曲线存档,质检追溯)。
 // 工艺:真空预压后的夹层单元装入轨道小车 → 小车推入罐内 → 快开门关闭 →
 //      高温(≈135℃)高压(≈1.3MPa)保压数小时,PVB 与玻璃最终熔合 →
 //      泄压开门 → 小车拉出,夹胶玻璃成品下线。
@@ -236,6 +239,8 @@ function createMaterials() {
     tank: paintedMetal({ color: d.hydraulic.tank.color }), // 液压站油箱(烤漆工业蓝灰)
     motor: paintedMetal({ color: d.hydraulic.motor.color }), // 液压站电机(烤漆深钢灰)
     pad: paintedMetal({ color: d.warning.pad.face }), // 设备基础灰面
+    lockRing: brushedMetal({ color: AUTOCLAVE.door.lockRing.color }), // 齿啮锁环(不锈钢)
+    interlock: new THREE.MeshStandardMaterial({ color: AUTOCLAVE.interlock.color, metalness: 0.3, roughness: 0.6 }), // 安全联锁臂(安全红)
   };
 }
 
@@ -878,6 +883,128 @@ function addPressSystem(group, mats) {
   group.add(g);
 }
 
+// ---------- MP-07 釜尾安全阀组(双安全阀 + 泄压消音管,罐尾封头顶部) ----------
+// 真实高压釜(GB/T 150 压力容器强制配置):罐尾顶部双安全阀超压自动泄放,
+// 泄压气经消音管侧向排出(降噪);阀体法兰座于罐顶,消音管沿 X 外伸。
+function addSafetyValves(group, mats) {
+  const sv = AUTOCLAVE.safetyValve;
+  const v = AUTOCLAVE.vessel;
+  const g = new THREE.Group();
+  g.name = '釜尾安全阀组(MP-07)';
+  const bodyMat = new THREE.MeshStandardMaterial({ color: sv.color, metalness: 0.7, roughness: 0.3 });
+  const hoodMat = new THREE.MeshStandardMaterial({ color: sv.hood, metalness: 0.6, roughness: 0.4 });
+  for (const z of sv.zs) {
+    // 法兰座(罐顶贴合短圆柱)
+    const flange = mesh(new THREE.CylinderGeometry(sv.bodyR * 1.5, sv.bodyR * 1.5, 0.03, 14), bodyMat, { castShadow: false });
+    const topY = v.y + Math.sqrt(Math.max(v.r * v.r - sv.x * sv.x, 0)) ; // 封头根部罐顶近似(圆柱段顶端)
+    flange.position.set(sv.x, topY + 0.015, z);
+    g.add(flange);
+    // 阀体(竖直短圆柱,顶部微扩弹簧腔)
+    const body = mesh(new THREE.CylinderGeometry(sv.bodyR, sv.bodyR, sv.bodyH, 12), bodyMat);
+    body.position.set(sv.x, topY + 0.03 + sv.bodyH / 2, z);
+    g.add(body);
+    const dome = mesh(new THREE.SphereGeometry(sv.bodyR * 0.75, 10, 8), bodyMat, { castShadow: false });
+    dome.position.set(sv.x, topY + 0.03 + sv.bodyH, z);
+    g.add(dome);
+    // 泄压消音管(阀顶横向沿 X 外伸)
+    const hood = mesh(new THREE.CylinderGeometry(sv.hoodR, sv.hoodR, sv.hoodLen, 10), hoodMat, { castShadow: false });
+    hood.rotation.z = Math.PI / 2; // 轴沿 X
+    hood.position.set(sv.x + sv.hoodLen / 2, topY + 0.03 + sv.bodyH + sv.hoodR * 0.4, z);
+    g.add(hood);
+  }
+  group.add(g);
+}
+
+// ---------- MP-07 圆盘温度记录仪(罐尾东南立柱:圆盘记录纸 + 笔臂 + 透明罩) ----------
+// 真实高压釜标配机械圆盘温度记录仪:记录纸随工艺周期走纸,笔臂划出
+// 温度曲线存档,质检追溯;仪表箱立柱安装于罐尾侧。
+function addChartRecorder(group, mats) {
+  const cr = AUTOCLAVE.chartRecorder;
+  const g = new THREE.Group();
+  g.name = '圆盘温度记录仪(MP-07)';
+  // 立柱
+  const post = mesh(new THREE.CylinderGeometry(0.025, 0.025, cr.postH, 8), mats.bezel);
+  post.position.set(cr.x, cr.postH / 2, cr.z);
+  g.add(post);
+  // 仪表箱体(白色,与罐体同族)
+  const box = mesh(new THREE.BoxGeometry(cr.boxW, cr.boxH, cr.boxD), new THREE.MeshStandardMaterial({ color: cr.color, metalness: 0.25, roughness: 0.45 }));
+  box.position.set(cr.x, cr.postH + cr.boxH / 2, cr.z);
+  g.add(box);
+  // 圆盘记录纸(箱面朝南,微倾)
+  const disk = mesh(new THREE.CircleGeometry(cr.diskR, 32), new THREE.MeshStandardMaterial({ color: cr.disk, roughness: 0.9 }));
+  disk.position.set(cr.x, cr.postH + cr.boxH / 2, cr.z + cr.boxD / 2 + 0.006);
+  disk.rotation.x = -0.12;
+  g.add(disk);
+  // 记录笔臂(自盘心向外,红色,微倾随盘面)
+  const pen = new THREE.Group();
+  pen.name = '记录笔臂(绕盘心微摆)';
+  pen.position.set(cr.x, cr.postH + cr.boxH / 2, cr.z + cr.boxD / 2 + 0.012);
+  pen.rotation.x = -0.12;
+  const arm = mesh(new THREE.BoxGeometry(cr.diskR * 0.85, 0.004, 0.006), new THREE.MeshStandardMaterial({ color: cr.pen, roughness: 0.5 }), { castShadow: false });
+  arm.position.x = cr.diskR * 0.425;
+  pen.add(arm);
+  g.add(pen);
+  // 透明罩(扁圆盖)
+  const cover = mesh(new THREE.CircleGeometry(cr.diskR + 0.02, 24), mats.glassCover, { castShadow: false });
+  cover.position.set(cr.x, cr.postH + cr.boxH / 2, cr.z + cr.boxD / 2 + 0.02);
+  cover.rotation.x = -0.12;
+  g.add(cover);
+
+  group.add(g);
+  return pen;
+}
+
+// ---------- S3-① 齿啮式快开门锁环(绕门轴旋转啮入罐口齿槽) ----------
+function addLockRing(group, mats) {
+  const ring = AUTOCLAVE.door.lockRing;
+  const v = AUTOCLAVE.vessel;
+  if (!ring || ring.enabled === false) return null;
+  const g = new THREE.Group();
+  g.name = '齿啮式快开门锁环';
+  const z = -v.len / 2 - 0.16; // 锁环位于门框法兰外缘(门西端)
+  g.position.set(0, v.y, z); // 环心 = 门轴(绕 X 旋转)
+  // 环体(绕 X 轴,圆面在 YZ 平面)
+  const torus = mesh(new THREE.TorusGeometry(ring.r, ring.tube, 12, 48), mats.lockRing, { castShadow: false });
+  torus.rotation.y = Math.PI / 2;
+  g.add(torus);
+  // 锁齿(小方块绕环均布,随环旋转啮入罐口齿槽)
+  const toothGeo = new THREE.BoxGeometry(ring.toothT, ring.toothH, ring.toothW);
+  for (let i = 0; i < ring.toothN; i++) {
+    const a = (i / ring.toothN) * Math.PI * 2;
+    const tooth = mesh(toothGeo, mats.lockRing, { castShadow: false });
+    tooth.position.set(0, ring.r * Math.cos(a), ring.r * Math.sin(a));
+    tooth.lookAt(0, 0, 0); // 指向环心
+    g.add(tooth);
+  }
+  group.add(g);
+  return g;
+}
+
+// ---------- S3-① 安全联锁臂(压力未卸禁止开门:臂伸出锁门 / 收回允开) ----------
+function addInterlockArm(group, mats) {
+  const cfg = AUTOCLAVE.interlock;
+  const v = AUTOCLAVE.vessel;
+  if (!cfg || cfg.enabled === false) return null;
+  const g = new THREE.Group();
+  g.name = '安全联锁臂';
+  const z = -v.len / 2 - 0.05; // 铰接于门框西端上方
+  g.position.set(0, v.y, z); // 铰接点
+  // 铰接支座
+  const pivot = mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), mats.lockRing, { castShadow: false });
+  g.add(pivot);
+  // 横臂(自铰接沿 +Z 伸出,锁住门侧移路径;安全红示意强制联锁件)
+  const arm = mesh(new THREE.BoxGeometry(0.1, cfg.h, cfg.len), mats.interlock, { castShadow: false });
+  arm.position.set(0, 0, cfg.len / 2);
+  g.add(arm);
+  // 臂端挡块(示意锁住门体)
+  const block = mesh(new THREE.BoxGeometry(0.14, cfg.h * 0.8, 0.1), mats.interlock, { castShadow: false });
+  block.position.set(0, 0, cfg.len);
+  g.add(block);
+  g.userData.baseZ = z; // 铰接 Z(供控制器计算 blockZ/clearZ 偏移)
+  group.add(g);
+  return g;
+}
+
 // ---------- 入口:构建高压釜 ----------
 export function createAutoclave(scene) {
   const d = AUTOCLAVE;
@@ -890,6 +1017,8 @@ export function createAutoclave(scene) {
   const interior = addInterior(root, mats); // T-128:釜内热风循环结构(开门可见)
   addPressSystem(root, mats); // T-128:釜外压力系统(压缩机+储气罐+供气管路)
   const { door, rod } = addDoor(root, mats);
+  const lockRing = addLockRing(root, mats); // S3-① 齿啮锁环
+  const interlockArm = addInterlockArm(root, mats); // S3-① 安全联锁臂
   const cart = addCart(root, mats);
   const needleP = addGauge(
     root,
@@ -906,6 +1035,8 @@ export function createAutoclave(scene) {
     makeGaugeTexture(d.gauge.dial.tTitle, d.gauge.dial.tUnit, d.gauge.dial.tMax, d.gauge.dial.tVal),
   );
   const beacon = addWarning(root, mats, makeSignTexture(), makeHotSignTexture());
+  addSafetyValves(root, mats); // MP-07 釜尾双安全阀+消音管
+  const chartPen = addChartRecorder(root, mats); // MP-07 圆盘温度记录仪(笔臂)
 
   // 初始位:门关闭、车在罐内
   door.position.set(0, 0, 0);
@@ -934,12 +1065,15 @@ export function createAutoclave(scene) {
     joints: {
       door, // 快开门(沿 Z 侧移开闭)
       rod, // 活塞杆(随门伸缩)
+      lockRing, // S3-① 齿啮式快开门锁环(绕 X 旋转解锁/锁定)
+      interlockArm, // S3-① 安全联锁臂(伸出锁门 / 收回允开)
       cart, // 轨道小车(沿 X 出入罐)
       needleP, // 压力表针
       needleT, // 温度表针
       beacon, // 红色警示灯(旋转)
       fan: interior.fan, // T-128 高温循环风机叶轮(绕 X 旋转,热风循环)
       heatMat: interior.heatMat, // T-128 电热管炽热发光材质(驱动呼吸)
+      chartPen, // MP-07 记录仪笔臂(绕盘心微摆)
     },
   };
 }

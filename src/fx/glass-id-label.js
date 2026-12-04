@@ -57,7 +57,10 @@ const STATE_ABBR = {
 };
 
 // 状态键 → 副行缩写(纯函数,node 可测;非法返回 '?')
-export function stateAbbr(state) {
+// A3 第 2 轮:第二参 scrapped —— 报废片标签副行显示"废"(ID 标签仍随报废片
+//   移到报废区,副行若还写工序缩写"钢/中"会与"已报废"的追踪事实矛盾)。
+export function stateAbbr(state, scrapped = false) {
+  if (scrapped) return '废';
   if (typeof state !== 'string') return '?';
   return STATE_ABBR[state] || '?';
 }

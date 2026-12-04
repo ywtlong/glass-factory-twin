@@ -4,6 +4,8 @@
 //      ③ 毛刷辊段(上/下刷辊 ×3 对,刷毛擦玻璃两面,上刷驱动电机固定机架);
 //      ④ 喷淋段(上/下喷淋管 + 喷嘴 + 供水回路:水箱/水泵);
 //      ⑤ 风刀干燥段(上/下风刀条 ×4 + 半透明干燥罩 + 顶部风机);
+//      ⑤b 挤水辊段(MP-10:上/下白色海绵辊对滚脱水 + 上辊两端压紧调节机构 ——
+//         轴承座 + 压缩弹簧 + 螺纹丝杠 + 锁紧螺母 + 手轮,溯源 §3.2#10);
 //      ⑥ 上罩维护铰链(罩壳 = 顶板 + 北侧板 + 西端封板,南侧敞开便于参观观察
 //         刷辊;罩含上刷辊/上喷淋总成,经机身东段上部横轴(沿 Z)铰链掀落,
 //         西端维护抬升 ≈ 0.45m 量级 —— 复刻华耀"上半部可以举起 450 毫米");
@@ -56,6 +58,9 @@ function createMaterials() {
     }),
     cover: new THREE.MeshStandardMaterial({ color: w.hood.color, metalness: 0.5, roughness: 0.45 }),
     coverFrame: new THREE.MeshStandardMaterial({ color: w.hood.frame, metalness: 0.6, roughness: 0.45 }),
+    // MP-10:挤水辊压紧调节机构(不锈钢丝杠/弹簧 + 深钢灰手轮)
+    adj: new THREE.MeshStandardMaterial({ color: w.squeeze.adj.color, metalness: 0.75, roughness: 0.35 }),
+    adjWheel: new THREE.MeshStandardMaterial({ color: w.squeeze.adj.wheel, metalness: 0.6, roughness: 0.45 }),
   };
 }
 
@@ -250,11 +255,75 @@ function addSqueeze(group, mats) {
       axis.position.set(x, f.topY + yOff, 0);
       g.add(axis);
       rollers.push({ roller, dir }); // 对滚:上/下反向,挤压脱水
+      // MP-10:仅上辊两端设压紧调节机构(下辊为固定辊)
+      if (dir > 0) {
+        addSqueezeAdjust(g, mats, f, s, x);
+      }
     }
   }
 
   group.add(g);
   return rollers;
+}
+
+// ---------- 挤水辊压紧调节机构(MP-10,U-13 溯源 §3.2#10,台账 docs/modeling-provenance.md) ----------
+// 官方依据:日照大汉王操作说明"根据玻璃厚度调节铜螺丝对弹簧的压力";格拉斯诺
+//   "可调节弹簧系统:不锈钢弹簧可实现 3~20mm 厚度调节";专利 202521575665
+//   "上清洗辊组…两端均通过间距调节机构与固定支撑架连接";华阳"导轴采用螺纹
+//   设计以满足定位需求"。
+// 形态:上辊两端各一套 —— 辊端轴承座 → 压缩弹簧(圆环堆叠近似螺旋) → 螺纹调节
+//   丝杠(穿过机架固定支板) → 锁紧螺母 → 顶部手轮。旋动手轮改变弹簧预紧力,
+//   即设定海绵辊对玻璃的压紧力/辊间距,适配不同厚度玻璃。
+function addSqueezeAdjust(group, mats, f, s, x) {
+  const a = s.adj;
+  const zEnd = s.len / 2 + a.zPad;
+  const blockY = f.topY + s.gapYTop - a.blockH / 2 - 0.005; // 轴承座顶贴辊端下沿
+  for (const sz of [-1, 1]) {
+    const z = sz * zEnd;
+    const g = new THREE.Group();
+    g.name = '挤水辊压紧调节机构';
+    // ① 辊端轴承座
+    const block = mesh(new THREE.BoxGeometry(a.blockW, a.blockH, a.blockD), mats.adj);
+    block.position.set(x, blockY, z);
+    g.add(block);
+    // ② 压缩弹簧(圆环堆叠近似螺旋)
+    for (let i = 0; i < a.springRings; i++) {
+      const ring = mesh(new THREE.TorusGeometry(a.springR, a.springTube, 6, 12), mats.adj);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(x, blockY + a.blockH / 2 + a.springTube + i * a.springGap, z);
+      g.add(ring);
+    }
+    // ③ 螺纹调节丝杠(自弹簧顶向上)
+    const rod = mesh(new THREE.CylinderGeometry(a.rodR, a.rodR, a.rodH, 8), mats.adj);
+    rod.position.set(x, blockY + a.blockH / 2 + a.springTube * 2 + (a.springRings - 1) * a.springGap + a.rodH / 2, z);
+    g.add(rod);
+    // ④ 机架固定支板(丝杠穿板,板托住弹簧预紧力)
+    const plate = mesh(new THREE.BoxGeometry(a.plateW, a.plateT, a.plateW), mats.adj);
+    plate.position.set(x, rod.position.y + a.rodH / 2 - a.plateT * 2, z);
+    g.add(plate);
+    // ⑤ 锁紧螺母(六角,压在支板上方)
+    const nut = mesh(new THREE.CylinderGeometry(a.nutR, a.nutR, a.nutH, 6), mats.adj);
+    nut.position.set(x, plate.position.y + a.plateT / 2 + a.nutH / 2, z);
+    g.add(nut);
+    // ⑥ 手轮(轮毂 + 轮缘 + 轮辐)
+    const wheelY = nut.position.y + a.nutH / 2 + a.hubH / 2;
+    const hub = mesh(new THREE.CylinderGeometry(a.hubR, a.hubR, a.hubH, 10), mats.adjWheel);
+    hub.position.set(x, wheelY, z);
+    g.add(hub);
+    const rim = mesh(new THREE.TorusGeometry(a.wheelR, a.wheelTube, 6, 16), mats.adjWheel);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(x, wheelY, z);
+    g.add(rim);
+    for (let i = 0; i < a.spokes; i++) {
+      const ang = (i / a.spokes) * Math.PI * 2;
+      const spoke = mesh(new THREE.CylinderGeometry(0.005, 0.005, a.wheelR, 6), mats.adjWheel);
+      spoke.rotation.z = Math.PI / 2; // 轴沿 X → 径向
+      spoke.rotation.y = ang;
+      spoke.position.set(x, wheelY, z);
+      g.add(spoke);
+    }
+    group.add(g);
+  }
 }
 
 // ---------- ⑤ 风刀干燥段(上/下斜口楔形风刀 + 加热电热管 + 干燥罩 + 风机) ----------

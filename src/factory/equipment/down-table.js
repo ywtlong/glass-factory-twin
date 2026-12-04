@@ -5,7 +5,8 @@
 //      ④ 卸片机械手(台东侧立柱式:立柱 + 回转悬臂 + 升降杆 + 吸盘架
 //        (2×3 真空吸盘阵列,吸住演示玻璃),悬臂绕 Y 在台面 ↔ A 架间
 //        摆动,吸盘架绕 X 平放↔倾斜,把出炉玻璃卸到 A 架上);
-//      ⑤ A 型玻璃架(机械手立柱正南,斜腿 + 顶梁 + 托垫 + 竖立玻璃暂存);
+//      ⑤ A 型玻璃架(机械手立柱正南,斜腿 + 顶梁 + **聚氨酯滚棒托垫** + 竖立玻璃暂存;
+//         MP-12 由平板托垫升级为 PU 滚棒组,溯源 docs/modeling-provenance.md §3.2#12);
 //      ⑥ 电控柜(柜体 + 触控屏 + 三色信号灯,台西侧);
 //      ⑦ 辊道上待卸玻璃(演示工件,沿 Z 往复模拟出炉送片)。
 // 去品牌化:参考行业主流钢化线下片台(辊道卸片 + 吸盘翻转机械手)形态,不含品牌标识。
@@ -41,7 +42,9 @@ function createMaterials() {
     cup: new THREE.MeshStandardMaterial({ color: 0x1c2128, roughness: 0.9 }), // 真空吸盘(黑橡胶)
     hose: new THREE.MeshStandardMaterial({ color: d.manipulator.hose, metalness: 0.4, roughness: 0.6 }),
     rackFrame: new THREE.MeshStandardMaterial({ color: d.rack.frame, metalness: 0.6, roughness: 0.45 }),
-    rackPad: new THREE.MeshStandardMaterial({ color: d.rack.cushion, roughness: 0.85 }),
+    // MP-12:托垫升级为聚氨酯滚棒(靠放面滚棒组 + 底承滚棒组;溯源 §3.2#12)
+    rackPad: new THREE.MeshStandardMaterial({ color: d.rack.roller.color, roughness: 0.6, metalness: 0.05 }),
+    rackShaft: new THREE.MeshStandardMaterial({ color: d.rack.roller.shaft, metalness: 0.75, roughness: 0.3 }),
     glass: new THREE.MeshStandardMaterial({
       color: d.glass.color,
       transparent: true,
@@ -221,7 +224,50 @@ function addManipulator(group, mats) {
   return { arm, lift, flip };
 }
 
-// ---------- ⑤ A 型玻璃架(斜腿 + 顶梁 + 托垫 + 竖立玻璃暂存) ----------
+// ---------- A 架聚氨酯滚棒(MP-12,U-13 溯源 §3.2#12,台账 docs/modeling-provenance.md) ----------
+// 官方依据:NSMC A-Frame Glass Rack"支撑面 dunnage/padding 可选 Soft Rubber pads、
+//   HDPE & UHMW、Urethane pads";Nobler A-Frame Storage Rack"所有接触点配橡胶防滑
+//   缓冲垫";钢制 A 型架构成"base + triangular braces + top beams + intermediate beams
+//   + positioning rods"。
+// 形态:取消平板托垫,改铺**聚氨酯滚棒** —— 靠放面 3 根滚棒(轴沿 X,沿 Z 斜向排布,
+//   玻璃面沿滚棒滑入)+ 底承面 5 根短滚棒(轴沿 X,沿架宽排布,托住玻璃下缘),
+//   靠放面滚棒两端带不锈钢轴头。
+function addRackRollers(g, mats, r) {
+  const rl = r.roller;
+  const gRoll = new THREE.Group();
+  gRoll.name = 'A架聚氨酯滚棒';
+
+  // ① 靠放面滚棒组(顶梁下方:玻璃面靠放处,轴沿 X)
+  for (let i = 0; i < rl.backN; i++) {
+    const z = r.z - 0.03 - (i - (rl.backN - 1) / 2) * rl.backGap;
+    const roll = mesh(new THREE.CylinderGeometry(rl.backR, rl.backR, rl.backLen, 12), mats.rackPad);
+    roll.rotation.z = Math.PI / 2; // 轴沿 X
+    roll.position.set(r.x, r.h - 0.09, z);
+    gRoll.add(roll);
+    // 两端轴头(不锈钢)
+    for (const sx of [-1, 1]) {
+      const stub = mesh(new THREE.CylinderGeometry(rl.backR * 0.35, rl.backR * 0.35, 0.05, 8), mats.rackShaft);
+      stub.rotation.z = Math.PI / 2;
+      stub.position.set(r.x + sx * (rl.backLen / 2 + 0.022), r.h - 0.09, z);
+      gRoll.add(stub);
+    }
+  }
+
+  // ② 底承滚棒组(前底梁上:托住玻璃下缘,轴沿 X,沿架宽排布)
+  const baseY = 0.1 + rl.baseR;
+  for (let i = 0; i < rl.baseN; i++) {
+    const x = r.x - ((rl.baseN - 1) / 2) * rl.baseGap + i * rl.baseGap;
+    const roll = mesh(new THREE.CylinderGeometry(rl.baseR, rl.baseR, rl.baseGap * 0.8, 10), mats.rackPad);
+    roll.rotation.z = Math.PI / 2; // 轴沿 X → 玻璃沿 Z 推入时滚动
+    roll.position.set(x, baseY, r.z + r.depth * 0.75);
+    gRoll.add(roll);
+  }
+
+  g.add(gRoll);
+  return gRoll;
+}
+
+// ---------- ⑤ A 型玻璃架(斜腿 + 顶梁 + 聚氨酯滚棒 + 竖立玻璃暂存) ----------
 function addRack(group, mats) {
   const r = DOWNTABLE.rack;
   const g = new THREE.Group();
@@ -250,10 +296,8 @@ function addRack(group, mats) {
     b.position.set(r.x, 0.1, r.z + sz * r.depth * 0.75);
     g.add(b);
   }
-  // 橡胶托垫(顶梁下方,玻璃靠放处)
-  const pad = mesh(new THREE.BoxGeometry(r.w * 0.7, 0.06, 0.12), mats.rackPad);
-  pad.position.set(r.x, r.h - 0.08, r.z - 0.03);
-  g.add(pad);
+  // MP-12:托垫升级为聚氨酯滚棒(靠放面滚棒组 + 底承滚棒组;溯源 §3.2#12)
+  addRackRollers(g, mats, r);
   // 架上竖立玻璃 ×count(靠放略倾,开口侧朝北)
   for (let i = 0; i < r.count; i++) {
     const sheet = mesh(new THREE.BoxGeometry(1.2, 1.5, 0.015), mats.glass, { castShadow: false });

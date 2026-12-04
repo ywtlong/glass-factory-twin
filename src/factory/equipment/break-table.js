@@ -4,13 +4,17 @@
 //         高压离心风机供风形成气垫,玻璃悬浮台面轻松移位防划伤);
 //      ③ 掰片系统(1 横 2 纵顶杆,气缸驱动:顶条穿过台面缝隙周期顶起,
 //         把切割后玻璃沿刀痕掰开 —— 真实掰片台"顶杆 + 脚踏开关"作业);
-//      ④ 供风系统(离心风机箱 + 顶筒 + 供风管接入台面,气垫动力源);
-//      ⑤ 台面待掰玻璃(带纵横切割痕,顶杆顶起时微抬示意"沿刀痕掰开");
 //      ⑥ 电控柜(柜体 + 触控屏 + 三色信号灯,台南侧操作位)。
+// MP-02(U-13 溯源 §3.1#2,docs/modeling-provenance.md):
+//      ⓪ 顶升掰片横梁(钢梁 + 底面软衬条 + 两端升降油缸,悬于玻璃上方;
+//         掰片段下压压裂刀痕,与顶杆错峰联动 —— 真实气浮掰片台标配);
+//      ⑦ 分拣斜轨(台东侧下坡滑轨 + 两侧挡边 + 末端落地支腿,
+//         掰片后成品/余料滑向东侧取片位 —— 真实掰片台东侧分拣结构)。
 // 去品牌化:参考行业主流气浮掰片台(华世力/瑞果/三鑫等厂商公开形态),
 //      不含品牌标识。
 // 关节(供 T-035 骨骼封装 / 巡检探针复用):
-//      joints.rods 3 根顶杆整体升降(掰片节拍)、joints.sheet 台面玻璃(随顶杆微抬)。
+//      joints.rods 3 根顶杆整体升降(掰片节拍)、joints.sheet 台面玻璃(随顶杆微抬)、
+//      joints.ram 顶升横梁(压裂节拍下压/回抬)。
 import * as THREE from 'three';
 import { BREAKTABLE } from '../../config/equipment-config.js';
 
@@ -45,6 +49,10 @@ function createMaterials() {
       side: THREE.DoubleSide,
     }),
     score: new THREE.MeshStandardMaterial({ color: u.sheet.score, roughness: 0.6 }),
+    ram: new THREE.MeshStandardMaterial({ color: u.ram.body, metalness: 0.6, roughness: 0.4 }),
+    ramPad: new THREE.MeshStandardMaterial({ color: u.ram.pad, metalness: 0.05, roughness: 0.6 }),
+    chuteFelt: new THREE.MeshStandardMaterial({ color: u.chute.felt, metalness: 0.1, roughness: 0.95 }),
+    chuteLip: new THREE.MeshStandardMaterial({ color: u.chute.lip, metalness: 0.7, roughness: 0.35 }),
   };
 }
 
@@ -169,6 +177,34 @@ function addRods(group, mats) {
   return g; // joints.rods = 顶杆组(整体升降)
 }
 
+// ---------- ⓪ 顶升掰片横梁(MP-02:钢梁 + 底面软衬条 + 两端升降油缸) ----------
+// 真实掰片台"顶升横梁"沿横向刀痕布置,油缸驱动整体下压压裂刀痕,
+// 与顶杆错峰联动(横梁先压裂 → 顶杆再顶起分离);梁底衬条防压伤玻璃。
+function addRam(group, mats) {
+  const r = BREAKTABLE.ram;
+  const g = new THREE.Group();
+  g.name = '顶升掰片横梁';
+
+  // 横梁体(沿 Z,悬于玻璃上方)
+  const beam = mesh(new THREE.BoxGeometry(r.w, r.h, r.len), mats.ram);
+  beam.name = '横梁体';
+  beam.position.set(0, r.y + r.h / 2, 0);
+  g.add(beam);
+  // 底面软质衬条(防压伤玻璃,与顶杆 PVC 同色)
+  const pad = mesh(new THREE.BoxGeometry(r.w + 0.01, 0.012, r.len - 0.06), mats.ramPad);
+  pad.position.set(0, r.y - 0.006, 0);
+  g.add(pad);
+  // 两端升降油缸(缸体自梁体上探,导向示意)
+  for (const s of [-1, 1]) {
+    const cyl = mesh(new THREE.CylinderGeometry(r.cylR, r.cylR, r.cylTop - r.y, 10), mats.ram);
+    cyl.position.set(0, (r.y + r.cylTop) / 2, s * (r.len / 2 - 0.12));
+    g.add(cyl);
+  }
+
+  group.add(g);
+  return g; // joints.ram = 横梁(压裂节拍整体下压/回抬)
+}
+
 // ---------- ④ 供风系统(离心风机箱 + 顶筒 + 供风管接入台面) ----------
 function addFan(group, mats) {
   const f = BREAKTABLE.frame;
@@ -246,6 +282,39 @@ function addCabinet(group, mats) {
   group.add(g);
 }
 
+// ---------- ⑦ 分拣斜轨(MP-02:台东侧下坡滑轨 + 两侧挡边 + 末端支腿) ----------
+// 掰片完成后成品/余料沿斜轨滑向台东侧面取片(真实掰片台东侧分拣结构,
+// 轨面毛毡防划伤,两侧不锈钢挡边防跑偏,末端落地支腿承载)。
+function addChute(group, mats) {
+  const c = BREAKTABLE.chute;
+  const g = new THREE.Group();
+  g.name = '分拣斜轨';
+
+  // 斜轨板(沿 X 向东下坡:西端贴台面高,东端下坡 slope)
+  const dropAng = Math.atan2(c.slope, c.len);
+  const board = mesh(new THREE.BoxGeometry(c.len / Math.cos(dropAng), c.thick, c.wid), mats.chuteFelt, { receiveShadow: true });
+  board.name = '斜轨板';
+  board.position.set(c.x + c.len / 2, BREAKTABLE.frame.topY - c.slope / 2 - c.thick / 2, 0);
+  board.rotation.z = -dropAng;
+  g.add(board);
+  // 两侧挡边(沿坡面同向)
+  for (const s of [-1, 1]) {
+    const lip = mesh(new THREE.BoxGeometry(c.len / Math.cos(dropAng), 0.05, 0.03), mats.chuteLip);
+    lip.position.set(c.x + c.len / 2, BREAKTABLE.frame.topY - c.slope / 2 + 0.02, s * (c.wid / 2));
+    lip.rotation.z = -dropAng;
+    g.add(lip);
+  }
+  // 末端落地支腿 ×2
+  const legH = BREAKTABLE.frame.topY - c.slope - c.thick;
+  for (const s of [-1, 1]) {
+    const leg = mesh(new THREE.BoxGeometry(0.06, legH, 0.06), mats.chuteLip);
+    leg.position.set(c.x + c.len - 0.1, legH / 2, s * (c.wid / 2 - 0.08));
+    g.add(leg);
+  }
+
+  group.add(g);
+}
+
 // ---------- 掰片节拍纯函数(T-093,node 可测零 THREE) ----------
 // 输入仿真时间 t(秒)与节拍配置,输出顶杆升程 0..1 与循环相位 0..1:
 //   "顶起(掰片)→ 保持(沿刀痕掰开)→ 回落(复位)"三段循环;
@@ -267,6 +336,24 @@ export function breakCycle(t, idle = BREAKTABLE.idle) {
   return { lift, phase: ph };
 }
 
+// ---------- 顶升横梁节拍纯函数(MP-02,node 可测零 THREE) ----------
+// 与顶杆共用循环相位 ph:压裂段(顶起段末 ramDropF 内)下压,回抬段(ramUpF 内)复位;
+// 错峰设计:横梁在顶杆升至顶前先压裂刀痕,顶杆保持段横梁已开始回抬。
+// 输入:共用相位 ph(0..1)与 idle 配置;输出横梁下压量 0..1。
+export function ramCycle(ph, idle = BREAKTABLE.idle) {
+  const dropF = Number.isFinite(idle.ramDropF) && idle.ramDropF > 0 ? idle.ramDropF : 0.16;
+  const upF = Number.isFinite(idle.ramUpF) && idle.ramUpF > 0 ? idle.ramUpF : 0.2;
+  const ss = (x) => x * x * (3 - 2 * x); // smoothstep(与顶杆同款缓动)
+  const start = 1 - dropF; // 压裂段起点(循环末尾)
+  let drop = 0;
+  if (ph >= start) {
+    drop = ss((ph - start) / dropF); // 压裂段:下压
+  } else if (ph < upF) {
+    drop = 1 - ss(ph / upF); // 回抬段:复位
+  }
+  return { drop };
+}
+
 // ---------- 入口:构建气浮掰片台 ----------
 export function createBreakTable(scene) {
   const d = BREAKTABLE;
@@ -277,7 +364,9 @@ export function createBreakTable(scene) {
   addFrame(root, mats);
   addTable(root, mats);
   const rods = addRods(root, mats);
+  const ram = addRam(root, mats);
   addFan(root, mats);
+  addChute(root, mats);
   const sheet = addSheet(root, mats);
   addCabinet(root, mats);
 
@@ -285,5 +374,5 @@ export function createBreakTable(scene) {
   if (d.pos.ry) root.rotation.y = d.pos.ry;
 
   scene.add(root);
-  return { root, joints: { rods, sheet } }; // rods 顶杆整体升降 / sheet 台面玻璃(随顶杆微抬)
+  return { root, joints: { rods, sheet, ram } }; // rods 顶杆整体升降 / sheet 台面玻璃(随顶杆微抬) / ram 顶升横梁
 }

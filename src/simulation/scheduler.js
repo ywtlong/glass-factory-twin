@@ -130,8 +130,22 @@ export class Scheduler {
     return bottleneck(SIM).takt;
   }
 
+  // A2 第 2 轮:每**件**消耗的玻璃片数(中空 = 2 片/件,依 SIM.kitting;其它品类 1)
+  // 注意:构造函数注入的是 **SIM.schedule 子配置**(只含排程参数),故齐套规则与订单类型
+  //   需从**模块级 SIM** 读取,不能用 this.cfg(否则恒取不到 → 件/片口径失效)。
+  _panesPerUnit(type) {
+    const ot = (SIM.orderTypes || []).find((o) => o.id === type);
+    const branch = ot ? ot.branch : null;
+    const rule = branch && SIM.kitting ? SIM.kitting[branch] : null;
+    return rule && Number.isFinite(rule.panes) && rule.panes > 0 ? rule.panes : 1;
+  }
+
   // 下发一笔订单:规格 → 切割计划 → 订单片队列(按进厂间隔拉开)
   // spec:{id?, customer, type:'中空'|'夹胶', items:[{w,h,count,tint}]}
+  // **口径(A2 第 2 轮)**:`item.count` = **件数**(客户订购单位);
+  //   · **切割计划按"片"**:panes = count × panesPerUnit(中空 2)→ perSheet/sheets 反映真实需切玻璃;
+  //   · **下发队列按"件"**:每件一条任务(状态机内成组投料为 2 片),避免与状态机重复×2;
+  //   · order.count = 件数,order.panes = 片数。
   // 返回订单对象(orders 尾部追加)。
   placeOrder(spec, { at = 0 } = {}) {
     const id = spec.id || this._nextOrderId();
@@ -141,16 +155,21 @@ export class Scheduler {
       type: spec.type,
       createdAt: at,
       status: '计划', // 计划 → 生产中 → 完工(由外部按状态机进度更新)
-      count: 0,
-      count_inner: 0, // 订单内片序号(下发节奏用,内部字段)
+      count: 0, // 件数(客户订购单位)
+      panes: 0, // 片数(= 件数 × 每件片数;中空 2:1)
+      count_inner: 0, // 订单内件序号(下发节奏用,内部字段)
       done: 0,
-      cut: [], // 切割计划(每规格行):{item, perSheet, sheets}
+      cut: [], // 切割计划(每规格行):{item, perSheet, sheets, panes}
     };
+    const ppu = this._panesPerUnit(spec.type);
     for (const item of spec.items) {
-      const plan = planSheet(item, this.cfg.sheet);
-      order.cut.push({ item, perSheet: plan.perSheet, sheets: plan.sheets });
+      const panes = item.count * ppu; // 件 → 片
+      const plan = planSheet({ ...item, count: panes }, this.cfg.sheet);
+      order.cut.push({ item, perSheet: plan.perSheet, sheets: plan.sheets, panes });
       order.count += item.count;
-      plan.tasks.forEach((t) => {
+      order.panes += panes;
+      // 队列按件下发(每件在状态机内成组投料为中空 2 片)
+      for (let i = 0; i < item.count; i++) {
         this._queue.push({
           releaseAt: at + order.count_inner * this.cfg.releaseInterval,
           orderId: id,
@@ -160,12 +179,12 @@ export class Scheduler {
             type: tintOf(item.tint),
             orderType: spec.type,
             orderId: id,
-            sheet: t.sheet,
-            onSheet: t.onSheet,
+            sheet: Math.floor(i / (plan.perSheet > 0 ? plan.perSheet : 1)) + 1,
+            onSheet: (i % (plan.perSheet > 0 ? plan.perSheet : 1)) + 1,
           },
         });
         order.count_inner += 1;
-      });
+      }
     }
     // 订单完工预计 = 下单 + 首片通过时间 + (片数-1)×下发节拍(瓶颈产能拉开片距)
     const pace = Math.max(this.cfg.releaseInterval, this.takt());
@@ -184,7 +203,9 @@ export class Scheduler {
     for (let i = 0; i < this._queue.length && created.length < cap; i++) {
       const q = this._queue[i];
       if (q.releaseAt > now) break; // 队列按 releaseAt 递增(placeOrder 顺序),未到点即停
-      const wip = flow.stats().wip;
+      // A2 第 3 轮:在制上限须按**投料单位**判(wipUnits),与 SIM.spawn.cap 的判据同口径。
+      // 若用 wip(片数),中空成组投料会使片数虚高近 2 倍 → 远未达上限就提前停发。
+      const wip = flow.stats().wipUnits;
       if (wip >= cap) break; // 在制达上限:暂停下发(与 T-036 补片同语义)
       const p = flow.createPiece(q.spec);
       created.push(p.id);
@@ -195,14 +216,18 @@ export class Scheduler {
     return created;
   }
 
-  // 订单进度刷新:按状态机统计每订单完工片数 → status/done(每帧调用,廉价遍历)
-  // 返回订单列表(带进度,供看板/__SCHEDULE__)。
+  // 订单进度刷新:按状态机统计每订单完工**件数** → status/done(每帧调用,廉价遍历)
+  // A2 第 3 轮:本字段与 o.count **必须同口径(件)** —— 中空订单 1 件 = lead + mate 两片,
+  // 若逐片计数则 6 件单会数到 12,导致进度条提前满格 / 提前判"完工" / 看板显示 "12/6"。
+  // 故只数 **lead 片**(mate 随主片完工,不单独计件)。
   refresh(flow) {
     for (const o of this.orders) {
       let done = 0;
       for (const id of flow.order) {
         const p = flow.pieces.get(id);
-        if (p.orderId === o.id && p.state === 'FINISHED') done += 1;
+        if (p.orderId !== o.id || p.state !== 'FINISHED') continue;
+        if (p.kitRole === 'mate') continue; // 配片不计件
+        done += 1;
       }
       o.done = done;
       o.status = done === 0 ? '计划' : done >= o.count ? '完工' : '生产中';

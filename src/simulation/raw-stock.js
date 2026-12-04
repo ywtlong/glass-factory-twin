@@ -11,6 +11,13 @@
 //  ⑤ 联动:main.js 初始进货 + 按当前切割作业(plan.sheetsUsed/remnant)预消耗,
 //     呈现"原片进厂→取片→余料回库"真实物流形态;__RAWSTOCK__ 钩子供自动化断言;
 //  ⑥ 确定性:mulberry32(种子)批次/规格分布可复现。
+//  ⑦ U-19-D(2026-11-29):批次台账补「先进先出」语义 —— 改前 `consume` 只扣聚合库存
+//     (`inv.qty`),**从不扣批次余量**,`batchesOf()` 返回的 qty 恒为入库量、永远不减少,
+//     即"先入先出"在数据层根本无法表达(牌子写顺序也只是装饰)。现改为:每批带 `left`
+//     余量,取片经 `fifoAllocate()`(src/sim/raw-yard.js)按入库时刻升序扣减,事件里留
+//     `alloc` 明细;对外 API 只增不改(`inventoryOf` / `batchesOf` 旧字段语义不变)。
+
+import { fifoAllocate } from '../sim/raw-yard.js';
 
 export function normalizeRawStockOpts(opts) {
   const o = opts && typeof opts === 'object' ? opts : {};
@@ -30,6 +37,7 @@ export function createRawStock({ settings } = {}) {
     consumptions: [], // 取片事件
     remnants: [], // 余料回库事件
     utilTotalIn: 0, // 进货总面积(㎡)
+    utilConsumed: 0, // 消耗原片总面积(㎡;A4 第 5 轮新增,消耗口径利用率分母)
     utilUsedNet: 0, // 净用面积(消耗 − 余料回库)
     shortage: 0, // 取片不足累计片数(防御留痕)
     seq: 0,
@@ -66,6 +74,7 @@ export function createRawStock({ settings } = {}) {
       spec: keyOf(spec),
       origin: origin || pickOrigin(),
       qty: q,
+      left: q, // 批次剩余片数(U-19-D:先进先出扣减的依据;入库时为整批)
       at: +at.toFixed(1),
     };
     state.receipts.unshift(rec);
@@ -78,6 +87,8 @@ export function createRawStock({ settings } = {}) {
   }
 
   // 取片消耗(切割取片):扣库存;不足防御(扣到 0 + shortage 留痕)
+  // U-19-D:扣减按「批次先进先出」—— 先入库的批次先耗尽,`alloc` 留明细供核对;
+  //   批次余量总和与聚合库存 `inv.qty` 恒等(守卫断言守恒,防两条口径漂移)。
   function consume({ spec, qty, at = 0 }) {
     const q = Math.max(0, Math.floor(qty));
     if (!spec || q <= 0) return null;
@@ -91,6 +102,13 @@ export function createRawStock({ settings } = {}) {
     } else {
       inv.qty -= q;
     }
+    // 批次扣减:只按**实际取到的片数**分配(不足时不会把批次扣成负数)
+    const alloc = fifoAllocate(inv.batches, actual);
+    const byId = new Map(inv.batches.map((b) => [b.id, b]));
+    for (const a of alloc.alloc) {
+      const b = byId.get(a.id);
+      if (b) b.left = Math.max(0, (b.left === undefined ? b.qty : b.left) - a.take);
+    }
     state.inventory[k] = inv;
     state.seq += 1;
     const ev = {
@@ -99,8 +117,11 @@ export function createRawStock({ settings } = {}) {
       qty: actual,
       shortage: q - actual,
       at: +at.toFixed(1),
+      alloc: alloc.alloc.map((a) => ({ batch: a.id, take: a.take })), // 先进先出扣减明细
+      allocOrder: alloc.order.slice(),
     };
     state.consumptions.unshift(ev);
+    state.utilConsumed += areaOf(spec) * actual; // 消耗口径分母(A4 第 5 轮)
     state.utilUsedNet += areaOf(spec) * actual;
     return ev;
   }
@@ -128,7 +149,8 @@ export function createRawStock({ settings } = {}) {
   }
   function batchesOf(spec) {
     const inv = state.inventory[keyOf(spec)];
-    return inv ? inv.batches.slice() : [];
+    // U-19-D:返回副本(含 left 余量),调用方改它不会污染台账
+    return inv ? inv.batches.map((b) => ({ ...b })) : [];
   }
 
   // 库存口径原片利用率(0..1):净用面积 ÷ 进货总面积
@@ -137,20 +159,42 @@ export function createRawStock({ settings } = {}) {
     return +(state.utilUsedNet / state.utilTotalIn).toFixed(4);
   }
 
+  // 消耗口径原片利用率(0..1):净用面积 ÷ **消耗**原片总面积(A4 第 5 轮,2026-10-04)
+  //   行业「原片利用率」语义 = 本期投料原片中实际构成产品的比例(即排版套料率),
+  //   分母是**消耗掉的原片**,不是**库存里的原片** —— 后者会被仓库囤货量稀释。
+  //   消耗台账 state.utilConsumed 只在 consume 成功扣片时累计(与 net 使用的同一面积口径),
+  //   由此口径自然与 buildCuttingPlan.stats.utilization 一致(同一次排版作业)。
+  function consumptionUtilization() {
+    if (state.utilConsumed <= 0) return 0;
+    return +(state.utilUsedNet / state.utilConsumed).toFixed(4);
+  }
+
   function snapshot() {
+    // U-19-D:batches 台账(含 left / 入库时刻)+ batchTotal(批次余量合计)——
+    //   与 inventory 的聚合数量互为校验(守卫断言 batchTotal === inventory,防两套口径)。
+    const batches = {};
+    let batchTotal = 0;
+    for (const [k, v] of Object.entries(state.inventory)) {
+      batches[k] = v.batches.map((b) => ({ id: b.id, at: b.at, qty: b.qty, left: b.left === undefined ? b.qty : b.left }));
+      for (const b of batches[k]) batchTotal += b.left;
+    }
     return {
       enabled: cfg.enabled,
       origins: cfg.origins.slice(),
       inventory: Object.fromEntries(Object.entries(state.inventory).map(([k, v]) => [k, v.qty])),
+      batches,
+      batchTotal,
       receiptCount: state.receipts.length,
       consumeCount: state.consumptions.length,
       remnantCount: state.remnants.length,
       shortage: state.shortage,
       totalInM2: +state.utilTotalIn.toFixed(2),
+      consumedM2: +state.utilConsumed.toFixed(2),
       usedNetM2: +state.utilUsedNet.toFixed(2),
       utilization: utilization(),
+      consumptionUtilization: consumptionUtilization(),
     };
   }
 
-  return { receive, consume, returnRemnant, inventoryOf, batchesOf, utilization, snapshot };
+  return { receive, consume, returnRemnant, inventoryOf, batchesOf, utilization, consumptionUtilization, snapshot };
 }

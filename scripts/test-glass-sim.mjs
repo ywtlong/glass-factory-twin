@@ -11,11 +11,13 @@ const ok = (cond, name) => {
 
 const sim = new GlassFlow();
 
-// ① 初始批次:reset 铺开演示分布,总片数 = seedCount
+// ① 初始批次:reset 铺开演示分布 —— A2 起 seedCount 计**投料单位**(wipUnits),
+//   中空为成组投料(2 片/件),故总片数 ≥ seedCount(= 投料单位 + 中空配片数)
 sim.reset();
-ok(sim.order.length === SIM.spawn.seedCount, `初始批次 ${sim.order.length} 片(=seedCount ${SIM.spawn.seedCount})`);
+ok(sim.stats().wipUnits === SIM.spawn.seedCount, `初始批次投料单位 ${sim.stats().wipUnits} 个(=seedCount ${SIM.spawn.seedCount})`);
+ok(sim.order.length >= SIM.spawn.seedCount, `初始批次总片数 ${sim.order.length} ≥ seedCount(中空每件 2 片)`);
 let s = sim.stats();
-ok(s.total === SIM.spawn.seedCount && s.wip === SIM.spawn.seedCount, `统计一致 total=${s.total} wip=${s.wip}`);
+ok(s.total === sim.order.length && s.wip === s.total, `统计一致 total=${s.total} wip=${s.wip}`);
 
 // ② 玻璃字段:ID / 尺寸 / 品种(颜色+厚度)/ 订单类型
 const p0 = sim.getById(sim.order[0]);
@@ -41,7 +43,7 @@ ok(sim.getById(ig).history.some((h) => h.state === 'TEMPERING'), `${ig} 历史�
 for (let t = 0; t < 2000; t++) sim.update(0.1);
 s = sim.stats();
 ok(s.finished >= 2, `200s 后完工 ${s.finished} 片(≥2)`);
-ok(s.wip <= SIM.spawn.cap, `在制 ${s.wip} ≤ cap ${SIM.spawn.cap}`);
+ok(s.wipUnits <= SIM.spawn.cap, `在制投料单位 ${s.wipUnits} ≤ cap ${SIM.spawn.cap}(A2:上限按投料单位计,配片不计入;总片数 ${s.wip} 可为其 2 倍内)`);
 ok(sim.lastFinished && /^GL-\d{4}$/.test(sim.lastFinished), `最近完工 ${sim.lastFinished} 已记录`);
 const sum = Object.values(s.perState).reduce((a, b) => a + b, 0);
 ok(sum === s.total, `perState 之和 ${sum} = total ${s.total}`);
@@ -49,6 +51,6 @@ ok(sum === s.total, `perState 之和 ${sum} = total ${s.total}`);
 // ⑥ 重置:清空并恢复初始批次
 sim.reset();
 s = sim.stats();
-ok(sim.order.length === SIM.spawn.seedCount && s.finished === 0, `重置后恢复 ${sim.order.length} 片、完工 0`);
+ok(sim.stats().wipUnits === SIM.spawn.seedCount && sim.stats().finished === 0, `重置后恢复投料单位 ${sim.stats().wipUnits} 个(总片数 ${sim.order.length})、完工 0`);
 
 console.log(`\n玻璃状态机冒烟测试:${pass} 项通过${process.exitCode ? '(有失败)' : ''}`);

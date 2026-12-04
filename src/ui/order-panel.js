@@ -5,11 +5,16 @@
 //         [订单号 PO-001] [客户 · 类型 · 片数]        [状态灯] [交期状态]
 //         [▓▓▓▓▓░░░░░ 进度条] [完工 x/y]    [交期 02:15]
 //         [当前工序:钢化 3 片 · 另 1 片在途]
-// 交期状态视觉(lamp 来自 OrderBoard):
+// 交期状态视觉(lamp 来自 OrderBoard,五态词表见 config/order-lamp-palette.js):
 //   done 已完工(绿) / over 超期(红,闪烁)/ tight 紧张(橙)/ prod 生产中(蓝)/
 //   plan 计划(灰);倒计时数字按状态着色(超期红/紧张橙/其余蓝白)。
 // 刷新:refresh(snap) 由主循环 0.25s 节流调用(与 KPI/产线看板同节奏);
 // 样式走 T-054 统一主题变量(var(--scada-*),唯一数据源 config/ui-theme.js)。
+// 2026-11-12 ⑤c 后续子项:交期状态灯五态词表 / 色值口径 / 闪烁 / 倒计时着色 /
+//   中文标签统一由 config/order-lamp-palette.js 派生(零 DOM 纯函数),本文件只保留
+//   类型徽标色与 CSS 骨架;不同语义层不硬对照,见 params §16.5 / §20;零视觉变化。
+import { orderLampRowAttrs } from '../config/order-lamp-palette.js';
+
 export function createOrderPanel() {
   const root = document.createElement('div');
   root.id = 'orderpanel';
@@ -53,15 +58,8 @@ export function createOrderPanel() {
   const sumEl = root.querySelector('#obsum');
   const rowsHost = root.querySelector('#obrows');
   // 类型徽标色(与 T-004 产线主题色同族:中空紫 / 夹胶红)
+  // 注:交期状态灯五态色值已收敛到 config/order-lamp-palette.js,此处不再复制词表。
   const TYPE_COLOR = { 中空: '#9e6fd0', 夹胶: '#e66e6e' };
-  // 交期状态灯色:done 绿 / over 红(闪烁)/ tight 橙 / prod 蓝 / plan 灰
-  const LAMP_COLOR = {
-    done: '#5ad06a',
-    over: '#ff5a5a',
-    tight: '#ffb03c',
-    prod: '#8fd0ff',
-    plan: '#5f7085',
-  };
 
   // 渲染(snap 来自 OrderBoard.snapshot()):汇总 + 订单卡片(每次全量重建,
   // 行数 = 订单数(演示 3),开销可忽略)
@@ -80,20 +78,20 @@ export function createOrderPanel() {
       const card = document.createElement('div');
       card.className = 'ob-card';
       const typeColor = TYPE_COLOR[r.type] || '#8fd0ff'; // 保持 hex(进度条渐变做 alpha 拼接,不能用 var())
-      const lampColor = LAMP_COLOR[r.lamp] || '#5f7085';
-      const blink = r.lamp === 'over' ? 'obBlink .8s steps(2,start) infinite' : 'none';
+      // 状态灯渲染属性由零 DOM 纯函数一次派生(词表 / 色值 / 闪烁 / 标签 / 倒计时着色同源)
+      const lampAttrs = orderLampRowAttrs(r.lamp);
       const pct = Math.round(r.progress * 100);
       card.innerHTML =
         '<div class="ob-head">' +
         `<span class="ob-id">${r.id}</span>` +
         `<span class="ob-cust">${r.customer}</span>` +
         `<span class="ob-type ${r.type}">${r.type}</span>` +
-        `<span class="ob-lamp" style="color:${lampColor}"><i style="background:${lampColor};box-shadow:0 0 5px ${lampColor};animation:${blink}"></i>${r.lampText}</span>` +
+        `<span class="ob-lamp" style="color:${lampAttrs.color}"><i style="background:${lampAttrs.color};box-shadow:0 0 5px ${lampAttrs.color};animation:${lampAttrs.animation}"></i>${lampAttrs.label}</span>` +
         '</div>' +
         '<div class="ob-prog">' +
         `<span class="ob-bar"><span class="ob-fill" style="width:${pct}%;background:linear-gradient(90deg,${typeColor}66,${typeColor});"></span></span>` +
         `<span class="ob-done">${r.done}/${r.count}</span>` +
-        `<span class="ob-eta" style="color:${r.lamp === 'over' || r.lamp === 'tight' ? lampColor : 'var(--scada-text)'}">交期 ${r.remainText}</span>` +
+        `<span class="ob-eta" style="color:${lampAttrs.etaColor}">交期 ${r.remainText}</span>` +
         '</div>' +
         `<div class="ob-stage">当前工序 · ${r.stageText}</div>`;
       rowsHost.appendChild(card);

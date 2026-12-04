@@ -38,6 +38,12 @@ export const UI_THEME = {
   textSoft: '#9fb0c3', // 玻璃看板正文
   textMid: '#8a97a5', // 设备状态文本
 
+  // ---- 告警等级色「数值唯一源」(P1 ⑤b,2026-11-09)----
+  // 下列令牌(red / redSoft / yellow / greenBright / textFaint)同时承担告警等级色语义:
+  // alarm-panel.js 与 device-panel.js 的「等级 → 令牌」映射已收敛到 config/alarm-palette.js,
+  // 本文件只保留色值本身,渲染层不再各自复制 var(--scada-*) 字面量。
+  // 口径边界:告警等级色与 ISA-101 设备四态状态色(status-palette.js)属不同语义层,
+  // 不得拿二者色值硬对照或强行统一(见 docs/authenticity-params.md §16.5 / §17)。
   // ---- 语义强调色(与产线主题色/状态灯同族)----
   cyan: '#8fd0ff', // 主强调青蓝(在制/能耗/订单号/运行)
   orange: '#ff9a3c', // 暖强调橙(产量/节拍/倒计时/标题点缀)
@@ -59,4 +65,38 @@ export const UI_THEME = {
   font: '"Microsoft YaHei","PingFang SC",sans-serif', // 中文主字体
   mono: 'Consolas,Menlo,monospace', // 等宽数值字体(时间/数字/编号)
   shadow: '0 6px 24px rgba(0,0,0,.45)', // 面板投影(强调层:报警/设备)
+};
+
+// ---------------------------------------------------------------------------
+// 信息栏/监控栏「可读性覆盖层」(2026-11-09 用户点名:两侧栏看不清数据)
+// 作用域仅限 #leftrail / #rightrail —— 不修改上方全局 UI_THEME 令牌,避免牵动
+// 告警等级色(alarm-palette.js)、产线灯三态(line-lamp-palette.js)等已收敛的
+// 独立语义层(见 docs/authenticity-params.md §16.5/§17/§18)。
+// 取证依据:docs/screenshots/ux-perf-before.json —— 两栏 167 个文本节点中
+// 125 个 <12px、43 个对比度 <4.5:1;KPI 面板 clientH 228 / scrollH 405,
+// 面板被 flex 压缩且 overflow:hidden,下半数据被直接裁掉。
+// 本表为栏内字号/底色的唯一数值源,由 src/ui/layout-shell.js 的 buildRailCss()
+// 注入为栏作用域 CSS 变量。
+// ---------------------------------------------------------------------------
+export const RAIL_READABILITY = {
+  // 底色更不透明:压住 3D 屋架/灯带透出,避免文字压在复杂纹理上
+  bg: 'rgba(10,14,20,.94)',
+  bgCard: 'rgba(22,31,44,.90)',
+  bgCardSoft: 'rgba(22,31,44,.82)',
+  bgPlot: 'rgba(14,20,30,.92)',
+  bgInput: 'rgba(14,20,30,.94)',
+  line: 'rgba(140,180,235,.42)',
+  // 弱文字提到 AA(≥4.5:1)以上;实测新底色合成后 textFaint ≈ 9.9:1
+  text: '#dbe6f2',
+  textDim: '#c4d4e6',
+  textDim2: '#b6c9de',
+  textFaint: '#a8bdd4',
+  // 字号:正文 13px / 标题 15px / 大数值 22px / 仪表 18px / 单位 13px
+  fsBody: '13px',
+  fsTitle: '15px',
+  fsNum: '22px',
+  fsMeter: '18px',
+  fsUnit: '13px',
+  // Canvas 2D 自绘曲线不支持 CSS 变量,刻度字号由此键直供(11px 适配 26~30px 标签区)
+  fsCanvas: '11px',
 };

@@ -45,9 +45,11 @@ section('配置归一');
 section('徽章系统状态机(node 无 DOM)');
 {
   const roots = new Map();
+  // M2 P2-6:夹具色值改用 §3.3 权威值(本组只验状态机流转,不验色值),
+  // 避免后人把旧绿/旧灰误读为设备四态色残留。
   const states = new Map([
-    ['cutting', { cls: 'run', text: '运行中', color: '#5ad06a' }],
-    ['furnace', { cls: 'idle', text: '待机', color: '#8a97a5' }],
+    ['cutting', { cls: 'run', text: '运行中', color: '#8a95a3' }],
+    ['furnace', { cls: 'idle', text: '待机', color: '#8a95a3' }],
     ['loading', null],
   ]);
   const sys = createDeviceBadgeSystem({

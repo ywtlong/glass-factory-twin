@@ -1,19 +1,20 @@
 // 桥式起重机/行车(T-094,质量巡检第 9 项 · 真实性改进)
-// 依据(Web 搜索 2026-08-07):玻璃加工厂 2 吨 FEM 标准单梁行车"主要用于搬运
+// 依据(Web 搜索 2026-08-07):玻璃加工厂 2 吨 FEM 标准双梁行车"主要用于搬运
 // 大型玻璃板(3×6m 原片,5~19mm 厚),可配备真空吸盘等专用起重工具,确保精确
 // 搬运、减少玻璃破损,在切割、磨边和回火过程中的玻璃运输中起关键作用";
-// 久久厂房网"行车=桥式起重机,横跨厂房两侧轨道的核心起重设备,单梁结构适用
-// 轻型厂房,轨道与厂房柱距精准匹配"。
-// 结构(1:1 简化建模,去品牌化):承轨梁 + 钢轨沿厂房长轴 X 两侧(z=±CRANE.track.z,
-// y=CRANE.track.y 标高,位于管线桥架上方、屋架下弦下方);大车桥架 = 端梁×2(主梁
-// 两端沿 X 短梁 + 行走轮×4 骑轨)+ 主梁×1(沿 Z 跨两轨道);小车沿主梁微动;
-// 电动葫芦(卷筒+电机)钢丝绳×2 吊真空吸盘吊具(横担 + 吸盘阵列 + 真空泵箱)。
+// 久久厂房网"行车=桥式起重机,横跨厂房两侧轨道的核心起重设备,轨道与厂房柱距
+// 精准匹配"。
+// 结构(1:1 简化建模,去品牌化):牛腿承轨(承轨梁 + 钢轨沿厂房谷线钢柱 z=±20 内侧
+// z=±CRANE.track.z 铺设,由每根谷线钢柱上的牛腿 corbel 支承,非悬浮);大车桥架 =
+// 端梁×2(连接双主梁 + 行走轮×4 骑轨)+ 主梁×2(双梁,沿 X 平行、沿 Z 跨两轨道);
+// 小车沿主梁(双梁顶)微动;电动葫芦(卷筒+电机)钢丝绳×2 吊真空吸盘吊具(横担 +
+// 吸盘阵列 + 真空泵箱)。
 // 动画:大车沿 X 往复(切割线上料端 x0 ⇄ 钢化线东检修区 x1),吊具在两端点
 // "低位抓/放原片"、中段"高位走行",小车沿主梁缓慢微动 —— 原片吊运 + 设备
 // 检修的工艺叙事;相位计算走 craneCycle 纯函数(node 可测,与 main.js 共用防漂移)。
 // 定位:厂房级可动设施(与工矿灯/桥架同级),不进可点击设备清单(DEVICE_DEFS)。
 import * as THREE from 'three';
-import { CRANE } from '../../config/factory-layout.js';
+import { CRANE, BUILDING, SITE } from '../../config/factory-layout.js';
 
 // ---------- smoothstep(段内平滑插值,消除端点/中段切换跳变) ----------
 function ss(x) {
@@ -74,13 +75,31 @@ function createMaterials() {
   };
 }
 
-// ---------- ① 承轨梁 + 轨道(沿厂房长轴 X,z=±track.z 两侧) ----------
+// ---------- ① 牛腿承轨:承轨梁 + 轨道 + 牛腿(沿厂房长轴 X,z=±track.z 两侧) ----------
+// S4 · L2 ②:原悬浮承轨梁改为牛腿承轨 —— 每根谷线钢柱(z=±20)上设牛腿 corbel,
+//   承轨梁与钢轨置于牛腿顶面(z=±track.z=±19.2,柱内侧 inset),由牛腿支承(非悬浮)。
 function addTrack(scene, mats) {
   const t = CRANE.track;
+  const cb = CRANE.corbel;
   const g = new THREE.Group();
   g.name = '行车承轨梁轨道';
+  // 牛腿 corbel:位于每根谷线钢柱(z=±20)上,沿 X 按柱距 bay 分布(与 BUILDING/SITE 一致)
+  const W = SITE.buildingWidth, bay = BUILDING.bay, colD = BUILDING.column.d;
+  const zc = 20; // 谷线钢柱 z(±zc 两侧)
   for (const s of [-1, 1]) {
-    // 承轨梁(工字梁简化矩形截面,挂柱内侧)
+    for (let x = -W / 2 + bay; x <= W / 2 - bay + 1e-6; x += bay) {
+      // 托板(水平,支承承轨梁底部;外端接柱内面,投影 proj 向内)
+      const shelf = mesh(new THREE.BoxGeometry(cb.w, cb.h, cb.proj), mats.endbeam, { receiveShadow: true });
+      shelf.name = '行车牛腿';
+      shelf.position.set(x, t.y - cb.h / 2, s * (zc - colD / 2 - cb.proj / 2));
+      g.add(shelf);
+      // 腹板(竖,贴柱内面,连柱与托板,呈 L 形牛腿)
+      const web = mesh(new THREE.BoxGeometry(cb.w, cb.webH, cb.webT), mats.endbeam, { receiveShadow: true });
+      web.name = '行车牛腿腹板';
+      web.position.set(x, t.y - cb.h / 2 + cb.webH / 2, s * (zc - colD / 2 - cb.webT / 2));
+      g.add(web);
+    }
+    // 承轨梁(工字梁简化矩形截面,沿 X 通长,坐牛腿顶面)
     const beam = mesh(new THREE.BoxGeometry(t.len, t.h, t.w), mats.endbeam, { receiveShadow: true });
     beam.name = '行车承轨梁';
     beam.position.set(0, t.y + t.h / 2, s * t.z);
@@ -99,8 +118,9 @@ function addTrack(scene, mats) {
 function addHoistTrolley(parent, mats) {
   const g = new THREE.Group();
   g.name = '小车电动葫芦';
-  // 小车走行架(主梁下翼缘吊挂)
-  const truck = mesh(new THREE.BoxGeometry(0.34, 0.14, 0.9), mats.endbeam);
+  // 小车走行架(跨双主梁,骑顶行走;沿 X 跨度 = 双梁间距 + 主梁宽 + 余量)
+  const spanX = CRANE.girder.gap + 2 * CRANE.girder.w + 0.3;
+  const truck = mesh(new THREE.BoxGeometry(spanX, 0.14, 0.9), mats.endbeam);
   truck.position.y = 0.05;
   g.add(truck);
   // 葫芦电机(卷筒侧)
@@ -160,7 +180,9 @@ function addSuctionBeam(parent, mats) {
   return g;
 }
 
-// ---------- ④ 大车桥架(端梁×2 + 行走轮×4 + 主梁 + 小车葫芦绳索吊具) ----------
+// ---------- ④ 大车桥架(双主梁 + 端梁×2 + 行走轮×4 + 小车葫芦绳索吊具) ----------
+// S4 · L2 ②:主梁单 → 双(双梁行车)。两主梁沿 X 平行、间距 gap,端梁×2 连接,
+//   行走轮×4 位于四角骑双轨(z=±track.z);小车跨双梁顶微动。
 // 返回 { carriage, trolley, hoist, ropeL, ropeR } 关节:
 //   carriage 整体沿 X 移动(大车行走);trolley 沿主梁 Z 微动;hoist 沿 Y 升降(绳长);
 //   ropeL/ropeR 钢丝绳(scale.y + position.y 由 main.js 按绳长同步,顶固定底随吊具)。
@@ -172,29 +194,33 @@ function buildCarriage(scene, mats) {
   const g = new THREE.Group();
   g.name = '行车大车桥架';
   g.position.y = t.y; // 桥架底面 = 轨道标高(端梁骑轨)
-  // 主梁(沿 Z 跨两轨道,工字梁简化矩形截面)
-  const girder = mesh(new THREE.BoxGeometry(gd.w, gd.h, t.z * 2), mats.girder, { receiveShadow: true });
-  girder.name = '主梁';
-  girder.position.y = eb.h + gd.h / 2 - 0.05;
-  g.add(girder);
-  // 端梁 ×2(主梁两端沿 X 短梁)+ 行走轮 ×4(骑轨道)
+  const gx = gd.gap / 2; // 双主梁半间距(沿 X)
+  // 双主梁(沿 Z 跨两轨,两根平行,间距 gap 沿 X)
+  for (const sx of [-1, 1]) {
+    const girder = mesh(new THREE.BoxGeometry(gd.w, gd.h, t.z * 2), mats.girder, { receiveShadow: true });
+    girder.name = '主梁';
+    girder.position.set(sx * gx, eb.h + gd.h / 2 - 0.05, 0);
+    g.add(girder);
+  }
+  // 端梁 ×2(主梁两端沿 Z,连接双主梁)+ 行走轮 ×4(四角骑轨)
+  const endBeamLen = gd.gap + 2 * gd.w;
   for (const s of [-1, 1]) {
-    const ebMesh = mesh(new THREE.BoxGeometry(eb.len, eb.h, 0.24), mats.endbeam, { receiveShadow: true });
+    const ebMesh = mesh(new THREE.BoxGeometry(endBeamLen, eb.h, eb.w), mats.endbeam, { receiveShadow: true });
     ebMesh.name = '端梁';
     ebMesh.position.set(0, eb.h / 2 - 0.05, s * t.z);
     g.add(ebMesh);
-    for (const sx of [-1, 1]) {
+    for (const cx of [-1, 1]) {
       const wheel = mesh(new THREE.CylinderGeometry(wl.r, wl.r, wl.w, 14), mats.rail);
       wheel.name = '行走轮';
       wheel.rotation.z = Math.PI / 2; // 轴向 X(沿轨道滚动)
-      wheel.position.set(sx * (eb.len / 2 - 0.18), 0, s * t.z);
+      wheel.position.set(cx * gx, 0, s * t.z);
       g.add(wheel);
     }
   }
-  // 小车(沿主梁 Z 微动):葫芦 + 绳索 + 吊具
+  // 小车(沿主梁 Z 微动):葫芦 + 绳索 + 吊具(双梁:小车跨两主梁,骑顶行走)
   const trolley = new THREE.Group();
   trolley.name = '行车小车';
-  trolley.position.y = eb.h + gd.h - 0.05; // 挂主梁下翼缘
+  trolley.position.y = eb.h + gd.h - 0.05; // 挂主梁顶面
   g.add(trolley);
   addHoistTrolley(trolley, mats);
   // 钢丝绳 ×2(x=±ropeX 对称,顶端固定绳顶 y,底端随吊具)

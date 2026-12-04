@@ -44,9 +44,16 @@ export const STATE_LOC = {
   FINISHED: '成品区',
 };
 
-// 工位键 → 中文名(与 T-041 工位序列 key 对应:igpress/glue/lamroom/vacpress)
+// 工位键 → 中文名(与 T-041 工位序列 key 对应;A2 第 5 轮中空线全线 8 站时序化,
+// 补西半段 6 站名 —— 片级追踪在除膜/立洗/灯检/铝框装配/丁基胶/翻转均可落位)
 export const STATION_NAME = {
+  defilm: 'Low-E 除膜机',
+  vwash: '立式清洗干燥',
+  iglight: '灯检定位台',
+  spacer: '铝框装配台',
+  butylcoat: '丁基胶涂布机',
   igpress: '合片压合机',
+  igflip: '中空线翻转台',
   glue: '自动打胶机',
   lamroom: '合片室',
   vacpress: '真空辊压机',
@@ -60,6 +67,12 @@ export const STATION_NAME = {
 //   · 其余状态:STATE_LOC 基础映射。
 export function locOf(piece, cfg = SIM) {
   if (!piece) return '-';
+  // A3 第 1 轮:报废片位置 = 报废区(待清运)—— 报废后状态冻结在报废时工位,
+  //   若仍显示工序位置会与"已退出流转"的状态机事实矛盾(追踪一致性)。
+  //   位置文本带上报废原因摘要,让"为什么在这"可指认。
+  if (piece.scrapped) {
+    return `报废区(待清运)${piece.scrapReason ? ' · ' + piece.scrapReason : ''}`;
+  }
   // 钢化细分(段边界与 T-040 temper.furnace/quench 同源;链速读钢化线链第一段)
   if (piece.state === 'TEMPERING') {
     const tf = cfg.temper;
@@ -93,23 +106,35 @@ export function queryPieces(flow, mode, key) {
     } else if (mode === 'piece') {
       if (p.id === key) { out.push(p); break; } // 编号唯一,命中即止
     } else if (mode === 'all') {
-      if (p.state !== 'FINISHED') out.push(p);
+      // A3 第 1 轮:报废片**退出流转**(不计在制/完工/投料单位)→ 不进"全部在制"
+      //   追踪(与 glass-sim.stats() 的 wip 口径一致:总片−完工−报废);按编号/批次
+      //   定向追踪仍可见(报废是重要事实,定向查询必须能查到"它已报废、在报废区")
+      if (p.state !== 'FINISHED' && !p.scrapped) out.push(p);
     }
   }
   return out;
 }
 
 // 单片 → 追踪行(派生:编号/状态/位置/阶段进度,纯函数)
+// A3 第 1 轮:补 scrap(是否已报废)/ reworkCount(返工次数)—— 面板可标注
+//   "返工 ×1""已报废",与片级 history 一致(历史含 rework 记录即发生过返工)
+// A3 第 2 轮:报废片展示口径 —— stateName = "已报废"(state 键仍为原工序键,
+//   状态机历史语义不动,只改**展示名**);progress = 1(报废即终态,不再推进,
+//   进度条停在中间会让人误以为"还在加工")。
 export function pieceRow(p, cfg = SIM) {
-  const dur = cfg.stageDuration[p.state] || 0;
+  const scrapped = !!p.scrapped;
+  const dur = scrapped ? 0 : cfg.stageDuration[p.state] || 0;
   return {
     id: p.id,
     orderId: p.orderId || '-',
     state: p.state,
-    stateName: p.stateName,
+    stateName: scrapped ? '已报废' : p.stateName,
     loc: locOf(p, cfg),
-    progress: dur > 0 ? Math.min(1, p.stateT / dur) : 1, // 阶段进度 0..1(成品/终态 = 1)
+    progress: scrapped ? 1 : dur > 0 ? Math.min(1, p.stateT / dur) : 1, // 阶段进度 0..1(成品/报废/终态 = 1)
     finished: p.state === 'FINISHED',
+    scrap: scrapped,
+    reworkCount: p.reworkCount || 0,
+    degraded: !!p.degraded,
   };
 }
 

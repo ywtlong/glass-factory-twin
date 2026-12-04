@@ -11,13 +11,15 @@
 // 与 T-14x 物流流向层、T-175~T-178 介质管网层互补。
 // 设计:
 //  ① 纯几何增量(配置 VENT + 本模块),UI 零改动,设备表 25 台零漂移;
-//  ② 屋顶通风器坐屋脊(z=0,y=17)、墙面排风扇挂高墙(y≈11)、钢化炉排气筒穿屋面伸出,
+//  ② 屋顶通风器坐各屋脊线(z∈ROOF.ridgeZs,y=17)、墙面排风扇挂高墙(y≈11)、钢化炉排气筒穿屋面伸出,
 //     均为合法高空结构,零新增地面足迹、不穿产线/AGV 通道;
 //  ③ DOM 缺失返回 group 兜底(node 冒烟安全),标识用 CanvasTexture(Sprite 始终朝向相机);
 //  ④ 所有构件 userData.diagram 标记(且名称含"屋面/风口/风管"token)→ pick-identify
 //     识别为"通风与排烟系统(示意)"而非漂浮,场景普查亦豁免漂浮误报。
 import * as THREE from 'three';
 import { makeLabelSprite } from './label-sprite.js';
+// 屋盖剖面统一事实源(S4 · L2 多跨):通风器落位于各屋脊线
+import { ROOF } from '../factory/roof-profile.js';
 
 // ---------- 配置归一化(防御非法/残缺配置,冒烟/探针共用防漂移) ----------
 export function normalizeVentSystem(cfg) {
@@ -26,7 +28,13 @@ export function normalizeVentSystem(cfg) {
   const ridge = o.ridge && typeof o.ridge === 'object'
     ? {
         y: Number.isFinite(o.ridge.y) && o.ridge.y > 0 ? o.ridge.y : 17,
-        z: Number.isFinite(o.ridge.z) ? o.ridge.z : 0,
+        z: Number.isFinite(o.ridge.z) ? o.ridge.z : (ROOF.ridgeZs[0] != null ? ROOF.ridgeZs[0] : 0),
+        // S4 · L2 多跨:脊线数组(缺省回退到 ROOF.ridgeZs)
+        zs: Array.isArray(o.ridge.zs) && o.ridge.zs.length
+          ? o.ridge.zs.filter((v) => Number.isFinite(v))
+          : (Number.isFinite(o.ridge.z)
+            ? [o.ridge.z]
+            : ROOF.ridgeZs.slice()),
         xs: Array.isArray(o.ridge.xs) && o.ridge.xs.length
           ? o.ridge.xs.filter((v) => Number.isFinite(v))
           : [-48, -34, -20, -6, 8, 22, 36, 50],
@@ -35,7 +43,7 @@ export function normalizeVentSystem(cfg) {
         h: Number.isFinite(o.ridge.h) && o.ridge.h > 0 ? o.ridge.h : 0.95,
         louverGap: Number.isFinite(o.ridge.louverGap) ? o.ridge.louverGap : 0.22,
       }
-    : { y: 17, z: 0, xs: [-48, -34, -20, -6, 8, 22, 36, 50], baseW: 3.2, baseD: 1.7, h: 0.95, louverGap: 0.22 };
+    : { y: 17, z: ROOF.ridgeZs[0] || 0, zs: ROOF.ridgeZs.slice(), xs: [-48, -34, -20, -6, 8, 22, 36, 50], baseW: 3.2, baseD: 1.7, h: 0.95, louverGap: 0.22 };
   const wallFans = Array.isArray(o.wallFans)
     ? o.wallFans.filter((d) => d && Number.isFinite(d.x) && Number.isFinite(d.z) && Number.isFinite(d.y))
     : [
@@ -87,12 +95,12 @@ function makeLabel(text, color) {
 }
 
 // ---------- ① 屋脊自然采光通风器(薄型流线型壳体 + FRP 采光防雨板 + 喉口) ----------
-// 坐屋脊(z=ridge.z, y=ridge.y),沿 X 排布;名称含"屋面"token → 场景普查豁免漂浮。
-function addRidgeVent(group, x, cfg, mats, onPart) {
+// 坐屋脊(z=脊线 z, y=ridge.y),沿 X 排布;名称含"屋面"token → 场景普查豁免漂浮。
+function addRidgeVent(group, x, zr, cfg, mats, onPart) {
   const r = cfg.ridge;
   const g = new THREE.Group();
-  g.position.set(x, r.y, r.z);
-  g.name = `屋面通风器-${String(x).replace('-', 'm')}`;
+  g.position.set(x, r.y, zr);
+  g.name = `屋面通风器-z${String(zr).replace('-', 'm')}-x${String(x).replace('-', 'm')}`;
 
   // 基座(镀锌壳体底框)
   const base = mark(new THREE.Mesh(new THREE.BoxGeometry(r.baseW, 0.18, r.baseD), mats.vent));
@@ -261,10 +269,12 @@ export function createVentSystem(scene, rawCfg) {
   let ridgeUnits = 0, wallFans = 0, flues = 0, labels = 0, parts = 0;
   const onPart = () => { parts++; };
 
-  // ① 屋脊自然采光通风器
-  for (const x of cfg.ridge.xs) {
-    addRidgeVent(group, x, cfg, mats, onPart);
-    ridgeUnits++;
+  // ① 屋脊自然采光通风器(各屋脊线均布)
+  for (const zr of cfg.ridge.zs) {
+    for (const x of cfg.ridge.xs) {
+      addRidgeVent(group, x, zr, cfg, mats, onPart);
+      ridgeUnits++;
+    }
   }
 
   // ② 墙面轴流排风扇
@@ -282,7 +292,8 @@ export function createVentSystem(scene, rawCfg) {
     const l1 = makeLabel('屋面通风器', cfg.labelColor);
     if (l1) {
       const rx = cfg.ridge.xs[Math.floor(cfg.ridge.xs.length / 2)] || 0;
-      l1.position.set(rx, cfg.ridge.y + 1.4, cfg.ridge.z);
+      const rz = cfg.ridge.zs[Math.floor(cfg.ridge.zs.length / 2)] || 0;
+      l1.position.set(rx, cfg.ridge.y + 1.4, rz);
       l1.userData.diagram = true; l1.userData.diagramTitle = TITLE; l1.userData.diagramSub = SUB;
       group.add(l1); labels++;
     }

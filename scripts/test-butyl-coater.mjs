@@ -5,8 +5,12 @@
 //         涂布机东端(-35.0)→ 合片压合机西端(-34)留 1.0m 间距(均不侵入相邻设备)——
 //         中空线站序补全 = 除膜→清洗→灯检→铝框装配→丁基胶涂布→合片压合→翻转→打胶→输出固化
 //      ③ butylCycle 纯函数:矩形四边轨迹端点/路径界内/枪头切线朝向/非法配置防御零 NaN
+//      ④ A1 残余(2026-11-07):涂胶速度参数对照 + **弧长参数化真匀速**判据(M5 可证伪)
+//         官方 0~22 m/min 可调(五源互证);旧四段等时长实现长边 52.1/短边 37.1 m/min
+//         与"匀速"矛盾 → 改为按弧长分配相位,四段线速度恒等。
+import fs from 'node:fs';
 import { BUTYLCOAT, SPACER, IGPRESS } from '../src/config/equipment-config.js';
-import { butylCycle } from '../src/factory/equipment/butyl-coater.js';
+import { butylCycle, butylTrack } from '../src/factory/equipment/butyl-coater.js';
 
 let pass = 0;
 let fail = 0;
@@ -44,22 +48,39 @@ ok(west >= spacerEast + 0.3 && east <= pressWest - 0.3, `涂布机 [${west.toFix
 ok(pressWest - east >= 0.5, `涂布机东端 ${east.toFixed(2)} → 合片机西端 ${pressWest} 留 ${(pressWest - east).toFixed(2)}m(涂布完成送合片的转运间距)`);
 ok(pos.z === SPACER.pos.z && pos.z === IGPRESS.pos.z, `与装配台/合片机同 Z 线 z=${pos.z}(全线等高流转,工艺流向沿 X 向东)`);
 
-console.log('③ butylCycle 纯函数(胶枪头绕框四边矩形轨迹匀速涂布)');
+console.log('③ butylCycle 纯函数(胶枪头绕框四边矩形轨迹·弧长参数化匀速涂布)');
 const halfX = work.len / 2 + idle.gunOffset;
 const halfZ = work.wid / 2 + idle.gunOffset;
 const cfg = { cycleDur: idle.cycleDur, halfX, halfZ };
+const tr = butylTrack(cfg);
+const T = tr.cycleDur;
+const dlt = T * 1e-6; // 拐角两侧取样偏移(避开边界浮点歧义)
+const nearPos = (r, x, z) => near(r.px, x, 1e-4) && near(r.pz, z, 1e-4);
 const r0 = butylCycle(0, cfg);
 ok(near(r0.phase, 0), `t=0 相位 0(实际 ${r0.phase})`);
-ok(near(r0.px, -halfX) && near(r0.pz, -halfZ), `起点底边西端 (${r0.px}, ${r0.pz}) = 轨迹 (-${halfX}, -${halfZ})`);
-const r1 = butylCycle(idle.cycleDur / 4, cfg);
-ok(near(r1.px, halfX) && near(r1.pz, -halfZ), `t=cycleDur/4 底边东端 (${r1.px}, ${r1.pz})(实际半长 ${halfX})`);
-ok(near(r1.ry, Math.PI / 2), `底边沿 +X 行进,枪头朝向 ry=π/2(实际 ${r1.ry.toFixed(4)})`);
-const r2 = butylCycle(idle.cycleDur / 2, cfg);
-ok(near(r2.px, halfX) && near(r2.pz, halfZ), `t=cycleDur/2 右上角 (${r2.px}, ${r2.pz})`);
-ok(near(r2.ry, -Math.PI / 2), `进入顶边沿 -X 行进,枪头朝向 ry=-π/2(实际 ${r2.ry.toFixed(4)})`);
-const r3 = butylCycle(idle.cycleDur * 3 / 4, cfg);
-ok(near(r3.px, -halfX) && near(r3.pz, halfZ), `t=3/4cycleDur 左上角 (${r3.px}, ${r3.pz})`);
-ok(near(r3.ry, Math.PI), `进入左边沿 -Z 行进,枪头朝向 ry=π(实际 ${r3.ry.toFixed(4)})`);
+ok(nearPos(r0, -halfX, -halfZ), `起点底边西端 (${r0.px.toFixed(4)}, ${r0.pz.toFixed(4)})`);
+// 拐角时刻由**累计弧长/周长**派生(单一事实源),不再用等时段 1/4、1/2、3/4
+ok(near(tr.cornerPh[0], 2 * halfX / tr.perimeter) && near(tr.cornerPh[1], 0.5)
+  && near(tr.cornerPh[2], (4 * halfX + 2 * halfZ) / tr.perimeter),
+  `拐角相位由弧长派生 [${tr.cornerPh.slice(0, 3).map((v) => v.toFixed(4)).join(', ')}](旧等时段为 0.25/0.5/0.75)`);
+const c1 = tr.cornerPh[0] * T;
+const c2 = tr.cornerPh[1] * T;
+const c3 = tr.cornerPh[2] * T;
+// 每个拐角**两侧**都验:位置连续 + 朝向按新段切换(强度高于旧版单侧断言)
+const before1 = butylCycle(c1 - dlt, cfg);
+const after1 = butylCycle(c1 + dlt, cfg);
+ok(nearPos(before1, halfX, -halfZ) && near(before1.ry, Math.PI / 2), `底边东端前:底边沿 +X,ry=π/2`);
+ok(nearPos(after1, halfX, -halfZ) && near(after1.ry, 0), `底边东端后:转入右边沿 +Z,ry=0`);
+const before2 = butylCycle(c2 - dlt, cfg);
+const after2 = butylCycle(c2 + dlt, cfg);
+ok(nearPos(before2, halfX, halfZ) && near(before2.ry, 0), `右上角前:右边沿 +Z,ry=0`);
+ok(nearPos(after2, halfX, halfZ) && near(after2.ry, -Math.PI / 2), `右上角后:转入顶边沿 -X,ry=-π/2`);
+const before3 = butylCycle(c3 - dlt, cfg);
+const after3 = butylCycle(c3 + dlt, cfg);
+ok(nearPos(before3, -halfX, halfZ) && near(before3.ry, -Math.PI / 2), `左上角前:顶边沿 -X,ry=-π/2`);
+ok(nearPos(after3, -halfX, halfZ) && near(after3.ry, Math.PI), `左上角后:转入左边沿 -Z,ry=π`);
+const rEnd = butylCycle(T - dlt, cfg);
+ok(nearPos(rEnd, -halfX, -halfZ), `一圈末端回到起点 (${rEnd.px.toFixed(4)}, ${rEnd.pz.toFixed(4)})(轨迹闭合)`);
 // 全周期路径界内 + 无 NaN(100 步网格采样)
 let inBound = true;
 let nanFree = true;
@@ -81,10 +102,49 @@ const neg = butylCycle(-2, cfg);
 ok(neg.phase >= 0 && neg.phase < 1 && Number.isFinite(neg.px), `负时间 t=-2 相位归一 0..1(实际 ${neg.phase})`);
 const noCfg = butylCycle(5, null);
 ok(Number.isFinite(noCfg.px) && Number.isFinite(noCfg.pz), `缺省配置(null)回退默认且零 NaN`);
-// 相位单调性(匀速涂布:0.25→0.5 之间相位递增)
 const pA = butylCycle(idle.cycleDur * 0.3, cfg).phase;
 const pB = butylCycle(idle.cycleDur * 0.45, cfg).phase;
 ok(pB > pA, `匀速涂布:相位 0.3→0.45 递增(${pA} → ${pB})`);
+
+console.log('④ A1 残余:涂胶速度参数对照 + 弧长匀速可证伪判据(M5/M2)');
+// M1 参数对照断言(非仅存在性):官方区间 + 五源出处 + 有意偏离声明
+const sp = BUTYLCOAT.spec;
+ok(sp.coatSpeedMinMPerMin === 0 && sp.coatSpeedMaxMPerMin === 22,
+  `官方涂胶速度区间登记 ${sp.coatSpeedMinMPerMin}~${sp.coatSpeedMaxMPerMin} m/min(五源互证,订正原 10~22 无出处下界)`);
+const srcCount = ['贝佳', '麦克玛', '天翔', '明达', '昌盛'].filter((v) => sp.coatSpeedSource.includes(v)).length;
+ok(srcCount === 5, `出处可追溯:5 家独立厂商参数页(实际 ${srcCount})`);
+ok(/演示压缩/.test(sp.coatSpeedDemoNote) && /不上面板|不作为真值/.test(sp.coatSpeedDemoNote),
+  '有意偏离已如实声明:演示压缩 + 不得把演示口径挂面板当真值(A4 第 7 轮纪律)');
+// M5 可证伪判据:四段各自内部线速度恒等 = 周长/T(误差 < 1e-9)
+const segSpeeds = [];
+for (let k = 0; k < 4; k++) {
+  const t0 = (k === 0 ? 0 : tr.cornerPh[k - 1]) * T;
+  const t1 = tr.cornerPh[k] * T;
+  const p0 = butylCycle(t0 + (t1 - t0) * 0.25, cfg);
+  const p1 = butylCycle(t0 + (t1 - t0) * 0.75, cfg);
+  segSpeeds.push(Math.hypot(p1.px - p0.px, p1.pz - p0.pz) / ((t1 - t0) * 0.5));
+}
+const uniform = segSpeeds.every((v) => Math.abs(v - tr.speedMs) < 1e-9)
+  && Math.max(...segSpeeds) - Math.min(...segSpeeds) < 1e-9;
+ok(uniform, `四段线速度恒等 ${segSpeeds.map((v) => v.toFixed(6)).join('/')} m/s = 周长/T ${tr.speedMs.toFixed(6)}(差 ${(Math.max(...segSpeeds) - Math.min(...segSpeeds)).toExponential(2)})`);
+ok(near(tr.perimeter, 4 * (halfX + halfZ)) && near(tr.speedMs, tr.perimeter / T),
+  `周长 ${tr.perimeter.toFixed(3)}m / ${T}s → ${tr.speedMPerMin.toFixed(2)} m/min(单一事实源派生)`);
+// M2 证伪对照:复刻旧"四段等时长"实现 → 长边/短边速度必然不等,证明本节判据能抓出旧缺陷
+const oldLong = (2 * halfX / (T / 4)) * 60;
+const oldShort = (2 * halfZ / (T / 4)) * 60;
+ok(Math.abs(oldLong - oldShort) > 10,
+  `证伪对照:旧等时长实现长边 ${oldLong.toFixed(1)} ≠ 短边 ${oldShort.toFixed(1)} m/min(差 ${(oldLong - oldShort).toFixed(1)},判据可抓出缺陷)`);
+ok(Math.abs(segSpeeds[0] * 60 - segSpeeds[1] * 60) < 1e-9,
+  '新实现长边/短边线速度之差 = 0(旧缺陷已消除)');
+// 演示工作点属有意偏离:高于官方上限但不得冒充符合,也不得面板化
+ok(tr.speedMPerMin > sp.coatSpeedMaxMPerMin && tr.speedMPerMin > 40 && tr.speedMPerMin < 50,
+  `演示线速 ${tr.speedMPerMin.toFixed(2)} m/min > 官方上限 ${sp.coatSpeedMaxMPerMin}(有意偏离,约 ${(tr.speedMPerMin / sp.coatSpeedMaxMPerMin).toFixed(2)}×)`);
+const mainSrc = fs.readFileSync('src/main.js', 'utf8');
+const butylBlock = mainSrc.slice(mainSrc.indexOf('butylcoat: { active: true'), mainSrc.indexOf('molsieve: { active: true'));
+ok(!/coatSpeed|涂胶速度/.test(butylBlock), '采集器未把演示线速挂上监控面板(防把演示口径当真值)');
+const monSrc = fs.readFileSync('src/data/device-monitor.js', 'utf8');
+const monButyl = monSrc.slice(monSrc.indexOf('butylcoat: {'), monSrc.indexOf('molsieve: {'));
+ok(!/coatSpeed|涂胶速度/.test(monButyl), '面板 butylcoat 段未新增涂胶速度行(零面板改动)');
 
 console.log(`\n结果:${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

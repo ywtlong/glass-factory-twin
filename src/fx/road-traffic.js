@@ -28,6 +28,7 @@
 // 落点立管/杆件/桩柱 minY≈0.1 防场景普查漂浮误报;DOM 缺失返回 group 兜底。
 // ----------------------------------------------------------------------------
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'; // 导向箭头整段预合并(减 drawCall)
 
 // ---------- 配置归一化(防御非法/残缺配置,冒烟/探针共用防漂移) ----------
 export function normalizeRoadTraffic(cfg) {
@@ -302,6 +303,20 @@ function makeTruckSlotTexture() {
   return tex;
 }
 
+// ---------- 导向箭头方向展开(纯函数,零 THREE/零 DOM,node 可直测) ----------
+// 2026-11-10 修复配套:配置用 'both' 表达双向,旧实现只识别 forward/backward,
+//   sign 取 0 会让箭头三顶点共线(零面积退化,17 个箭头实际不可见)。
+//   本函数是唯一展开口径:'both' → [+1, -1];未知取值 → 丢弃(绝不产出 sign=0)。
+export function arrowSignsOf(arrowDirs) {
+  const out = [];
+  for (const dir of (Array.isArray(arrowDirs) ? arrowDirs : [])) {
+    if (dir === 'forward') out.push(+1);
+    else if (dir === 'backward') out.push(-1);
+    else if (dir === 'both') out.push(+1, -1);
+  }
+  return out;
+}
+
 // ---------- 单条道路(边线 + 中央黄虚线 + 导向箭头) ----------
 function buildMainRoad(group, road, colors) {
   const { start, end, width, edgeColor, centerColor, segLen, gapLen, edgeW, centerW, arrowDirs, arrowSpacing } = road;
@@ -360,36 +375,52 @@ function buildMainRoad(group, road, colors) {
     count++;
   }
   // ③ 导向箭头(沿道路方向,朝 start→end 的等腰三角形,贴地)
+  // 2026-11-10 修复:配置 arrowDirs 用 'both',旧实现只识别 'forward'/'backward',
+  //   sign 落 0 → 三顶点共线退化(零面积,17 个箭头实际不可见)。现支持 'both'
+  //   (双向各一枚),并把全路段箭头预合并为单个 mesh(17+ 箭位 → 1 次 drawCall)。
   const sp = arrowSpacing || 18;
   const arrowCount = Math.floor(len / sp);
   const arrowMat = new THREE.MeshStandardMaterial({
     color: 0xffffff, roughness: 0.6, metalness: 0.05,
   });
+  // 'both' 展开为双向;'forward'/'backward' 单向;其余取值忽略(不再产出退化几何)
+  const arrowSigns = arrowSignsOf(arrowDirs);
+  const arrowGeos = [];
+  let arrowMade = 0;
+  const tmp = new THREE.Object3D();
   for (let i = 0; i < arrowCount; i++) {
     const offset = (i + 0.5) * sp;
     if (offset < 1.5 || offset > len - 1.5) continue;
     const cx = start.x + ux * offset;
     const cz = start.z + uz * offset;
-    for (const dir of (arrowDirs || [])) {
-      const sign = dir === 'forward' ? +1 : dir === 'backward' ? -1 : 0;
-      // 等腰三角形(自定义形状,顶点朝 dir)
+    for (const sign of arrowSigns) {
+      // 等腰三角形(自定义形状,顶点朝行进方向)
       const triShape = new THREE.Shape();
       triShape.moveTo(0.9 * sign, 0);
       triShape.lineTo(-0.5 * sign, 0.55);
       triShape.lineTo(-0.5 * sign, -0.55);
       triShape.closePath();
       const triGeo = new THREE.ShapeGeometry(triShape);
-      const tri = new THREE.Mesh(triGeo, arrowMat);
-      tri.rotation.x = -Math.PI / 2;
-      tri.rotation.z = -Math.atan2(dz, dx) + (sign > 0 ? 0 : Math.PI);
-      tri.position.set(cx, 0.012, cz);
+      tmp.position.set(cx, 0.012, cz);
+      tmp.rotation.set(-Math.PI / 2, 0, -Math.atan2(dz, dx) + (sign > 0 ? 0 : Math.PI));
+      tmp.updateMatrix();
+      triGeo.applyMatrix4(tmp.matrix); // 烘焙进世界坐标,供整段合并
+      arrowGeos.push(triGeo);
+      arrowMade++;
+    }
+  }
+  if (arrowGeos.length) {
+    const merged = mergeGeometries(arrowGeos, false);
+    for (const g of arrowGeos) g.dispose();
+    if (merged) {
+      const tri = new THREE.Mesh(merged, arrowMat);
       tri.userData.diagram = true;
       tri.userData.diagramTitle = '交通组织(示意)';
       tri.userData.diagramSub = '厂区主干道导向箭头';
       group.add(tri);
-      count++;
     }
   }
+  count += arrowMade; // 计数口径不变:按逻辑箭头数(与 stats 断言兼容)
   return count;
 }
 

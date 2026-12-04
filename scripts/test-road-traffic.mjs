@@ -13,7 +13,7 @@
 //   ⑤ stats 字段完整性 + 数值与设计 100% 匹配;
 //   ⑥ update() 不抛错(道闸 LED 呼吸 0.9+0.5*sin(t*1.2) 24h 示警).
 
-import { normalizeRoadTraffic, createRoadTraffic } from '../src/fx/road-traffic.js';
+import { normalizeRoadTraffic, createRoadTraffic, arrowSignsOf } from '../src/fx/road-traffic.js';
 import { ROADTRAFFIC } from '../src/config/factory-layout.js';
 
 let pass = 0, fail = 0;
@@ -23,6 +23,27 @@ function ok(cond, msg) {
 }
 
 console.log('=== T-195 厂区道路与交通组织可视化系统 冒烟测试 ===');
+
+// --- ⓪ 导向箭头方向展开(2026-11-10:配置用 both,旧实现产出零面积退化几何) ---
+console.log('— ⓪ 导向箭头方向展开(纯函数,node 可测) —');
+{
+  const both = arrowSignsOf(['both']);
+  ok(both.length === 2 && both[0] === 1 && both[1] === -1,
+    `'both' 展开为双向 [+1,-1],实际 [${both.join(',')}]`);
+  ok(!both.includes(0), "'both' 不含 sign=0(旧实现在此处产出共线退化三角形)");
+  ok(JSON.stringify(arrowSignsOf(['forward'])) === '[1]', "'forward' → [+1]");
+  ok(JSON.stringify(arrowSignsOf(['backward'])) === '[-1]', "'backward' → [-1]");
+  ok(arrowSignsOf(['whatever']).length === 0, '未知方向取值被丢弃(不产出几何)');
+  ok(arrowSignsOf(null).length === 0 && arrowSignsOf('both').length === 0,
+    '非数组输入(含字符串 both)安全返回空');
+  // 反向自证:用旧实现的 sign 推导方式对同一配置求值,必须得到退化值 0
+  const legacySign = (dir) => (dir === 'forward' ? +1 : dir === 'backward' ? -1 : 0);
+  ok(legacySign('both') === 0, '反向自证:旧实现 sign(both)=0(证明判据有区分能力)');
+  // 配置侧回归:三条主干道都用 both,展开后每段必须各有 2 枚箭头(不再 0 枚可见)
+  for (const r of ROADTRAFFIC.mainRoads) {
+    ok(arrowSignsOf(r.arrowDirs).length === 2, `主干道 ${r.id} 展开出 2 个方向`);
+  }
+}
 
 // --- ① 归一化 ---
 console.log('— ① 归一化(防御非法/残缺配置) —');

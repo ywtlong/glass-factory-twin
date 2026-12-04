@@ -4,6 +4,8 @@
 //      ② 旋转激光雷达(T-028 升级:车头顶部立式雷达筒 + 筒身竖向透光窗×3 +
 //         顶部旋转扫描头 + 绿色激光扫描束,持续旋转扫射,激光导航定位);
 //      ③ 前部门架 + 升降货叉(两叉沿 X 前伸,叉架沿门架导轨升降;
+//         MP-17:货叉根部横置**间距调节丝杠**(丝杠 + 双导杆 + 驱动电机 + 螺母滑块,
+//         按托盘开档微调双叉跨距);
 //         负载 = 川字木托盘(T-028)+ 玻璃片垛(纸垫分隔 + L 形端部护角 +
 //         垛顶护板)+ 前缘立式玻璃挡架(T-028,防玻璃前滑));
 //      ④ 后部三色指示灯柱(绿/黄/红)+ 前端蓝色运行灯(自发光);
@@ -17,6 +19,18 @@
 //      joints.beam 激光束材质(脉动)、joints.fork 货叉架(沿导轨升降)、
 //      joints.drives[2] 驱动轮(滚动)、joints.casters[4] 万向轮组(转向)、
 //      joints.lampG 绿色指示灯(脉动)、joints.frontLights[2] 蓝色运行灯材质(闪烁);
+//      MP-17:joints.forkSpacing 货叉间距调节丝杠组{root,screw,nuts,tines}、
+//      joints.beacon 车载警示灯条{root,lenses,rearLamp}。
+// 官方依据(MP-17,U-13 溯源 docs/modeling-provenance.md §3.2#17):
+//   货叉间距调节丝杠 —— 专利 CN201820887432"货叉装置包括安装座…各货叉沿左右方向导向
+//   移动装配在安装座上…**丝杠驱动机构**包括转动装配在安装座上的**丝杠**,各货叉上设与
+//   相应丝杠螺旋转动装配的**螺纹孔**;还包括与丝杠一端连接的**驱动电机**;还包括引导
+//   货叉导向移动的**导向装置**";专利 CN112723252A"第一/第二货叉可滑动地支撑在一对
+//   **导杆**上(滑套卡接配合)";Global AGV L12"free forks that can be **adjusted
+//   according to pallet size**(Fork outside distance 570/680mm)"。
+//   车载警示灯条 —— Global AGV L12 标配"**Red spot**(倒车警示)/ **Blue spot**(前进
+//   警示)/ Warning signals (light and sound) — located on both sides and **top** of
+//   the AGV";Skybridge R5-B2"**Light warning** ● 灯光警示 + Voice broadcast ● 语音播报"。
 //      巡线/雷达/货叉/灯效待机动画已内嵌设备自管(T-035),供 T-042 路径规划按名取关节。
 import * as THREE from 'three';
 import { AGV } from '../../config/equipment-config.js';
@@ -108,6 +122,11 @@ function createMaterials(livery) {
     tine: paintedMetal({ color: d.fork.tine, roughness: 0.55 }),
     carriage: paintedMetal({ color: d.fork.carriage, roughness: 0.5 }),
     stem: brushedMetal({ color: d.fork.stem }),
+    // MP-17:货叉间距调节丝杠(不锈钢丝杠/导杆 + 深钢灰螺母 + 电机壳)与警示灯条灯壳
+    spacingSteel: brushedMetal({ color: d.spacing.color }),
+    spacingNut: paintedMetal({ color: d.spacing.nut, roughness: 0.5 }),
+    spacingMotor: paintedMetal({ color: d.spacing.motor, roughness: 0.45 }),
+    beaconHousing: paintedMetal({ color: d.beacon.housing, roughness: 0.45 }),
     pallet: new THREE.MeshStandardMaterial({ color: d.load.pallet.color, roughness: 0.85 }),
     // 玻璃垛:高光玻璃(半透明,展示成品玻璃质感)
     glass: glassMaterial({ color: d.load.glass.color, opacity: 0.55 }),
@@ -312,7 +331,8 @@ function addLidar(group, mats) {
   });
   head.add(disc);
   // 扫描头边缘透光缝(深色细环,增强"旋转扫描"观感)
-  const slit = mesh(new THREE.TorusGeometry(l.headR + 0.005, 0.006, 8, 24), mats.radar, {
+  // 2026-11-10 减面:8×24(384)→ 6×14(168);细环直径仅 ~0.2m,分段差不可辨
+  const slit = mesh(new THREE.TorusGeometry(l.headR + 0.005, 0.006, 6, 14), mats.radar, {
     castShadow: false,
   });
   head.add(slit);
@@ -327,6 +347,107 @@ function addLidar(group, mats) {
   g.add(head);
   group.add(g);
   return { head, beam };
+}
+
+// ---------- 货叉间距调节丝杠(MP-17,U-13 溯源 §3.2#17,台账 docs/modeling-provenance.md) ----------
+// 官方依据:专利 CN201820887432"货叉装置包括安装座…各货叉沿左右方向导向移动装配在
+//   安装座上…**丝杠驱动机构**包括转动装配在安装座上的**丝杠**,各货叉上设置有与相应
+//   丝杠螺旋转动装配的**螺纹孔**";"还包括与丝杠一端连接以驱动丝杠转动的**驱动电机**";
+//   "还包括…用于**引导货叉进行导向移动的导向装置**";专利 CN112723252A"第一/第二货叉
+//   可滑动地支撑在一对**导杆**上,上下端分别有**滑套**";Global AGV L12"free forks
+//   that can be **adjusted according to pallet size**(Fork opening 570/680mm)"。
+// 形态:货叉根部横置丝杠(沿 Z)+ 双导杆(导向)+ 驱动电机/联轴器 + 两侧螺母滑块
+//   (随跨距调节沿 Z 平移,带动货叉开档变化)。
+function addForkSpacing(carriage, mats, f, tines) {
+  const sp = AGV.spacing;
+  const g = new THREE.Group();
+  g.name = '货叉间距调节丝杠';
+  const y = sp.y;
+  const zHalf = sp.span / 2;
+
+  // ① 丝杠(轴沿 Z,横置于叉架板前侧根部)
+  const screw = mesh(new THREE.CylinderGeometry(sp.screwR, sp.screwR, sp.span, 10), mats.spacingSteel, { castShadow: false });
+  screw.rotation.x = Math.PI / 2; // 轴沿 Z
+  screw.position.set(0.06, y, 0);
+  g.add(screw);
+
+  // ② 双导杆(上下各一,引导货叉导向移动)
+  for (const dy of [1, -1]) {
+    const guide = mesh(new THREE.CylinderGeometry(sp.guideR, sp.guideR, sp.span, 8), mats.spacingSteel, { castShadow: false });
+    guide.rotation.x = Math.PI / 2;
+    guide.position.set(0.06, y + dy * 0.055, 0);
+    g.add(guide);
+  }
+
+  // ③ 驱动电机 + 联轴器(丝杠一端)
+  const motor = mesh(new THREE.BoxGeometry(sp.motorW, sp.motorH, sp.motorD), mats.spacingMotor, { castShadow: false });
+  motor.position.set(0.06, y, zHalf + 0.07);
+  g.add(motor);
+  const coupling = mesh(new THREE.CylinderGeometry(sp.screwR * 0.55, sp.screwR * 0.55, 0.05, 10), mats.spacingSteel, { castShadow: false });
+  coupling.rotation.x = Math.PI / 2;
+  coupling.position.set(0.06, y, zHalf + 0.03);
+  g.add(coupling);
+
+  // ④ 螺母滑块 ×2(货叉根部,随跨距沿 Z 平移)
+  const nuts = [];
+  for (const sz of [-1, 1]) {
+    const nut = mesh(new THREE.BoxGeometry(sp.nutW, sp.nutH, sp.nutD), mats.spacingNut, { castShadow: false });
+    nut.position.set(0.06, y, sz * f.tineZ);
+    g.add(nut);
+    nuts.push(nut);
+  }
+
+  carriage.add(g);
+  return { root: g, screw, nuts, tines };
+}
+
+// ---------- 车载警示灯条(MP-17:顶部灯条 + 车尾倒车灯) ----------
+// 官方依据:Global AGV L12 标配"Red spot(倒车警示)/ Blue spot(前进警示)/
+//   Warning signals (light and sound) — located on both sides and **top** of the AGV";
+//   Skybridge R5-B2"Light warning ● 灯光警示 + Voice broadcast ● 语音播报"。
+// 形态:顶置灯条(灯壳 + 琥珀/蓝交替灯段 ×4 + 端盖 ×2)+ 车尾红色倒车灯。
+function addBeacon(group, mats) {
+  const b = AGV.beacon;
+  const g = new THREE.Group();
+  g.name = '车载警示灯条';
+  const topY = AGV.body.ground + AGV.body.frontH; // 前段顶盖高
+
+  // 灯壳(沿 Z 横置)
+  const housing = mesh(new THREE.BoxGeometry(b.barD, b.barH, b.barLen), mats.beaconHousing, { castShadow: false });
+  housing.position.set(b.x, topY + b.barH / 2 + 0.02, b.z);
+  g.add(housing);
+  // 端盖 ×2
+  for (const sz of [-1, 1]) {
+    const cap = mesh(new THREE.BoxGeometry(b.barD * 1.05, b.barH * 1.1, 0.012), mats.beaconHousing, { castShadow: false });
+    cap.position.set(b.x, topY + b.barH / 2 + 0.02, b.z + sz * (b.barLen / 2 + 0.006));
+    g.add(cap);
+  }
+
+  // 灯段 ×4(琥珀/蓝交替,自发光;主循环交错脉动)
+  const lenses = [];
+  for (let i = 0; i < b.lensN; i++) {
+    const isAmber = i % 2 === 0;
+    const mat = new THREE.MeshStandardMaterial({
+      color: isAmber ? b.amber : b.blue,
+      emissive: isAmber ? b.amber : b.blue,
+      emissiveIntensity: 0.8,
+      roughness: 0.4,
+    });
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(b.lensR, b.lensR, b.barD * 1.02, 10), mat);
+    lens.rotation.z = Math.PI / 2; // 轴沿 X(灯面向侧方可见)
+    lens.position.set(b.x, topY + b.barH / 2 + 0.02, b.z - b.barLen / 2 + (i + 0.5) * (b.barLen / b.lensN));
+    g.add(lens);
+    lenses.push(lens);
+  }
+
+  // 车尾红色倒车灯
+  const rearMat = new THREE.MeshStandardMaterial({ color: b.rear, emissive: b.rear, emissiveIntensity: 0.5, roughness: 0.45 });
+  const rearLamp = new THREE.Mesh(new THREE.SphereGeometry(b.rearR, 12, 10), rearMat);
+  rearLamp.position.set(b.rearX, b.rearY, 0);
+  g.add(rearLamp);
+
+  group.add(g);
+  return { root: g, lenses, rearLamp };
 }
 
 // ---------- ④ 前部门架 + 升降货叉(叉架沿导轨升降,负载随动) ----------
@@ -371,17 +492,22 @@ function addFork(group, mats) {
   carriage.add(stem);
 
   // 货叉 ×2(沿 +X 前伸,承载托盘)
+  const tines = [];
   for (const sz of [-1, 1]) {
     const tine = mesh(new THREE.BoxGeometry(f.tineLen, f.tineT, f.tineW), mats.tine, {
       receiveShadow: true,
     });
     tine.position.set(f.tineLen / 2 + 0.1, -f.tineT / 2, sz * f.tineZ);
     carriage.add(tine);
+    tines.push(tine);
     // 叉尖微翘(薄片,增强真实感)
     const tip = mesh(new THREE.BoxGeometry(0.06, 0.02, f.tineW), mats.tine, { castShadow: false });
     tip.position.set(f.tineLen + 0.11, -f.tineT / 2 + 0.01, sz * f.tineZ);
     carriage.add(tip);
   }
+
+  // MP-17:货叉间距调节丝杠(货叉根部,挂叉架 → 随升降;主循环微调双叉跨距)
+  const spacing = addForkSpacing(carriage, mats, f, tines);
 
   // 负载组(T-042:托盘 + 玻璃垛 + 护板 + 挡架,整体显隐随"取货/放货"动作)
   const loadGroup = new THREE.Group();
@@ -476,7 +602,7 @@ function addFork(group, mats) {
 
   g.add(carriage);
   group.add(g);
-  return { carriage, loadGroup };
+  return { carriage, loadGroup, spacing }; // MP-17:spacing = 货叉间距调节丝杠组
 }
 
 // ---------- ⑤ 指示灯(后部三色灯柱 + 前端蓝色运行灯) ----------
@@ -539,8 +665,9 @@ export function createAgv(scene, opts = {}) {
   addChassis(root, mats);
   const { drives, casters } = addWheels(root, mats);
   const { head: radar, beam } = addLidar(root, mats);
-  const { carriage: fork, loadGroup } = addFork(root, mats);
+  const { carriage: fork, loadGroup, spacing } = addFork(root, mats);
   const { lampG, frontLights } = addLamps(root, mats);
+  const beacon = addBeacon(root, mats); // MP-17:车载警示灯条(顶部)
 
   // T-035 骨骼封装:登记关节(供 M4 仿真按名取关节做工艺动画)
   eq.reg('radar', radar); // 雷达扫描头(绕 Y 旋转)
@@ -551,6 +678,9 @@ export function createAgv(scene, opts = {}) {
   eq.reg('casters', casters); // 万向支撑轮组 ×4(绕 Y 转向)
   eq.reg('lampG', lampG); // 绿色运行灯(脉动)
   eq.reg('frontLights', frontLights); // 蓝色运行灯材质 ×2(闪烁)
+  // MP-17:货叉间距调节丝杠 + 车载警示灯条
+  eq.reg('forkSpacing', spacing); // 丝杠组 {root, screw, nuts, tines}(螺母随跨距平移)
+  eq.reg('beacon', beacon); // 车载警示灯条 {root, lenses, rearLamp}(灯段交错脉动)
 
   eq.at(pos.x, 0, pos.z, pos.ry || 0);
 
@@ -576,6 +706,29 @@ export function createAgv(scene, opts = {}) {
     frontLights.forEach((m) => {
       m.emissiveIntensity = 1.2 + 0.8 * Math.sin(t * av.blink); // 蓝色运行灯闪烁
     });
+    // MP-17:货叉间距丝杠微调(按托盘开档调整双叉跨距;演示为慢速微调)
+    if (spacing) {
+      const sid = AGV.spacingIdle;
+      const tri = ((t % sid.adjustDur) + sid.adjustDur) % sid.adjustDur / sid.adjustDur;
+      const triW = tri < 0.5 ? tri * 2 : (1 - tri) * 2; // 0..1..0 三角波
+      const dz = triW * sid.adjustAmp;
+      spacing.screw.rotation.y = t * 1.6; // 丝杠自转(轴沿 Z → 绕局部 Y)
+      spacing.nuts.forEach((nut, i) => {
+        const s = i === 0 ? -1 : 1;
+        nut.position.z = s * (AGV.fork.tineZ - sid.adjustAmp / 2 + dz);
+      });
+      spacing.tines.forEach((tine, i) => {
+        const s = i === 0 ? -1 : 1; // tines[0] 位于 -Z
+        tine.position.z = s * (AGV.fork.tineZ - sid.adjustAmp / 2 + dz);
+      });
+    }
+    // MP-17:车载警示灯条(琥珀/蓝灯段交错脉动)+ 车尾倒车灯呼吸
+    if (beacon) {
+      for (let i = 0; i < beacon.lenses.length; i++) {
+        beacon.lenses[i].material.emissiveIntensity = 0.5 + 0.9 * (0.5 + 0.5 * Math.sin(t * av.blink + i * Math.PI / 2));
+      }
+      beacon.rearLamp.material.emissiveIntensity = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(t * av.blink * 0.5));
+    }
   });
 
   eq.addTo(scene);

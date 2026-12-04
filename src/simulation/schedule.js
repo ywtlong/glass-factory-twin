@@ -4,20 +4,27 @@
 // 真实场景:玻璃深加工常采两班制(白班 08:00-20:00 / 夜班 20:00-08:00),
 //   夜班 AGV 低速(照明不足)、人员减少(仅关键岗位)、能耗基线下调。
 // 设计:
-//   ① 班次引擎:class ScheduleEngine — 解析 SIM.schedule 配置,每帧计算当前班次、
+//   ① 班次引擎:class ScheduleEngine — 解析 SIM.shifts 配置,每帧计算当前班次、
 //      人员倍率、AGV 速度倍率、能耗基线调整,输出 snapshot() 供 main.js 桥接;
 //   ② 交接班:交班时刻(20:00/08:00)KPI 清零重计 + 交接班记录条目写入 alarmCenter;
 //   ③ 联动:schedule.update 后暴露 shiftKwargs(s) 供 caller 读取(人员/AGV/能耗系数),
 //      主循环按系数驱动相关系统(day-night/soundFX/alarmCenter)——纯逻辑模块零 THREE/DOM。
-// 耦合:只读 SIM.schedule 配置;输出 snapshot() 纯对象;不写任何外部状态(调用方决定如何桥接)。
+// 耦合:只读 SIM.shifts 配置;输出 snapshot() 纯对象;不写任何外部状态(调用方决定如何桥接)。
 
-// 班次定义(24h 两班制):
+import { SIM } from '../config/simulation-config.js';
+
+// 班次定义(24h 两班制):**从 SIM.shifts 配置读取** —— A4 第 3 批(2026-09-22)上收:
+// 系数原为模块内硬编码,与本模块"只读配置"的定位不符;上收后**单一事实来源**,
+// 调整班次/夜间系数无需改代码(与本项目"参数集中 src/config/"的约定一致)。
 //   day  白班 08:00-20:00:100% 人员 / AGV 1.0× / 照明基线 1.0
 //   night 夜班 20:00-08:00:60% 人员 / AGV 0.7× / 照明基线 0.85(仅工矿灯)
-const SHIFTS = [
+// 配置缺失时用下方**同值回退**(保证纯逻辑模块可独立运行与单测)。
+const SHIFTS_FALLBACK = [
   { id: 'day', name: '白班', startH: 8, endH: 20, workerMul: 1.0, agvMul: 1.0, lightMul: 1.0, energyBaseMul: 1.0 },
   { id: 'night', name: '夜班', startH: 20, endH: 8, workerMul: 0.6, agvMul: 0.7, lightMul: 0.85, energyBaseMul: 0.7 },
 ];
+const SHIFTS =
+  SIM.shifts && Array.isArray(SIM.shifts) && SIM.shifts.length ? SIM.shifts : SHIFTS_FALLBACK;
 
 // 默认配置
 const DEFAULTS = {

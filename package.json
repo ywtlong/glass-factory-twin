@@ -10,7 +10,12 @@
     "preview": "vite preview",
     "serve": "node scripts/serve.mjs",
     "snapshot": "node scripts/make-snapshot.mjs",
-    "test:snapshot": "node scripts/test-snapshot.mjs"
+    "test:snapshot": "node scripts/test-snapshot.mjs",
+    "test:all": "bash scripts/run-all-tests.sh",
+    "test:live": "node scripts/verify-live.mjs",
+    "audit:ui": "node scripts/ui-audit.mjs",
+    "probe:gltf": "node scripts/probe-gltf-export.mjs",
+    "export:glb": "node scripts/export-glb.mjs"
   },
   "dependencies": {
     "three": "^0.185.1"

@@ -61,12 +61,17 @@ console.log('⑤ 能耗:基础负载累计(基础 80 + AGV 3 + ASRS 5 = 88 kW)')
   s3.update(10, { finished: 0, perState: {} }); // 无在制,仅基础
   let sn = s3.snapshot();
   ok(near(sn.powerKw, 88, 0.01), `无在制功率 = 88 kW(实际 ${sn.powerKw})`);
-  ok(near(sn.energyKwh, 0.9, 0.05), `10s 累计 = 88×10/1000 = 0.88 kWh(快照 1 位小数 → ${sn.energyKwh})`);
+  // 真实性改进(2026-09-29,P0-0):量纲修正后 88 kW × 10 s ÷ 3600 = 0.244 kWh
+  // (原断言按错误的 ÷1000 算得 0.88,偏大 3.6 倍 —— 断言与代码同源错误,一并修正)
+  ok(near(sn.energyKwh, 0.2, 0.05), `10s 累计 = 88×10/3600 = 0.244 kWh(快照 1 位小数 → ${sn.energyKwh})`);
   // 在制钢化:叠加 320 kW
   s3.update(1, { finished: 0, perState: { 钢化: 5, 切割: 2 } });
   sn = s3.snapshot();
-  ok(near(sn.powerKw, 88 + 320 + 25, 0.01), `钢化+切割在制功率 = 433 kW(实际 ${sn.powerKw})`);
-  ok(near(sn.energyKwh, 1.3, 0.05), `累计能耗含设备段(${sn.energyKwh})`);
+  // A4/真实性改进(2026-09-29):功率由"二元开关"改为**负载率加载** ——
+  // 钢化 5 片 → 320×(0.3+0.7×5/8) = 236;切割 2 片 → 25×(0.3+0.7×2/8) = 11.875;+ 基础 88 = 335.875
+  ok(near(sn.powerKw, 335.9, 0.05), `钢化5+切割2 在制 → 负载率功率 335.9 kW(实际 ${sn.powerKw})`);
+  // 累计 = 0.244(88kW×10s) + 0.120(433kW×1s) = 0.364 kWh → 快照 0.4
+  ok(near(sn.energyKwh, 0.3, 0.05), `累计能耗含设备段(${sn.energyKwh},期望 0.244+0.093=0.337 kWh)`);
   // 多个钢化片只算一次(一台炉子)
   s3.update(1, { finished: 0, perState: { 钢化: 8 } });
   sn = s3.snapshot();
@@ -98,11 +103,15 @@ console.log('⑦ OEE 组成与范围');
     s5.update(1, { finished: fin, perState: {} });
   }
   const sn = s5.snapshot();
-  ok(sn.avail >= 0.8 && sn.avail <= 1, `可用性 ∈ [0.8,1](实际 ${sn.avail})`);
-  ok(sn.perf >= 0.6 && sn.perf <= 1, `性能 ∈ [0.6,1](实际 ${sn.perf})`);
+  // A4/真实性改进(2026-09-29):A/P 已改为**因果驱动**(A=生产连续性,P=实际速率÷理论速率)。
+  // 本场景是**低负荷**(perState 空、每 10s 才 1 片完工 → 活跃度≈0.1) →
+  // A = 0.95×(0.6+0.4×0.1) ≈ 0.61;P = 360片/h ÷ 586 ≈ 0.61(A4 第 6 轮前被 Pmin=0.5 钳制)。
+  // A4 第 6 轮(2026-10-04):Pmin 0.5→0.05(仅毛刺防御),P 恢复真实速率比 0.61。
+  ok(sn.avail >= 0.5 && sn.avail <= 1, `可用性 ∈ [0.5,1](实际 ${sn.avail};全停下限 = base×stopFloor = 0.57)`);
+  ok(sn.perf >= 0.55 && sn.perf <= 0.7, `性能 = 真实速率比 360/586 ≈ 0.61(实际 ${sn.perf};A4 第 6 轮后不再被 0.5 钳平)`);
   ok(sn.quality >= 0.9 && sn.quality <= 1, `质量 ∈ (0.9,1](实际 ${sn.quality})`);
   ok(near(sn.oee, sn.avail * sn.perf * sn.quality, 1e-4), `OEE = A×P×Q(${sn.oee} ≈ ${(sn.avail * sn.perf * sn.quality).toFixed(4)})`);
-  ok(sn.oee > 0.5 && sn.oee < 1, `OEE 量级合理 ∈ (0.5,1)(实际 ${sn.oee})`);
+  ok(sn.oee > 0.2 && sn.oee < 1, `OEE 量级合理 ∈ (0.2,1)(实际 ${sn.oee};低负荷≈0.35、满产≈0.9)`);
 }
 
 console.log('⑧ 长跑无 NaN:5000s 持续推进');
@@ -142,7 +151,13 @@ const cfg = SIM.kpi;
 ok(cfg.quality.defectRate > 0 && cfg.quality.defectRate < 0.1, `废品率演示级 2.5%(实际 ${cfg.quality.defectRate})`);
 ok(cfg.energy.equip['钢化'] >= 300, `钢化炉为能耗大户 ≥300kW(实际 ${cfg.energy.equip['钢化']})`);
 ok(cfg.energy.equip['切割'] < cfg.energy.equip['磨边'], `单机功率排序合理(切割 ${cfg.energy.equip['切割']} < 磨边 ${cfg.energy.equip['磨边']})`);
-ok(cfg.avail.base > 0.9 && cfg.perf.base > 0.8, `可用性/性能基准合理(${cfg.avail.base}/${cfg.perf.base})`);
+// A4/真实性改进(2026-09-29):perf 的 base/amp/period 已废弃(A/P 改为因果驱动),
+// 现检查 A 的基准与停机下限、P 的下限钳制是否合理。
+ok(
+  cfg.avail.base > 0.9 && cfg.avail.stopFloor > 0 && cfg.avail.stopFloor < 1 &&
+    cfg.perf.min > 0 && cfg.perf.min < 1,
+  `可用性基准/停机下限/性能下限合理(base ${cfg.avail.base} / stopFloor ${cfg.avail.stopFloor} / Pmin ${cfg.perf.min})`
+);
 ok(cfg.loadRate.capacity === 16, `装载率容量 = 16(与 linesPanel.capacity.tempering 同源,实际 ${cfg.loadRate.capacity})`);
 ok(cfg.buffer.min >= 0 && cfg.buffer.max <= 1 && cfg.buffer.min < cfg.buffer.max, `缓存波动钳制范围合理(${cfg.buffer.min}~${cfg.buffer.max})`);
 
@@ -222,6 +237,74 @@ console.log('⑬ T-117 bufferStats 缓存设施占用统计(理片笼/汇流台�
   }
   // 防御:空数组 / 非法项 → 0
   ok(bufferStats([]).capacity === 0 && bufferStats([null, { cols: 3 }]).capacity === 3, `防御输入(空/非法项)${JSON.stringify(bufferStats([null, { cols: 3, glassCount: 2 }]))}`);
+}
+
+// ⑦ A2 第 3 轮:件/片双口径(中空单元 = 2 片玻璃 + 1 根铝框 = 1 件)
+console.log('---');
+console.log('A2 第 3 轮 件/片双口径(交付按件 · 工序按片)');
+{
+  // 快照字段齐备
+  const k = new KpiSim(SIM.kpi);
+  const s0 = k.snapshot();
+  ok(
+    ['outUnits', 'rateUnits', 'wipUnits'].every((f) => Number.isFinite(s0[f])),
+    `快照含件口径字段 outUnits/rateUnits/wipUnits(${s0.outUnits}/${s0.rateUnits}/${s0.wipUnits})`
+  );
+
+  // 中空 12 片完工 = 6 件:片/件双口径并行且不相等
+  k.update(1, { finished: 12, unitsFinished: 6, wipUnits: 5, perState: { '钢化': 5, '中空': 1 } });
+  const s1 = k.snapshot();
+  ok(s1.output === 12, `片口径 output = 12(工序逐片产出,实际 ${s1.output})`);
+  ok(s1.outUnits === 6, `件口径 outUnits = 6(中空 12 片 ÷ 2 片/件,实际 ${s1.outUnits})`);
+  ok(s1.wip === 6 && s1.wipUnits === 5, `在制 片 ${s1.wip} ≠ 投料单位 ${s1.wipUnits}(双口径并存)`);
+
+  // 向后兼容:仅传 finished(旧调用方)→ 片即件
+  const k2 = new KpiSim(SIM.kpi);
+  k2.update(1, { finished: 5, perState: {} });
+  ok(k2.snapshot().outUnits === 5, '兼容:未传 unitsFinished 时 outUnits = finished = 5(片即件)');
+  k2.update(1, { finished: 5, perState: {} });
+  ok(k2.snapshot().outUnits === 5, '完工数未增时件数不重复累计(增量判定)');
+
+  // reset 归零(含件口径)
+  const k3 = new KpiSim(SIM.kpi);
+  k3.update(1, { finished: 4, unitsFinished: 2, wipUnits: 2, perState: { '钢化': 4 } });
+  k3.reset();
+  const s3 = k3.snapshot();
+  ok(s3.outUnits === 0 && s3.rateUnits === 0 && s3.wipUnits === 0, 'reset 清零件口径(与片口径同步归零)');
+
+  // 暂停冻结(件口径同步冻结)
+  const k4 = new KpiSim(SIM.kpi);
+  k4.update(1, { finished: 6, unitsFinished: 3, perState: {} });
+  const before = k4.snapshot().outUnits;
+  k4.update(0, { finished: 99, unitsFinished: 99, perState: {} });
+  ok(k4.snapshot().outUnits === before, `delta=0 暂停冻结:件数不随 ctx 变化累计(保持 ${before})`);
+}
+
+console.log('⑬ A4 第 6 轮 OEE 量级标定:P 负荷敏感性(防回退,2026-10-04)');
+{
+  // 行业标尺(Tolk/OneNess OEE 分级惯例):60% = 典型平均 / 85% = 世界级;
+  // 满产稳态(速率≈519 片/h vs 理论 586):P≈0.885、OEE ≈ 0.95×0.885×0.94 ≈ 0.79(良好 75~85% 档)。
+  const kFull = new KpiSim(SIM.kpi, { seed: 11 });
+  let f1 = 0;
+  for (let i = 0; i < 3000; i++) {
+    if (i > 300 && i % 7 === 0) f1 += 1; // ≈514 片/h(演示稳态口径)
+    kFull.update(1, { finished: f1, perState: { 待切割: 2, 切割: 1, 磨边: 1, 清洗: 1, 钢化: 6, 中空: 2, 夹胶: 2 } });
+  }
+  const sFull = kFull.snapshot();
+  // 半负荷(速率减半 → P≈0.44):**不得**再被 Pmin 钳平成 0.5
+  const kHalf = new KpiSim(SIM.kpi, { seed: 12 });
+  let f2 = 0;
+  for (let i = 0; i < 3000; i++) {
+    if (i > 300 && i % 14 === 0) f2 += 1;
+    kHalf.update(1, { finished: f2, perState: { 待切割: 1, 切割: 1, 磨边: 1, 清洗: 1, 钢化: 3, 中空: 1, 夹胶: 1 } });
+  }
+  const sHalf = kHalf.snapshot();
+  ok(sFull.perf > 0.8 && sFull.perf <= 1, `满产 P = ${sFull.perf}(519/586 ≈ 0.885,量级符合)`);
+  ok(sFull.oee > 0.72 && sFull.oee < 0.85, `满产 OEE ${(sFull.oee * 100).toFixed(1)}% ∈ 行业"良好"75~85% 附近(实际 ${(sFull.oee * 100).toFixed(1)}%)`);
+  ok(sHalf.perf > 0.35 && sHalf.perf < 0.5, `半负荷 P = ${sHalf.perf} ∈ (0.35,0.5) 真实速率比(原被 Pmin=0.5 钳平 → OEE 失去负荷敏感性)`);
+  ok(sHalf.oee < sFull.oee - 0.15, `半负荷 OEE ${(sHalf.oee * 100).toFixed(1)}% 显著低于满产 ${(sFull.oee * 100).toFixed(1)}%(负荷敏感)` );
+  // 配置同源:perf.min 已标定为毛刺防御值 0.05
+  ok(SIM.kpi.perf.min === 0.05, `SIM.kpi.perf.min = ${SIM.kpi.perf.min}(A4 第 6 轮标定;0.5 会掩盖负荷差异)`);
 }
 
 console.log(`\n结果:${pass} 通过,${fail} 失败`);

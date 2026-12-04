@@ -100,6 +100,16 @@ export class ConveyorSim {
     return { x: last.b.x, z: last.b.z };
   }
 
+  // U-12 批① 转运航向:弧长 s 处行进方向角(长边对齐行进方向,过桥 90° 弯随折线转向,
+  // 不再横着平移过弯)。取点与 _pointAtTransit 同源(同段同插值),ang 沿段恒定;
+  // 前视 0.5m 取样抑制跨段一帧跳变(转角处提前半帧进入新段方向,视觉平滑)。
+  _headingAtTransit(tr, s) {
+    const look = Math.min(0.5, tr.totalLen - s); // 前视距离(末端收窄,防越过终点取点)
+    const a = this._pointAtTransit(tr, s);
+    const b = this._pointAtTransit(tr, s + Math.max(0.05, look));
+    return Math.atan2(-(b.z - a.z), b.x - a.x);
+  }
+
   // 查找匹配的转运配置:入链(fromChain=-1)按 fromState 匹配;跨链按链索引对匹配
   _transitFor(fromChain, toChain, fromState) {
     for (const t of this.transits) {
@@ -152,7 +162,7 @@ export class ConveyorSim {
   }
 
   _placeMesh(mesh, chain, D) {
-    // 玻璃沿链轴摆放(几何长边 len 恒沿行进方向,无需旋转;x/z 按链轴赋值)
+    // 玻璃沿链轴摆放(几何长边 len 恒沿行进方向;x/z 按链轴赋值)
     if (chain.axis === 'x') {
       mesh.position.x = chain.base.x + D;
       mesh.position.z = chain.base.z;
@@ -160,6 +170,14 @@ export class ConveyorSim {
       mesh.position.z = chain.base.z + D;
       mesh.position.x = chain.base.x;
     }
+    // U-12 批① 转弯朝向 + 2026-11-10 朝向修正:
+    //   · X 轴链:几何长边(X)已沿行进方向,rotation.y = 0;
+    //   · Z 轴链(钢化线):行进方向 +Z,长边须转向 Z 轴 —— 与转运航向
+    //     _headingAtTransit 同源(atan2(-dz,dx),+Z 行进 = -π/2),链上取向
+    //     与过桥滑行同一约定,入链不再有 90° 跳变;物理对应上片台前转向台。
+    //   修正前 Z 轴链恒取 0:1.5m 长边横架 1.3m 宽辊道、横着滑行(不真实)。
+    // mesh 池复用:上一任玻璃可能停在 transit 转弯姿态,此处按链轴确定性重写。
+    mesh.rotation.y = chain.axis === 'z' ? -Math.PI / 2 : 0;
   }
 
   // ---------- 玻璃入链 / 出链 / 跨链 ----------
@@ -196,6 +214,14 @@ export class ConveyorSim {
     for (const id of flow.order) {
       const piece = flow.getById(id);
       if (!piece) continue;
+      // A3 第 2 轮:报废片**退出流转**(状态键仍是原工序键,但已不入链)——
+      //   若不在此拦截,链上状态(EDGING/WASHING/TEMPERING)报废后 _chainIdxOf
+      //   仍命中链,mesh 会继续沿链滑移,与"已报废待清运"的追踪事实矛盾。
+      //   在链上(有登记)→ 走 _leave 出链(mesh 隐藏回池);不在链上 → 忽略。
+      if (piece.scrapped) {
+        if (this.entries.has(id)) this._leave(id);
+        continue;
+      }
       const ci = this._chainIdxOf(piece.state);
       const ent = this.entries.get(id);
       if (ent && ent.transit) continue; // 转运中:桥面滑行,待入链(不重复触发)
@@ -266,6 +292,9 @@ export class ConveyorSim {
         const p = this._pointAtTransit(e.transit.tr, e.transit.dist);
         mesh.position.x = p.x;
         mesh.position.z = p.z;
+        // U-12 批① 转弯朝向:长边随折线行进方向旋转(90° 弯处玻璃平滑转向,
+        // 不再横着平移过弯;与 T-107 过桥演示玻璃 p.ang 行为一致)
+        mesh.rotation.y = this._headingAtTransit(e.transit.tr, e.transit.dist);
       } else {
         this._placeMesh(mesh, this.chains[e.chainIdx], e.D);
       }
@@ -325,6 +354,7 @@ export class ConveyorSim {
         transit: e.transit ? e.transit.tr.id : null,
         tx: e.transit ? +this.meshes.get(id).position.x.toFixed(3) : null,
         tz: e.transit ? +this.meshes.get(id).position.z.toFixed(3) : null,
+        rot: +this.meshes.get(id).rotation.y.toFixed(3), // U-12 批① 朝向角(转弯转向/链上归零可断言)
         x: +this.meshes.get(id).position.x.toFixed(3),
         z: +this.meshes.get(id).position.z.toFixed(3),
       });
@@ -356,6 +386,23 @@ export class ConveyorSim {
   getWorldPose(id) {
     const p = this.flow.getById(id);
     if (!p) return null;
+    // A3 第 2 轮:报废片**退出流转**(glass-sim 状态冻结、perState 不计)→
+    //   位姿同样退出产线:落在报废区锚(废料边待清运),不再随链/线滑移。
+    //   置于一切位姿规则之前 —— 链上/线体位姿描述的是"在流转的玻璃",
+    //   报废后若仍随链走,会与 piece-trace "报废区(待清运)" 文本自相矛盾。
+    //   注意 state 键仍是原工序键(状态机历史语义,不新增状态),故此处按
+    //   p.scrapped 标记判,并复用 poseRegions.SCRAP 区域锚(与待切/成品同机制)。
+    if (p.scrapped) {
+      const sr = (this.sim.lines.poseRegions && this.sim.lines.poseRegions.SCRAP) || null;
+      if (sr) {
+        return {
+          id, state: p.state, stateName: p.stateName,
+          x: sr.x, z: sr.z, y: sr.y, station: null, phase: 'scrap', progress: 1, continuous: true,
+        };
+      }
+      // 无报废区配置时兜底:返回 unknown(不沿产线滑移 —— 宁可不可见也不矛盾)
+      return { id, state: p.state, stateName: p.stateName, x: 0, z: 0, y: 0, station: null, phase: 'unknown', progress: 0, continuous: false };
+    }
     const st = p.state;
     // ① 链上状态:复用链上连续坐标(含跨线转运折线)
     const ci = this._chainIdxOf(st);

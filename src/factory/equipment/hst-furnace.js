@@ -190,29 +190,35 @@ function addDoor(group, mats) {
     g.add(post);
   }
   // 门板组(向 +X 平移开/关)
+  // ⚠ 2026-12-02 U-18a 修位移双计:门板及其附件的局部坐标一律以**门组原点**为基准(0),
+  //   门组本身由 main.js 写 `position.x = d.x + doorOpen·travel`。改前各附件局部坐标又写
+  //   了一次 `d.x`(=−3.6)⇒ 门板相对炉门口再西移 3.6m(实机实测门板 x[2.2,4.4] 悬在
+  //   炉体西侧 3.6m 外,既挡住取放通道又不盖炉门口),基线也因此登记成一条 5.05m 宽的
+  //   "炉门行程包络"。
   const door = new THREE.Group();
   door.name = '炉门(平移开闭)';
+  door.position.x = d.x; // 初始(关门)位:门组原点落在炉门口
   const plate = mesh(new THREE.BoxGeometry(d.w, d.h, 0.09), mats.door, { receiveShadow: true });
-  plate.position.set(d.x, b.bottomY + d.h / 2, 0);
+  plate.position.set(0, b.bottomY + d.h / 2, 0);
   door.add(plate);
   // 门板保温层剖面(门缘,硅酸铝保温示意)
   const edge = mesh(new THREE.BoxGeometry(0.1, d.h, 0.03), mats.spacer);
-  edge.position.set(d.x - d.w / 2 + 0.05, b.bottomY + d.h / 2, 0.055);
+  edge.position.set(-d.w / 2 + 0.05, b.bottomY + d.h / 2, 0.055);
   door.add(edge);
   // 观察窗×2(耐热玻璃视孔,暖光自发光窥见炉内;均质时点亮)
   // 水平排列于门板中上部(监测玻璃自爆的真实均质炉标配)
   for (const side of [-1, 1]) {
     const frame = mesh(new THREE.BoxGeometry(0.06, d.glassH + 0.08, d.glassW + 0.08), mats.rail);
-    frame.position.set(d.x + side * 0.45, b.bottomY + d.h * 0.62, side * (d.w / 4));
+    frame.position.set(side * 0.45, b.bottomY + d.h * 0.62, side * (d.w / 4));
     door.add(frame);
     const glass = mesh(new THREE.BoxGeometry(0.05, d.glassH, d.glassW), mats.viewGlass, { castShadow: false });
     glass.name = '观察窗(耐热玻璃)';
-    glass.position.set(d.x + side * 0.45 + 0.001, b.bottomY + d.h * 0.62, side * (d.w / 4));
+    glass.position.set(side * 0.45 + 0.001, b.bottomY + d.h * 0.62, side * (d.w / 4));
     door.add(glass);
   }
   // 门把手(拉手示意)
   const handle = mesh(new THREE.BoxGeometry(0.04, 0.4, 0.05), mats.rail);
-  handle.position.set(d.x - d.w / 2 + 0.12, b.bottomY + d.h * 0.5, 0.1);
+  handle.position.set(-d.w / 2 + 0.12, b.bottomY + d.h * 0.5, 0.1);
   door.add(handle);
 
   g.add(door);

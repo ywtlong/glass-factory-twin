@@ -6,6 +6,12 @@
 //   · 与既有布局外壳(layout-shell)协同:面板仍在左/右栏 flex 流内,折叠只收 body,
 //     隐藏则从栏内移除显示(display:none),展示区最大化不受影响。
 // 架构:纯逻辑(loadState/saveState/normalizePanel/collectVisible)与 DOM 装配分离,node 可测。
+// ⑨-3(2026-11-27):上下文过滤改**分层**(来源标记 + 只看本来源清除),分层规则本身是零 DOM
+//   纯函数,放在 src/sim/panel-context.js —— 本模块只消费,不另立第二份优先级规则。
+
+import {
+  pushContext, topContext, clearTopContext, clearSource, contextRows,
+} from '../sim/panel-context.js';
 
 const STORE_KEY = 'glass-factory-twin.panels';
 
@@ -25,7 +31,11 @@ export const ROLE_PRESETS = [
 // 面板框架全部样式(唯一数据源;抽成纯函数供 node 断言,浏览器注入 <style>)
 export function buildPanelCss() {
   return (
-    '.panel-card{display:flex;flex-direction:column;}' +
+    // 2026-11-25 溢出治理:面板卡一律 border-box —— 原 content-box 下 width:280px + 
+    //   padding 12px*2 + border 1px*2 = 306px,在 290px 栏内容区里越界 16px(#simpanel 实测)。
+    //   同时加 max-width:100% 兜底,任何固定宽面板都不会再撑破栏。
+    '.panel-card{display:flex;flex-direction:column;box-sizing:border-box;max-width:100%;}' +
+    '.panel-body{box-sizing:border-box;min-width:0;max-width:100%;}' +
     '.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;' +
     'padding:4px 7px 4px 9px;cursor:pointer;user-select:none;' +
     'border-bottom:1px solid var(--scada-line-soft);margin-bottom:6px;' +
@@ -69,6 +79,11 @@ export function buildPanelCss() {
     'color:var(--scada-text-dim);font:11px/1 var(--scada-font);cursor:pointer;padding:2px 8px;' +
     'border-radius:var(--scada-radius-sm);letter-spacing:1px;}' +
     '#contextbar .ctx-collapse-btn:hover{border-color:var(--scada-cyan);color:var(--scada-cyan);}' +
+    // ⑨-4(2026-12-04)顶部条所有权:`#keyhintbar` 的显隐有**两个所有者** —— 上下文让位(本模块)
+    //   与纯净帧隐藏(screen-mark)。旧实现两者都写内联 display 并各自缓存"原值",交叉时序下会把
+    //   对方的隐藏态当原值 ⇒ 提示条永久消失 / 纯净帧内顶栏重叠。现让位改用**类**,与内联 display
+    //   天然可叠加(inline 只管纯净帧、class 只管上下文),谁也不必缓存对方状态。
+    '#keyhintbar.ctx-hide{display:none;}' +
     // 设置弹层
     '#panelsettings{position:fixed;top:52px;right:12px;z-index:6;width:248px;max-height:70vh;overflow:auto;' +
     'background:var(--scada-bg-strong);border:1px solid var(--scada-line-strong);border-radius:var(--scada-radius);' +
@@ -232,7 +247,14 @@ export function createPanelManager() {
   // 与用户手动折叠/隐藏互不干扰。
   // V2-04:collapse=true 时另加 .ctx-collapse,非相关面板"收起 body"真正让出空间
   // (上下文让位,把 3D 场景最大化;退出即恢复,不写持久化)。
-  let context = null;
+  //
+  // ⑨-3(2026-11-27)分层:单槽 → 来源标记栈(drilldown < device,规则在 sim/panel-context.js)。
+  //   · setContext(ctx)   = 压入该来源's 一层(同源覆盖);ctx.source 缺省按 type 推断(device)。
+  //   · setContext(null)  = 只弹**最高优先级**来源(与"清除"按钮同语义)。
+  //   · clearContext(src) = 只清本来源(谁写谁清),清完自动回退下一层。
+  //   `context` 是栈顶派生值,不单独写入 —— 避免"栈说留 2 个、context 说留 1 个"的双事实源。
+  let context = null;      // 生效上下文(= 栈顶派生;只读)
+  let contextStack = [];   // 分层上下文栈(空 = 全局面板)
   let contextBar = null;
 
   function applyContext() {
@@ -260,52 +282,64 @@ export function createPanelManager() {
       }
     }
     // P1-1 顶部条互斥:contextbar(top:52 z7)与 keyhintbar(top:54 z2)同位叠加,
-    // 上下文条激活时提示条让位隐藏(display:none),退出上下文自动恢复原显示。
+    // 上下文条激活时提示条让位隐藏,退出上下文自动恢复显示。
     // 纯视觉让位:不触碰 help-system 内部 interacted/faded 状态,H 键帮助浮层不受影响。
+    // ⑨-4(2026-12-04):让位改**只加/去 class `ctx-hide`**(CSS 见 buildPanelCss),
+    //   不再写内联 display、不再缓存 data-prevDisplay —— 内联 display 的所有者是
+    //   screen-mark(纯净帧),两者叠加时谁也不需要知道对方写过什么,交叉时序不会互相污染。
     if (typeof document !== 'undefined') {
       const hint = document.getElementById('keyhintbar');
-      if (hint) {
-        if (context) {
-          if (hint.dataset.ctxHidden !== '1') {
-            hint.dataset.ctxHidden = '1';
-            hint.dataset.prevDisplay = hint.style.display || '';
-            hint.style.display = 'none';
-          }
-        } else if (hint.dataset.ctxHidden === '1') {
-          hint.style.display = hint.dataset.prevDisplay || '';
-          delete hint.dataset.ctxHidden;
-          delete hint.dataset.prevDisplay;
-        }
-      }
+      if (hint) hint.classList.toggle('ctx-hide', !!context);
     }
   }
 
-  function setContext(ctx) {
-    if (!ctx) { context = null; applyContext(); return; }
-    context = {
-      type: String(ctx.type || 'device'),
-      id: String(ctx.id || ''),
-      name: String(ctx.name || ctx.id || ''),
-      keep: Array.isArray(ctx.keep) ? ctx.keep.map(String) : [],
-      collapse: !!ctx.collapse,
-    };
-    if (!contextBar && typeof document !== 'undefined') {
-      contextBar = document.createElement('div');
-      contextBar.id = 'contextbar';
-      contextBar.innerHTML =
-        '<span class="ctx-tag">上下文</span>' +
-        '<span class="ctx-name"></span>' +
-        '<span class="ctx-collapse-btn" role="button" tabindex="0" title="收起非相关面板,让位 3D 场景"></span>' +
-        '<button class="ctx-clear" title="清除上下文,恢复全局面板">✕ 清除</button>';
-      contextBar.querySelector('.ctx-clear').addEventListener('click', () => setContext(null));
-      contextBar.querySelector('.ctx-collapse-btn').addEventListener('click', () => {
-        if (!context) return;
-        context = { ...context, collapse: !context.collapse };
-        applyContext();
-      });
-      document.body.appendChild(contextBar);
-    }
+  // 上下文条装配:首次需要时创建一次(不随清除销毁,便于再次入栈复用)
+  function ensureContextBar() {
+    if (contextBar || typeof document === 'undefined') return;
+    contextBar = document.createElement('div');
+    contextBar.id = 'contextbar';
+    contextBar.innerHTML =
+      '<span class="ctx-tag">上下文</span>' +
+      '<span class="ctx-name"></span>' +
+      '<span class="ctx-collapse-btn" role="button" tabindex="0" title="收起非相关面板,让位 3D 场景"></span>' +
+      '<button class="ctx-clear" title="清除当前上下文(只清最上一层来源,回退其余层)">✕ 清除</button>';
+    contextBar.querySelector('.ctx-clear').addEventListener('click', () => setContext(null));
+    contextBar.querySelector('.ctx-collapse-btn').addEventListener('click', () => {
+      if (!context) return;
+      // 收边开关只改**当前生效来源**那一层,不触碰其他来源(分层后不得写派生值)
+      contextStack = contextStack.map((e) =>
+        (e && e.source === context.source ? { ...e, collapse: !e.collapse } : e));
+      syncContext();
+    });
+    document.body.appendChild(contextBar);
+  }
+
+  // 栈 → 生效上下文 → DOM(单一入口;任何来源变更后都必须经此同步)
+  function syncContext() {
+    const top = topContext(contextStack);
+    context = top
+      ? {
+        type: top.type, id: top.id, name: top.name,
+        keep: top.keep, collapse: !!top.collapse, source: top.source,
+      }
+      : null;
+    if (context) ensureContextBar();
     applyContext();
+  }
+
+  function setContext(ctx) {
+    // ctx = null:清除**最高优先级**来源(不误伤其他来源;空栈时即等于"恢复全局")
+    if (!ctx) { contextStack = clearTopContext(contextStack); syncContext(); return; }
+    const source = String(ctx.source || ctx.type || 'device');
+    // ⑨-3:同源覆盖、异源并存(优先级 drilldown < device),规则在 sim/panel-context.js
+    contextStack = pushContext(contextStack, { ...ctx, source });
+    syncContext();
+  }
+
+  // 只清指定来源(谁写谁清):设备取消选中只清 device,导航上下文自动回退为生效层
+  function clearContext(source) {
+    contextStack = clearSource(contextStack, source);
+    syncContext();
   }
 
   function list() {
@@ -412,12 +446,17 @@ export function createPanelManager() {
   }
 
   function snapshot() {
+    const ctxRows = contextRows(contextStack);
     return {
       panelCount: panels.size,
       list: list(),
       settingsOpen: !!settingsEl,
       settingsDropdown: !!settingsEl && settingsEl.classList.contains('ps-dropdown'),
-      context: context ? { type: context.type, id: context.id, name: context.name, keep: context.keep.slice(), collapse: !!context.collapse } : null,
+      context: context ? { type: context.type, id: context.id, name: context.name, keep: context.keep.slice(), collapse: !!context.collapse, source: context.source } : null,
+      // ⑨-3:分层台账(谁在栈里 / 谁生效),供调试钩子与真机探针核对分层语义
+      contextStack: ctxRows,
+      contextSources: ctxRows.map((r) => r.source),
+      activeContextSource: context ? context.source : null,
       dimmedIds: context ? list().filter((p) => !context.keep.includes(p.id) && p.visible).map((p) => p.id) : [],
       collapsedIds: context ? list().filter((p) => !context.keep.includes(p.id) && p.visible).map((p) => p.id) : [],
       role: role ? { id: role.id, name: role.name, show: role.show.slice() } : null,
@@ -427,6 +466,6 @@ export function createPanelManager() {
 
   return {
     register, wrapPanel, toggleCollapse, setVisible, isVisible, toggle, list,
-    openSettings, closeSettings, mountGear, setContext, setRole, snapshot,
+    openSettings, closeSettings, mountGear, setContext, clearContext, setRole, snapshot,
   };
 }

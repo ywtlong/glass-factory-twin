@@ -1,7 +1,8 @@
 // 中空线立式清洗干燥段(T-014):立式玻璃清洗机
 // 组成:① 底部基座板 + 立式输送轮组(轴沿 Z,承载玻璃下缘,玻璃竖直传送);
-//      ② 两侧刷辊塔(玻璃两面各一塔:塔体立柱 + 竖直刷辊 ×2 沿 X 排列
-//        (进料端粗洗/出料端精洗)+ 塔顶驱动电机 + 喷淋竖管(带喷嘴));
+//      ② 两侧刷辊塔(玻璃两面各一塔:塔体立柱 + 竖直刷辊 ×3 沿 X 排列
+//        (进料端粗洗/中段中洗/出料端精洗 —— MP-03 溯源真实三级清洗)
+//        + 塔顶驱动电机 + 喷淋竖管(带喷嘴));
 //      ③ 风刀干燥段(出料端,每侧竖直风刀 ×2 口朝玻璃面 + 干燥段顶罩
 //        + 顶部风机箱(风筒 + 叶轮));
 //      ④ 门架顶架(塔体立柱 + 顶部纵梁/横撑 + 清洗/干燥段半透明顶罩);
@@ -9,10 +10,14 @@
 //      ⑥ 清洗水箱 + 水泵(线体北侧);
 //      ⑦ 电控柜(柜体 + 触控屏 + 三色信号灯,北侧出料端);
 //      ⑧ 立式玻璃(演示工件,竖直穿机,沿 X 往复模拟清洗干燥)。
+// MP-03(U-13 溯源 §3.1#3,docs/modeling-provenance.md):
+//      ⑨ 上缘夹送轮组(MP-03:悬梁 + 每侧 6 轮,与下缘输送轮对压同步传送
+//        —— LiSEC VL 立式清洗机上缘夹送结构,缺它玻璃"只托不夹"悬空失真)。
 // 去品牌化:参考行业主流立式玻璃清洗机(门架式机身 + 竖直刷辊 + 风刀)形态,不含品牌标识。
 // 关节(供 T-041 中空工艺动画 / T-035 骨骼封装复用):joints.rollers[10] 输送轮滚动
-//      (轴沿 Z)、joints.brushes[4] 刷辊旋转(竖直轴)、joints.glass 玻璃沿 X 往复、
-//      joints.fan 干燥风机叶轮旋转。
+//      (轴沿 Z)、joints.brushes[6] 刷辊旋转(竖直轴,每侧 3 根相邻反向)、
+//      joints.glass 玻璃沿 X 往复、joints.fan 干燥风机叶轮旋转、
+//      joints.pinch 夹送轮滚动(轴沿 Z,与输送轮同速)。
 import * as THREE from 'three';
 import { VWASH } from '../../config/equipment-config.js';
 import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
@@ -307,6 +312,48 @@ function addGlass(group, mats) {
   return sheet;
 }
 
+// ---------- ⑨ 上缘夹送轮组(MP-03:悬梁 + 每侧 6 轮,与下缘输送轮对压) ----------
+// 真实立式清洗机玻璃由"下缘输送轮 + 上缘夹送轮"对压同步传送;夹送轮悬于
+// 上横梁下方,轮面橡胶防滑,高度与玻璃顶缘对齐,轴沿 Z 与输送轮同向滚动。
+// 注:两侧 Z 对称布点,roller-helper 等距范式无法表达双侧布点,12 轮小体量
+// 逐 mesh 建模(主循环逐根 rotation.z 滚动,与 spinRollers 语义一致)。
+function addPinchRolls(group, mats) {
+  const p = VWASH.pinch;
+  const g = new THREE.Group();
+  g.name = '上缘夹送轮组(MP-03)';
+  const wheels = [];
+  const rubberMat = new THREE.MeshStandardMaterial({ color: p.rubber, roughness: 0.85 });
+
+  for (const sz of [-1, 1]) {
+    for (const x of p.xs) {
+      const wheel = mesh(new THREE.CylinderGeometry(p.r, p.r, p.h, 12), rubberMat, { castShadow: false });
+      wheel.name = '夹送轮';
+      wheel.position.set(x, p.y, sz * p.z);
+      wheel.rotation.x = Math.PI / 2; // 圆柱轴 Y→Z(与输送轮同向,滚动绕 Z)
+      g.add(wheel);
+      wheels.push(wheel);
+    }
+  }
+
+  // 夹送悬梁 ×2(沿 X 通长,承载两侧轮组,悬于玻璃顶缘上方)
+  for (const sz of [-1, 1]) {
+    const beam = mesh(new THREE.BoxGeometry(VWASH.frame.len - 0.8, 0.08, 0.06), mats.body);
+    beam.position.set(0, p.beamY, sz * p.z);
+    g.add(beam);
+  }
+  // 悬梁立撑 ×4(连门架顶纵梁 → 悬梁,受力示意)
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const strut = mesh(new THREE.CylinderGeometry(0.018, 0.018, VWASH.tower.topY - p.beamY, 6), mats.steel, { castShadow: false });
+      strut.position.set(sx * (VWASH.frame.len / 2 - 0.6), (VWASH.tower.topY + p.beamY) / 2, sz * p.z);
+      g.add(strut);
+    }
+  }
+
+  group.add(g);
+  return wheels; // joints.pinch = 12 夹送轮(逐根绕 Z 滚动)
+}
+
 // ---------- 入口:构建中空线立式清洗干燥段 ----------
 export function createVerticalWashing(scene) {
   const d = VWASH;
@@ -318,6 +365,7 @@ export function createVerticalWashing(scene) {
   const rollers = addConveyor(root, mats);
   const brushes = addBrushTower(root, mats);
   const fan = addAirKnife(root, mats);
+  const pinch = addPinchRolls(root, mats);
   addTopFrame(root, mats);
   addGuide(root, mats);
   addTank(root, mats);
@@ -349,6 +397,7 @@ export function createVerticalWashing(scene) {
       brushes, // 刷辊旋转(竖直轴,相邻反向)
       glass, // 玻璃沿 X 往复(竖直穿机)
       fan, // 干燥风机叶轮旋转
+      pinch, // 上缘夹送轮滚动(MP-03,轴沿 Z,与输送轮同速)
     },
   };
 }

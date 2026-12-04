@@ -16,16 +16,27 @@
 //  ⑥ 豁免:首单无换型 + graceOrders(默认 3)豁免初始订单序列 —— 演示开场 3 笔
 //     模板订单视为"开工排产",不拖慢开场;后续追加订单(如演示剧本 PO-004)换型生效。
 import { fmtEta } from './scheduler.js'; // 仅复用交期文本格式化(纯函数,零耦合)
+import { SIM } from '../config/simulation-config.js'; // A4 第 3 批:换型耗时回退值取配置
 
 // ---------- 配置归一 ----------
+// A4 第 3 批(2026-09-22):耗时**回退值改取 SIM.changeover 配置**(原为模块内硬编码常量),
+// 实现单一事实来源 —— 调整换型耗时改配置即可,无需改代码。
+// **口径提示**:配置取「**柔性快换 / 智能线**」档位(参数 120s / 原片 240s / 胶桶 480s);
+// 真实行业中传统换型需 **2~4 h**、快换型 10~15 min、智能一体机约 1 min、换型 <3 min(天恒案例)。
+// A4 第 4 批(红队复核修正):本项在台账 §8.6 判「**符合(按柔性快换线口径)**」——
+// "是否符合"取决于**基准线型**:以柔性线为基准即在真实区间内 ✓,以传统线为基准则为偏离。
+// **本项目场景即柔性线,故记"符合"并注明基准。**
 export function normalizeChangeoverOpts(opts) {
   const o = opts && typeof opts === 'object' ? opts : {};
+  const d = SIM.changeover && typeof SIM.changeover === 'object' ? SIM.changeover : {};
+  const pickNum = (v, fallback) => (Number.isFinite(v) && v >= 0 ? v : fallback);
+  const pickInt = (v, fallback) => (Number.isInteger(v) && v >= 0 ? v : fallback);
   return {
     enabled: o.enabled !== undefined ? !!o.enabled : true,
-    param: Number.isFinite(o.param) && o.param >= 0 ? o.param : 120, // 参数调整(秒)
-    sheet: Number.isFinite(o.sheet) && o.sheet >= 0 ? o.sheet : 240, // 原片规格切换(秒)
-    material: Number.isFinite(o.material) && o.material >= 0 ? o.material : 480, // 胶桶更换(秒)
-    graceOrders: Number.isInteger(o.graceOrders) && o.graceOrders >= 0 ? o.graceOrders : 3, // 初始订单豁免数
+    param: pickNum(o.param, pickNum(d.param, 120)), // 参数调整(秒)
+    sheet: pickNum(o.sheet, pickNum(d.sheet, 240)), // 原片规格切换(秒)
+    material: pickNum(o.material, pickNum(d.material, 480)), // 胶桶更换(秒)
+    graceOrders: pickInt(o.graceOrders, pickInt(d.graceOrders, 3)), // 初始订单豁免数
   };
 }
 

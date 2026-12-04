@@ -70,7 +70,12 @@ export function defaultSources() {
 }
 
 // ---------- 异常事件引擎 ----------
-export function createAnomalyEngine({ settings, onAnomaly } = {}) {
+// A3 第 1 轮(片级因果):缺陷源(崩边/返工)事件**落到具体玻璃片** ——
+//   注入 `picker(src)`(由 main.js 提供,从 glassFlow 挑一片符合条件的 NG 片),
+//   事件带 `pieceId` + `defect`;main.js 收到后调 `glassFlow.rework(pieceId, defect)`
+//   走真实返工/报废路径。挑不到片(全厂无在制/无符合工序条件的片)→ 不带 pieceId,
+//   退化为纯演示事件(向后兼容,不改变既有 4 源语义)。
+export function createAnomalyEngine({ settings, onAnomaly, picker } = {}) {
   const o = normalizeAnomalyOpts(settings);
   const rng = mulberry32(o.seed);
   const state = {
@@ -91,7 +96,7 @@ export function createAnomalyEngine({ settings, onAnomaly } = {}) {
     state.nextAt[src.type] = (src.firstAt || 60) / o.pace;
   }
 
-  function emit(src, pieceId) {
+  function emit(src, pieceId, defect) {
     const ev = {
       id: `${src.type}-${String(state.counts[src.type] + 1).padStart(3, '0')}`,
       type: src.type,
@@ -102,6 +107,9 @@ export function createAnomalyEngine({ settings, onAnomaly } = {}) {
       text: src.text,
       at: +state.simT.toFixed(1),
       pieceId: pieceId || null,
+      // A3:缺陷名(仅缺陷源携带;供 main.js 调 glassFlow.rework(pieceId, defect)
+      //   按缺陷决定返工目标工序 —— 崩边→磨边 / 露点→中空线 / 气泡→夹胶线)
+      defect: defect || null,
     };
     state.counts[src.type] += 1;
     state.lastAt[src.type] = state.simT;
@@ -140,7 +148,20 @@ export function createAnomalyEngine({ settings, onAnomaly } = {}) {
       if (rng() >= (src.rate || 0.3)) continue;
       // minGap 防风暴
       if (state.simT - state.lastAt[src.type] < (src.minGap || 0)) continue;
-      const ev = emit(src);
+      // A3 片级因果:缺陷源触发时**先挑片** —— 挑得到才带 pieceId + defect
+      //   (由 picker 决定"哪片玻璃中招",引擎本身不依赖 glassFlow,保持可独立测试)
+      let pieceId = null;
+      let defect = null;
+      if (src.defect && typeof picker === 'function') {
+        try {
+          const pick = picker(src);
+          if (pick && pick.pieceId) {
+            pieceId = pick.pieceId;
+            defect = pick.defect || src.defectName || src.name;
+          }
+        } catch (e) { /* 挑片失败 → 退化为纯演示事件,不阻断异常流 */ }
+      }
+      const ev = emit(src, pieceId, defect);
       out.push(ev);
       if (src.type === 'estop') {
         state.estopDown = true;
@@ -180,6 +201,8 @@ export function createAnomalyEngine({ settings, onAnomaly } = {}) {
       lastAt: Object.fromEntries(Object.entries(state.lastAt).map(([k, v]) => [k, +v.toFixed(1)])),
       events: state.events.map((e) => ({ ...e })),
       sourceCount: o.sources.length,
+      // A3:片级因果统计(带 pieceId 的事件数 —— 供守卫断言"异常真实落到玻璃")
+      pieceLinked: state.events.filter((e) => e.pieceId).length,
     };
   }
 

@@ -10,7 +10,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   base: './', // 产物使用相对路径,便于直接打开 dist/index.html 或任意子路径托管
   build: {
-    target: 'es2020',
+    target: 'es2022', // T-197 分帧加载:main.js 用 ESM 顶层 await 分段让出(es2020 不支持 TLA)
     emptyOutDir: false, // 清空改由 scripts/prebuild.mjs 用 rename 移走(绕过 safe-delete 垫片)
     chunkSizeWarningLimit: 1500,
     sourcemap: true, // 调试错误位置用 // 整厂场景单包较大,抬高告警阈值避免噪声

@@ -15,6 +15,14 @@ import {
   normalizeKeyhintSettings, normalizeKey, resolveShortcut, buildHelpSections,
 } from './shortcut-hints.js';
 
+// O-02 纯函数(node 可直测):帮助卡片内容是否还有未滚到的部分。
+// 依据:卡片 max-height:84vh,快捷键表实测 scrollHeight 1281 / clientHeight 710,
+//   原先既无滚动提示也无滚动条样式暗示,后半段内容不易被发现(GB/T 25000.51 可发现性)。
+// 阈值 8 px 容忍小数滚动余量,避免到底时提示闪烁。
+export function shouldShowScrollHint({ scrollTop = 0, clientHeight = 0, scrollHeight = 0 } = {}) {
+  return scrollHeight - scrollTop - clientHeight > 8;
+}
+
 export function createHelpSystem({
   guideSettings, keySettings, storage, actions = {}, afterAction, onDone, force, auto = true,
 } = {}) {
@@ -64,7 +72,7 @@ export function createHelpSystem({
         '<span style="flex:1;color:var(--scada-text);font:12px var(--scada-font);letter-spacing:.5px;">' + e.desc + '</span></div>';
     };
     overlay.innerHTML =
-      '<div style="width:460px;max-width:90vw;max-height:84vh;overflow:auto;background:var(--scada-bg-strong);' +
+      '<div id="keyhelpcard" style="width:460px;max-width:90vw;max-height:84vh;overflow:auto;background:var(--scada-bg-strong);' +
       'border:1px solid var(--scada-line-strong);border-radius:var(--scada-radius);box-shadow:var(--scada-shadow);' +
       'padding:14px 18px 16px;">' +
       // 欢迎段(首访 + H 均可见;核心操作引导)
@@ -77,7 +85,7 @@ export function createHelpSystem({
       guide.steps.map(stepHtml).join('') + '</div>' +
       '<div style="display:flex;justify-content:center;margin-bottom:10px;">' +
       '<button id="guidedone" style="background:var(--scada-cyan);border:none;border-radius:var(--scada-radius-sm);' +
-      'color:#0a0e14;font:600 13px/1 var(--scada-font);letter-spacing:3px;padding:9px 30px;cursor:pointer;">' + gs.doneText + '</button></div>' +
+      'color:#0a0e14;font:600 13px/1 var(--scada-font);letter-spacing:3px;padding:9px 30px;min-height:44px;cursor:pointer;">' + gs.doneText + '</button></div>' +
       // 鼠标操作段
       '<div style="color:var(--scada-text-dim);font-size:11px;letter-spacing:2px;margin:8px 0 4px;">鼠标操作</div>' +
       help.mouse.map((m) => '<div style="color:var(--scada-text);font:12px/1.9 var(--scada-font);letter-spacing:.5px;">· ' + m + '</div>').join('') +
@@ -86,10 +94,32 @@ export function createHelpSystem({
       help.shortcuts.map(rowHtml).join('') +
       '<div style="color:var(--scada-text-faint);font-size:10px;letter-spacing:1px;margin-top:10px;border-top:1px solid var(--scada-line-soft);padding-top:6px;">' +
       '输入框聚焦时快捷键不响应;点击设备可查看实时参数。高亮条目 = 当前激活的功能。Esc 关闭。</div>' +
+      // O-02:滚动提示条。sticky 贴在卡片内容区底部,随滚动始终可见;
+      //   滚到底部后由 updateScrollHint() 自动隐藏,避免"还有内容"的错误暗示。
+      '<div id="helpscrollhint" role="status" style="position:sticky;bottom:0;text-align:center;' +
+      'background:var(--scada-bg-strong);border-top:1px solid var(--scada-line-soft);' +
+      'color:var(--scada-cyan);font:11px/1.5 var(--scada-font);letter-spacing:1px;' +
+      'padding:6px 0 2px;margin-top:8px;">↓ 下方还有更多内容，滚动查看</div>' +
       '</div>';
     document.body.appendChild(overlay);
     overlay.querySelector('[id="guidedone"]').addEventListener('click', () => close());
     overlay.addEventListener('click', (e) => { if (e.target === overlay) closeHelp(); }); // 点背景关闭
+    // O-02:卡片滚动时同步提示显隐;open() 时再按真实 clientHeight 复算一次
+    //   (build 阶段 overlay 为 display:none,clientHeight=0,此处结果不可信)。
+    const card = overlay.querySelector('#keyhelpcard');
+    if (card && card.addEventListener) card.addEventListener('scroll', updateScrollHint, { passive: true });
+  }
+  function updateScrollHint() {
+    if (!overlay) return;
+    const card = overlay.querySelector('#keyhelpcard');
+    const hint = overlay.querySelector('#helpscrollhint');
+    if (!card || !hint) return;
+    const show = shouldShowScrollHint({
+      scrollTop: card.scrollTop || 0,
+      clientHeight: card.clientHeight || 0,
+      scrollHeight: card.scrollHeight || 0,
+    });
+    hint.style.display = show ? 'block' : 'none';
   }
   build(); // T-138:统一帮助浮层由惰性创建改为启动即创建(display:none)。保证纯净帧模式下
            // 该根元素始终挂载 → SCREENMARK.hiddenCount 与 ?clean=1 语义确定性(对齐旧 guideoverlay 行为)
@@ -118,6 +148,7 @@ export function createHelpSystem({
     shown = true;
     overlay.style.display = 'flex';
     applyHighlights();
+    updateScrollHint(); // O-02:显示后再按真实卡片高度判定是否需要滚动提示
   }
   function openHelp() { open(); }
   function closeHelp() { close(); }

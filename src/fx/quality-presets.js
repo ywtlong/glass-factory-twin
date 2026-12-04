@@ -110,6 +110,9 @@ export function normalizeQualitySettings(settings = QUALITY) {
       ssao: o.ssao !== false,
       vignette: o.vignette !== false,
       bokeh: o.bokeh === true,
+      // 2026-11-09 性能旋钮:未配置时默认 true(向后兼容,保持旧视觉);
+      // 中/低档在 QUALITY 中显式 false → 关闭透射二次全场景渲染。
+      glassRefraction: o.glassRefraction !== false,
     };
   }
   const def = s.default && presets[s.default] ? s.default : Object.keys(presets)[0];
@@ -138,6 +141,7 @@ export function describeQuality(settings, id) {
     ssao: p.ssao,
     vignette: p.vignette,
     bokeh: p.bokeh,
+    glassRefraction: p.glassRefraction,
   };
 }
 
@@ -148,7 +152,7 @@ export function describeQuality(settings, id) {
 //   postfx     T-058 后处理(setEnabled/setBloom/setSSAO)
 //   cameraFX   T-064 相机效果(setVignette/setBokeh)
 //   resize     像素比变化后重分配合成器渲染目标的回调(main.js 注入 postfx.setSize)
-export function createQualityPresets({ renderer, sun, postfx, cameraFX, settings, resize, autoTier }) {
+export function createQualityPresets({ renderer, sun, postfx, cameraFX, settings, resize, autoTier, glassRefraction }) {
   const state = normalizeQualitySettings(settings); // 运行时档位配置
   let current = state.enabled ? state.default : ''; // 当前档位 id
 
@@ -190,6 +194,12 @@ export function createQualityPresets({ renderer, sun, postfx, cameraFX, settings
       cameraFX.setVignette(p.vignette);
       cameraFX.setBokeh(p.bokeh);
     }
+    // 玻璃物理折射(2026-11-09):关时把 transmissive 材质 transmission 归零,
+    // three 不再触发 transmissionRenderTarget 二次全场景渲染。setter 为可选依赖,
+    // node 冒烟不传该依赖时为空操作(保持旧测试用例零改动)。
+    if (glassRefraction && typeof glassRefraction.set === 'function') {
+      glassRefraction.set(p.glassRefraction);
+    }
     // 像素比变化 → 合成器内部渲染目标按新比例重分配(composer 存在时)
     if (typeof resize === 'function') resize();
     current = id;
@@ -216,6 +226,9 @@ export function createQualityPresets({ renderer, sun, postfx, cameraFX, settings
         bloom: pf ? pf.bloom.enabled : null,
         ssao: pf ? pf.ssao.enabled : null,
         vignette: cf ? cf.vignette.enabled : null,
+        // 实时真实值由材质开关回读(不取 preset 自描述),防"描述与实现漂移"
+        glassRefraction: glassRefraction && typeof glassRefraction.get === 'function'
+          ? !!glassRefraction.get() : null,
       },
       describe: describeQuality(state, current),
     };

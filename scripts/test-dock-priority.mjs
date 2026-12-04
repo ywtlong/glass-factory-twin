@@ -1,6 +1,7 @@
 // 底部 dock 单行化测试(U-11-10):纯逻辑(node 零 DOM)断言 buildControlBarCss() 含
 // 窄视口(≤640px)单行化规则 —— 次要控件(#cb-auxwrap)默认收起、「更多 ▼」(#cb-more)出现。
 import { buildControlBarCss } from '../src/ui/control-bar.js';
+import { readFileSync } from 'node:fs';
 
 let ok = 0, fail = 0;
 const log = [];
@@ -15,6 +16,24 @@ assert(/#controlbar #cb-auxwrap\{display:none;\}/.test(css), 'U-11-10:窄视口�
 assert(/#controlbar\.cb-aux-open #cb-auxwrap\{/.test(css), 'U-11-10:cb-aux-open 应弹层展开次要控件');
 assert(/#controlbar \.cb-more\{display:none;\}/.test(css), 'U-11-10:宽屏下「更多」按钮默认隐藏');
 assert(/#controlbar \.cb-more\{display:inline-flex;\}/.test(css), 'U-11-10:窄视口下「更多」按钮出现');
+
+section('O-01 触控目标 ≥44px(GB/T 25000.51 / WCAG 2.5.5)');
+assert(/#controlbar button\{[^}]*min-height:44px/.test(css),
+  'O-01:控制栏按钮最小高度应为 44px(基线实测 28/28 按钮仅 27px)');
+assert(/#controlbar button\{[^}]*box-sizing:border-box/.test(css),
+  'O-01:应以 border-box 计高,保证 44px 含边框不被内边距撑破');
+assert(/@media \(pointer:coarse\)\{#controlbar button\{min-width:44px;\}\}/.test(css),
+  'O-01:触控设备补齐水平目标尺寸(桌面鼠标态宽度不变,防 dock 换行)');
+assert(/#controlbar button\{[^}]*padding:3px 10px/.test(css),
+  'O-01:水平内边距保持不变(按钮宽度不变,不触发底部 dock 换行)');
+// 「更多 ▼」曾只有 id 没有 class,#controlbar .cb-more{display:none} 从未匹配,
+// 全靠内联 display:none 兜底;移除内联后若未补 class,宽屏会多出一个按钮并撑高 dock。
+const bar = readFileSync(new URL('../src/ui/control-bar.js', import.meta.url), 'utf8');
+assert(/id="cb-more" class="cb-more"/.test(bar),
+  'O-01:「更多」按钮须带 cb-more class,否则 CSS 隐藏规则不匹配');
+const moreTag = bar.slice(bar.indexOf('id="cb-more"'), bar.indexOf('id="cb-more"') + 400);
+assert(!moreTag.includes('display:none'),
+  'O-01:「更多」标签内不得再用内联 display:none 压过 @media 规则');
 
 section('P0-2 控制条视口钳制断言');
 assert(/#controlbar \.cb-body\{max-width:calc\(100vw - 24px\);min-width:0;\}/.test(css),

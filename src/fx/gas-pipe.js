@@ -63,8 +63,10 @@ const SUB = '燃气调压计量间→架空燃气管道→钢化炉(燃气型加
 
 // 标识牌(CanvasTexture → Sprite,始终朝向相机、置顶可读)
 // S1 瘦身:标识牌实现已统一至 src/fx/label-sprite.js(原 31 行本地副本删除,参数等效)
+// ⑥-3 §3.4 样式治理:燃气属 GB 2894-2025 黄色警告对象,描边取 warn 预警色;
+//   底色与文字由事实源统一为高级灰底 + 高对比浅字。
 function makeLabel(text, color) {
-  return makeLabelSprite(text, color, { w: 2.2, h: 0.55 });
+  return makeLabelSprite(text, color, { w: 2.2, h: 0.55, tone: 'warn' });
 }
 
 // 通用构件标记(阀体/手轮/接头/吊架/调压柜/过滤器/压力表 等)

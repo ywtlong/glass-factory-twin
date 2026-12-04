@@ -35,7 +35,7 @@ ok(tp.inLine === 8, `钢化线在制 8(实际 ${tp.inLine})`);
 ok(near(tp.load, 0.5, 1e-3), `负载 = 8/16 = 0.5(实际 ${tp.load})`);
 ok(tp.lamp === 'idle', `负载 0.5 < runLoad 0.6 → 轻载黄(实际 ${tp.lamp})`);
 ok(near(tp.utilReal, tp.designUtil * 0.5, 1e-3), `实时利用率 = 设计 × 负载(${tp.utilReal} = ${tp.designUtil}×0.5)`);
-ok(tp.designUtil > 0.4 && tp.designUtil < 0.5, `钢化线设计利用率 ≈ 0.439(实际 ${tp.designUtil})`);
+ok(tp.designUtil > 0.2 && tp.designUtil < 0.3, `钢化线设计利用率 ≈ 0.256(连续炉节拍 6.14 ÷ 中空瓶颈 24;A2 第 5 轮后,实际 ${tp.designUtil})`);
 ok(s.lines.filter((l) => l.key !== 'tempering').every((l) => l.inLine === 0 && l.lamp === 'wait'), `其余线仍待料`);
 ok(s.wip === 8, `全厂在制合计 8(实际 ${s.wip})`);
 
@@ -59,22 +59,22 @@ const eg = byKey(s, 'edging');
 ok(eg.inLine === 2, `磨边线在制 = 磨边+清洗 = 2(实际 ${eg.inLine})`);
 ok(eg.lamp === 'run' && near(eg.utilReal, eg.designUtil, 1e-3), `满 2/2 → 运行 + 利用率 = 设计值(${eg.utilReal})`);
 
-console.log('⑥ 设计利用率与瓶颈:夹胶线 = 1(瓶颈),其余按节拍占比');
+console.log('⑥ 设计利用率与瓶颈:中空线 = 1(瓶颈,A2 第 5 轮全线 8 站 24s 接棒),其余按节拍占比');
 const util = utilizations(SIM);
 const bn = bottleneck(SIM);
-ok(bn.key === 'LAMINATING', `瓶颈 = 夹胶线(T-044 基线:14s 最大)(实际 ${bn.key}/${bn.name})`);
-ok(util.LAMINATING === 1, `夹胶线设计利用率 = 1(实际 ${util.LAMINATING})`);
-s = sim.snapshot({ perState: { 夹胶: 2 } });
-ok(byKey(s, 'laminating').designUtil === 1, `夹胶线设计利用率 1(实际 ${byKey(s, 'laminating').designUtil})`);
-ok(byKey(s, 'laminating').lamp === 'run' && byKey(s, 'laminating').utilReal === 1, `夹胶满载 → 100%(实际 ${byKey(s, 'laminating').utilReal})`);
+ok(bn.key === 'INSULATING', `瓶颈 = 中空线(A2 第 5 轮:全线 8 站时序化 24s 为最大)(实际 ${bn.key}/${bn.name})`);
+ok(util.INSULATING === 1, `中空线设计利用率 = 1(实际 ${util.INSULATING})`);
+s = sim.snapshot({ perState: { 中空: 8 } });
+ok(byKey(s, 'insulating').designUtil === 1, `中空线设计利用率 1(实际 ${byKey(s, 'insulating').designUtil})`);
+ok(byKey(s, 'insulating').lamp === 'run' && byKey(s, 'insulating').utilReal === 1, `中空满载(8/8)→ 100%(实际 ${byKey(s, 'insulating').utilReal})`);
 
 console.log('⑦ 全厂快照:各线同时有在制 → 自洽');
-s = sim.snapshot({ perState: { 待切割: 2, 切割: 2, 磨边: 2, 清洗: 2, 钢化: 16, 中空: 2, 夹胶: 2 } });
-ok(s.wip === 28, `全厂在制合计 28(实际 ${s.wip})`);
+s = sim.snapshot({ perState: { 待切割: 2, 切割: 2, 磨边: 2, 清洗: 2, 钢化: 16, 中空: 8, 夹胶: 2 } });
+ok(s.wip === 34, `全厂在制合计 34(实际 ${s.wip})`);
 ok(s.lines.every((l) => l.lamp === 'run'), `全部满载 → 全部运行绿`);
 ok(s.lines.every((l) => l.utilReal > 0 && l.utilReal <= 1), `全部实时利用率 ∈ (0,1]`);
-ok(byKey(s, 'insulating').utilReal > 0.8, `中空线满载利用率 0.857(实际 ${byKey(s, 'insulating').utilReal})`);
-ok(byKey(s, 'edging').utilReal < byKey(s, 'insulating').utilReal, `磨边线利用率 < 中空线(单机节拍短)(实际 ${byKey(s, 'edging').utilReal} < ${byKey(s, 'insulating').utilReal})`);
+ok(byKey(s, 'laminating').utilReal > 0.5, `夹胶线利用率 = 14/24 ≈ 0.583(实际 ${byKey(s, 'laminating').utilReal})`);
+ok(byKey(s, 'edging').utilReal < byKey(s, 'laminating').utilReal, `磨边线利用率 < 夹胶线(单机节拍短)(实际 ${byKey(s, 'edging').utilReal} < ${byKey(s, 'laminating').utilReal})`);
 
 console.log('⑧ 防御性输入:perState 缺省 / 未知状态键');
 s = sim.snapshot(); // perState 缺省 = 空

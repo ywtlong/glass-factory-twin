@@ -3,6 +3,8 @@
 //      ② 钻孔龙门(跨台面:立柱 ×2 + 顶梁,上电主轴挂顶梁下 = 立式安装);
 //      ③ 上下对钻电主轴(上钻头组 + 下钻头组,同轴对钻:下钻先钻下平面、
 //         上钻再钻上平面,自动补偿;金刚石空心套料钻高速磨削);
+//      ③b 扩口吸气锥罩(MP-16:密封连接罩 + 扩口锥罩[罩口朝玻璃] + 侧向输尘软管,
+//         挂在上钻头组内随进给升降,负压捕集钻屑玻璃粉;溯源 docs/modeling-provenance.md §3.2#16);
 //      ④ 待钻玻璃(台面工作位,带五金安装孔位标记圈,松开段换位微动);
 //      ⑤ 定位夹紧(X 向定位挡块 + 上下压脚气缸,钻孔时玻璃固定);
 //      ⑥ 冷却水系统(工业冷水机 + 冷却水管 + 钻头喷水环 + 压脚回水盘);
@@ -172,6 +174,9 @@ function addSpindles(group, mats) {
   const uRing = mesh(new THREE.TorusGeometry(s.ringR, 0.008, 8, 16), mats.coolant, { castShadow: false });
   uRing.position.y = -(s.holder + 0.02);
   upper.add(uRing);
+  // MP-16:钻孔位上方扩口吸气锥罩(密封连接罩 + 扩口锥罩 + 输尘软管)
+  //   挂在上钻头组内 → 随进给升降,罩口始终对准玻璃钻孔区(官方"随钻头上下")
+  addSuctionHood(upper, mats, s);
   upper.position.set(s.x, s.upH, s.z); // 基准高(回位位)
   group.add(upper);
 
@@ -190,6 +195,50 @@ function addSpindles(group, mats) {
   group.add(lower);
 
   return { upper, lower };
+}
+
+// ---------- 钻头组扩口吸气锥罩(MP-16,U-13 溯源 §3.2#16,台账 docs/modeling-provenance.md) ----------
+// 官方依据:专利 CN202520307971"机罩外侧设置**密封连接罩**,密封连接罩下侧安装
+//   **扩口吸气锥罩**,钻头穿过至扩口吸气锥罩下侧;密封连接罩侧边接通连通管…收集箱
+//   侧边固定抽气风机";专利 CN207578741U"钻头外部套设**防尘罩**,防尘罩侧面设输尘管…
+//   防尘罩滑动安装在滑筒上"(随钻头上下)。
+// 形态:密封连接罩(套主轴壳体下端)+ 扩口吸气锥罩(上小下大,罩口朝玻璃,罩口唇边
+//   加厚)+ 侧向输尘软管;整体挂在上钻头组 → 随进给升降,负压捕集钻屑与玻璃粉。
+function addSuctionHood(upper, mats, s) {
+  const h = DRILL.dust.hood;
+  const g = new THREE.Group();
+  g.name = '扩口吸气锥罩';
+  const hoodMat = new THREE.MeshStandardMaterial({
+    color: h.color, metalness: 0.15, roughness: 0.5,
+    transparent: true, opacity: h.opacity, side: THREE.DoubleSide,
+  });
+  const ductMat = new THREE.MeshStandardMaterial({ color: DRILL.dust.ductColor, metalness: 0.55, roughness: 0.5 });
+
+  // ① 密封连接罩(套在上电主轴壳体中段)
+  const sealY = -(s.holder * 0.55);
+  const seal = mesh(new THREE.CylinderGeometry(h.sealR, h.sealR, h.sealH, 14), hoodMat, { castShadow: false });
+  seal.position.y = sealY;
+  g.add(seal);
+
+  // ② 扩口吸气锥罩(上小下大,罩口朝玻璃;钻头穿至罩口下侧)
+  const coneY = sealY - h.sealH / 2 - h.coneH / 2;
+  const cone = mesh(new THREE.CylinderGeometry(h.coneRTop, h.coneRBot, h.coneH, 16, 1, true), hoodMat, { castShadow: false });
+  cone.position.y = coneY;
+  g.add(cone);
+  // 罩口唇边(加厚一圈,强调罩口)
+  const lip = mesh(new THREE.TorusGeometry(h.coneRBot, h.lipR, 6, 18), hoodMat, { castShadow: false });
+  lip.rotation.x = Math.PI / 2;
+  lip.position.y = coneY - h.coneH / 2;
+  g.add(lip);
+
+  // ③ 侧向输尘软管(罩体 → 主机风管;沿 +X 倾出)
+  const hose = mesh(new THREE.CylinderGeometry(h.hoseR, h.hoseR, h.hoseLen, 8), ductMat, { castShadow: false });
+  hose.rotation.z = Math.PI / 2 - h.hoseTilt; // 沿 X 斜向上引出
+  hose.position.set(h.coneRTop + h.hoseLen * 0.35, coneY + h.coneH * 0.2, 0);
+  g.add(hose);
+
+  upper.add(g);
+  return g;
 }
 
 // ---------- ④ 待钻玻璃(台面工作位,带五金安装孔位标记圈) ----------
@@ -382,6 +431,33 @@ function addDust(group, mats) {
   const plate = mesh(new THREE.BoxGeometry(c.w * 0.6, 0.1, 0.02), plateMat, { castShadow: false });
   plate.position.set(cx, cy + 0.12, cz + c.d / 2 + 0.01);
   coll.add(plate);
+  // MP-16:抽气风机(箱体侧面)+ 密封门(带滤尘网)—— 官方"收集箱侧边固定抽气风机"
+  //   "收集箱端口处转动安装密封门,收集箱内侧滑动安装滤尘网"
+  const fn = d.fan;
+  const fanBody = mesh(new THREE.BoxGeometry(fn.w, fn.h, fn.d), darkMat, { castShadow: false });
+  fanBody.position.set(cx - c.w / 2 - fn.w / 2 - 0.01, cy, cz);
+  coll.add(fanBody);
+  const impeller = mesh(new THREE.CylinderGeometry(fn.impR, fn.impR, 0.02, 14), plateMat, { castShadow: false });
+  impeller.rotation.z = Math.PI / 2; // 叶轮面朝 X(风机轴)
+  impeller.position.set(cx - c.w / 2 - fn.w - 0.02, cy, cz);
+  coll.add(impeller);
+  for (const sz of [-1, 1]) {
+    const grill = mesh(new THREE.BoxGeometry(0.012, fn.h * 0.7, fn.d * 0.7), plateMat, { castShadow: false });
+    grill.position.set(cx - c.w / 2 - fn.w / 2 - 0.01, cy, cz + sz * (fn.d / 2 - 0.02));
+    coll.add(grill);
+  }
+  const dr = d.door;
+  const door = mesh(new THREE.BoxGeometry(dr.t, dr.h, dr.w), plateMat, { castShadow: false });
+  door.position.set(cx + c.w / 2 + dr.t / 2 + 0.005, cy - 0.05, cz);
+  coll.add(door);
+  for (const sy of [-1, 1]) {
+    const hinge = mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.03, 6), legMat, { castShadow: false });
+    hinge.position.set(cx + c.w / 2 + dr.t + 0.01, cy - 0.05 + sy * (dr.h / 2 - 0.03), cz);
+    coll.add(hinge);
+  }
+  const filterMesh = mesh(new THREE.BoxGeometry(0.008, dr.h * 0.8, dr.w * 0.85), steelMat, { castShadow: false });
+  filterMesh.position.set(cx + c.w / 2 - 0.02, cy + 0.1, cz); // 箱内滤尘网(滑装)
+  coll.add(filterMesh);
   g.add(coll);
 
   group.add(g);

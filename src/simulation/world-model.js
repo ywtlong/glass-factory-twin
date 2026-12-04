@@ -66,29 +66,33 @@ export function lerpAlong(pts, i0, i1, k) {
 
 // ---------- ③ 世界模型转运路径(玻璃出厂后"应如何物理移动"的规范路径) ----------
 // 返回 { INSULATING:[{x,z}...], LAMINATING:[{x,z}...] }:
-//   · 起点 = 钢化下片台出口 temperExit(世界模型:出炉玻璃由转运过道南沿横向输送到线首);
-//   · 中空分支:temperExit → 西行沿钢化线下片台南侧转运过道 → 北拐进入中空线首(igpress)→ 东沿中空线到 glue;
-//   · 夹胶分支:temperExit → 东行沿转运过道 → 南拐进入夹胶线首(lamwash)→ 东沿夹胶线到 autoclave;
-//   折线拐角由锚点派生(单一数据源:anchors 改,路径自动跟随),杜绝横跨空地的对角悬浮。
+//   · 各分支自其**线首站**起,沿站序折线连续东行 ——
+//     中空:除膜机(线首,S4 ③ 起点)→ 立洗 → 灯检 → 铝框装配 → 丁基胶 → 合片压合 → 翻转 → 打胶机;
+//     夹胶:清洗(线首)→ 合片室 → 真空辊压 → 高压釜;
+//   · 钢化下片台出口 → 线首 的转运由**物理过桥 BRIDGES** 承载(line-anim 的 arrive
+//     段 = 线首 → 首个加工站),故本路径自线首起。
+//   · 历史缺陷(已修):原中空分支自 temperExit 直接西行拐入中段 igpress(-32.5),
+//     使世界模型"旁路"中空线西半段 8 工位(除膜→立洗→灯检→铝框装配→丁基胶)——
+//     S4 ③ 将进线点改回真实线首(除膜机),全线贯通。
+//   · 折点由 insulPath / laminPath + anchors 派生(单一数据源:改站序/锚点,路径自动跟随)。
 export function transferPaths(cfg = SIM) {
   const lines = cfg.lines;
   const a = lines.anchors;
-  const te = lines.temperExit;
-  const insul = [
-    { x: te.x, z: te.z }, // 钢化下片台出口
-    { x: a.igpress.x, z: te.z }, // 西行:钢化线下片台南侧转运过道
-    { x: a.igpress.x, z: a.igpress.z }, // 北拐:进入中空线首(合片压合机)
-    { x: a.glue.x, z: a.glue.z }, // 东行:沿中空线到自动打胶机
-  ];
-  const lamin = [
-    { x: te.x, z: te.z }, // 钢化下片台出口
-    { x: a.lamwash.x, z: te.z }, // 东行:转运过道
-    { x: a.lamwash.x, z: a.lamwash.z }, // 南拐:进入夹胶线首(清洗)
-    { x: a.lamroom.x, z: a.lamroom.z },
-    { x: a.vacpress.x, z: a.vacpress.z },
-    { x: a.autoclave.x, z: a.autoclave.z },
-  ];
+  const build = (state) => routeKeys(lines, state).map((k) => ({ x: a[k].x, z: a[k].z }));
+  let insul = build('INSULATING');
+  let lamin = build('LAMINATING');
+  // 防御:站序退化(<2 点)时回退到该线首尾站锚,保证路径可用(不产生 NaN/空路径)
+  if (insul.length < 2) insul = [{ x: a.igpress.x, z: a.igpress.z }, { x: a.glue.x, z: a.glue.z }];
+  if (lamin.length < 2) lamin = [{ x: a.lamwash.x, z: a.lamwash.z }, { x: a.autoclave.x, z: a.autoclave.z }];
   return { INSULATING: insul, LAMINATING: lamin };
+}
+
+// 站序 → 有效锚点键列表(与 anchors 取交集,过滤无锚/非法锚站;transferPaths 与
+//   buildRoute 共用,保证 marks.idx 与 pts 下标严格对齐,杜绝路径/标记错位)
+function routeKeys(lines, state) {
+  const a = lines.anchors;
+  const keys = (state === 'INSULATING' ? lines.insulPath : lines.laminPath) || [];
+  return keys.filter((k) => a[k] && Number.isFinite(a[k].x) && Number.isFinite(a[k].z));
 }
 
 // ---------- ③b 世界模型成品转运路径(T-152):成品区 AGV 单玻璃绑定 ----------
@@ -152,30 +156,21 @@ export function finishedCarryPose(originState, stateT, cfg = SIM) {
 }
 export function buildRoute(state, cfg = SIM) {
   const lines = cfg.lines;
-  const a = lines.anchors;
   const dwellMap = {};
   for (const st of lines.insul.stations) dwellMap[st.key] = st.dur;
   for (const st of lines.lamin.stations) dwellMap[st.key] = st.dur;
-  if (state === 'INSULATING') {
-    const pts = transferPaths(cfg).INSULATING;
-    return {
-      pts,
-      marks: [
-        { idx: 2, key: 'igpress', dur: dwellMap.igpress || 0 },
-        { idx: 3, key: 'glue', dur: dwellMap.glue || 0 },
-      ],
-    };
-  }
-  const pts = transferPaths(cfg).LAMINATING;
-  return {
-    pts,
-    marks: [
-      { idx: 2, key: 'lamwash', dur: dwellMap.lamwash || 0 },
-      { idx: 3, key: 'lamroom', dur: dwellMap.lamroom || 0 },
-      { idx: 4, key: 'vacpress', dur: dwellMap.vacpress || 0 },
-      { idx: 5, key: 'autoclave', dur: dwellMap.autoclave || 0 },
-    ],
-  };
+  const keys = routeKeys(lines, state);
+  const pts = transferPaths(cfg)[state] || [];
+  // 停留标记(S4 ③):**加工工位**(dwellMap 有正时长者,如 合片压合/打胶、合片室/真空辊压)
+  //   在路径上停留加工;**恒含末站**(确保玻璃沿全线抵达线尾,如中空打胶机/夹胶高压釜);
+  //   其余站序点为途经点(沿折线连续滑移,不侵占加工时长)。idx = 站序在 pts 的下标。
+  const marks = [];
+  keys.forEach((k, i) => {
+    if (i >= pts.length) return; // 防御:锚点缺失导致 pts 变短
+    const dur = dwellMap[k] || 0;
+    if (dur > 0 || i === keys.length - 1) marks.push({ idx: i, key: k, dur });
+  });
+  return { pts, marks };
 }
 
 // ---------- ④ 跟随演示核查:是否按真实生产顺序(分支感知) ----------

@@ -29,6 +29,10 @@ console.log('① QUALITY 配置:三档齐备 + 默认档 = 现值(默认值=现�
   ok(s.presets.high.transmission === 0.5, '高档玻璃透射 = 0.5(core/renderer 现值)');
   ok(s.presets.high.postfx && s.presets.high.bloom && s.presets.high.ssao && s.presets.high.vignette, '高档全特效开(POSTFX 主开关/辉光/遮蔽 + 暗角 = 现默认)');
   ok(s.presets.high.bokeh === false, '高档景深关(开销大,演示手动开,不进档位)');
+  // 2026-11-09 性能旋钮:高档保留 PBR 折射,中/低档关闭透射二次全场景渲染
+  ok(s.presets.high.glassRefraction === true, '高档保留玻璃物理折射(演示玻璃质感)');
+  ok(s.presets.medium.glassRefraction === false && s.presets.low.glassRefraction === false,
+    '中/低档关玻璃折射(实测省 7676 drawCalls/帧)');
 }
 
 console.log('② normalize:部分覆盖合并 + 未知档回退默认');
@@ -54,6 +58,7 @@ console.log('③ describeQuality:每档期望旋钮(冒烟/探针共用描述)')
   ok(m.shadow === true && m.shadowSize === 2048, `中档阴影开 + 贴图 2048(实际 ${m.shadowSize})`);
   ok(m.ssao === false && m.bloom === true && m.postfx === true, '中档关 GTAO(最大省项)保留辉光');
   ok(m.vignette === true && m.bokeh === false, '中档暗角保留/景深关');
+  ok(m.glassRefraction === false, '中档描述含玻璃折射关(描述与实现同源)');
   const l = describeQuality(QUALITY, 'low');
   ok(l.pixelRatio === 1, '低档像素比 1');
   ok(l.shadow === false, '低档关阴影(跳过阴影深度 pass)');
@@ -87,7 +92,12 @@ console.log('④ 工厂 apply:写旋钮到假对象 + resize 回调');
     snapshot: () => ({ vignette: { enabled: true } }),
   };
   let resized = 0;
-  const q = createQualityPresets({ renderer: fakeRenderer, sun: fakeSun, postfx: fakePostfx, cameraFX: fakeCam, settings: QUALITY, resize: () => { resized += 1; } });
+  const refractionCalls = [];
+  const fakeRefraction = {
+    set: (v) => { refractionCalls.push(v); return v; },
+    get: () => (refractionCalls.length ? !!refractionCalls[refractionCalls.length - 1] : true),
+  };
+  const q = createQualityPresets({ renderer: fakeRenderer, sun: fakeSun, postfx: fakePostfx, cameraFX: fakeCam, settings: QUALITY, glassRefraction: fakeRefraction, resize: () => { resized += 1; } });
   ok(q.snapshot().current === 'medium', '初始 current = 默认档 medium(T-102)');
   ok(q.apply('medium') === true, 'apply(medium) 返回 true');
   ok(calls.some((c) => c[0] === 'px' && c[1] === 1.5), 'renderer.setPixelRatio(1.5) 已写');
@@ -99,6 +109,8 @@ console.log('④ 工厂 apply:写旋钮到假对象 + resize 回调');
   ok(resized === 1, 'resize 回调触发(像素比变化后 composer 重分配)');
   ok(q.snapshot().current === 'medium', 'current 更新为 medium');
   ok(q.snapshot().knobs.shadowSize === 2048, 'snapshot 实时旋钮读 sun.mapSize.x(独立核对点)');
+  ok(refractionCalls.includes(false), 'apply(medium) 已调用玻璃折射开关 set(false)');
+  ok(q.snapshot().knobs.glassRefraction === false, 'snapshot 玻璃折射旋钮回读真实值(非 preset 自描述)');
   ok(q.apply('medium') === true, '重复 apply 同档位幂等(返回 true)');
   ok(q.apply('nope') === false, '未知档位 apply 返回 false');
   ok(q.snapshot().current === 'medium', '未知档位不改当前状态');
@@ -137,13 +149,16 @@ console.log('⑥ 总开关关:apply 拒绝且零改动');
     shadowMap: { enabled: true },
     transmissionResolutionScale: 0.5,
   };
+  let refractionWrites = 0;
   const q = createQualityPresets({
     renderer: fakeRenderer,
+    glassRefraction: { set: () => { refractionWrites += 1; }, get: () => true },
     settings: { enabled: false, default: 'high', presets: { high: { label: '高' } } },
   });
   ok(q.snapshot().enabled === false, 'enabled=false 快照');
   ok(q.apply('high') === false, 'enabled=false 时 apply 拒绝');
   ok(wrote === 0, '零改动(未写任何旋钮)');
+  ok(refractionWrites === 0, 'enabled=false 时玻璃折射开关亦零写入');
   ok(q.snapshot().current === '', 'current 空(档位系统停用)');
 }
 

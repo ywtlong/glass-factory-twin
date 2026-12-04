@@ -16,8 +16,8 @@ const ok = (cond, name) => {
 console.log('① AGVCHARGER 配置契约');
 const { pos, radius, geom, colors } = AGVCHARGER;
 ok(pos && Number.isFinite(pos.x) && Number.isFinite(pos.z), `落位坐标齐全 (${pos.x}, ${pos.z})`);
-ok(pos.z < -25 && pos.z > -33, `落位 z=${pos.z} 在北道(z=-25)以北、仓储(z=-33)以南 —— 路径节点旁贴净空区`);
-ok(pos.x > 0 && pos.x < 50, `落位 x=${pos.x} 在北道中段(起点 -20 ⇄ 堆场 50 必经路径上)`);
+ok(pos.z === -25, `落位 z=${pos.z} 即 AGV-02 北道行进线(z=-25)处充电位(装车站点)`);
+ok(pos.x >= -49 && pos.x <= 0, `落位 x=${pos.x} 在北道西段(西端掉头点 -49 ⇄ 东端 0 必经路径上)`);
 ok(radius > 0 && radius <= 6, `联动半径 radius=${radius} 合法(过站补能范围 0..6m)`);
 ok(geom.baseW > 0 && geom.baseD > 0 && geom.cabH > 1.5, `几何参数齐全(充电位 ${geom.baseW}×${geom.baseD}m、机柜高 ${geom.cabH}m)`);
 ok(geom.screenW > 0.4 && geom.lampR > 0 && geom.gunL > 0, `数显屏/状态灯/充电枪参数齐全`);
@@ -28,9 +28,9 @@ console.log('② chargerState 充电状态纯函数');
 // 1. 充电位正上方(AGV 在充电位中心)→ 充电中
 let s = chargerState(pos.x, pos.z, AGVCHARGER);
 ok(s.charging === 1 && s.dist === 0, `AGV 在充电位中心 → charging=1 dist=0(实际 ${s.charging}/${s.dist})`);
-// 2. 北道车道(z=-25,AGV-02 行进线)距充电位 3m < 半径 4.5 → 过站补能
-s = chargerState(pos.x, -25, AGVCHARGER);
-ok(s.charging === 1 && s.dist === 3, `AGV-02 北道行进线过站(距 ${s.dist}m < 半径)→ charging=1(过站补能语义)`);
+// 2. AGV-02 在西端掉头点(-49,-25)距充电位 4m < 半径 4.5 → 过站补能
+s = chargerState(-49, -25, AGVCHARGER);
+ok(s.charging === 1 && Math.abs(s.dist - 4) < 1e-9, `AGV-02 西端掉头点过站(距 ${s.dist}m < 半径)→ charging=1(过站补能语义)`);
 // 3. 半径外(距 5m > 4.5)→ 待机
 s = chargerState(pos.x + 5, pos.z, AGVCHARGER);
 ok(s.charging === 0 && Math.abs(s.dist - 5) < 1e-9, `半径外 5m → charging=0(实际 ${s.charging}/${s.dist})`);
@@ -54,7 +54,7 @@ ok(s.charging === 0, `radius=-3 退化 → 回退默认,8m 外 charging=0`);
 s = chargerState(pos.x + 3, pos.z, { ...AGVCHARGER, radius: 'bad' });
 ok(s.charging === 1, `radius='bad' 退化 → 回退默认,3m 内 charging=1`);
 // 7. 与 AGV-02 动线的关系(充电站位于北道必经段,AGV-02 每圈必然过站)
-ok(pos.x >= -20 && pos.x <= 50, `充电站 x=${pos.x} 位于 AGV-02 起点(-20)→ 堆场(50) 必经段内,每圈必然过站补能一次`);
+ok(pos.x >= -49 && pos.x <= 0, `充电站 x=${pos.x} 位于 AGV-02 西端掉头点(-49)→ 东端(0) 必经段内,每圈必然过站补能一次`);
 
 console.log(`\nAGV 充电站冒烟:${pass} 通过 / ${fail} 失败`);
 if (fail > 0) process.exit(1);

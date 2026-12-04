@@ -1,15 +1,25 @@
-// 四边磨边机(T-008 初建 / T-025 细节升级):磨边线核心设备 —— 玻璃四边金刚石磨边加工
+// 四边磨边机(T-008 初建 / T-025 细节升级 / MP-01 溯源细化 U-13):磨边线核心设备 —— 玻璃四边金刚石磨边加工
 // 组成:① 机身框架(两侧长侧板 + 端板 + 支腿,传送带居中);
 //      ② 传送带(皮带 + 两端驱动滚筒,玻璃沿 X 行进);
 //      ③ 压梁(传送带上方压辊,防玻璃翘起);
-//      ④ 磨头组 ×4(T-025 升级:金刚石磨轮组(磨削带 + 基体端盖 + 锁紧螺母)+
-//         进给丝杠(丝杠轴 + 螺纹环 + 双轴承座 + 调节手轮),磨头沿 Z 可进给适配玻璃厚度);
-//      ⑤ 冷却水装置(冷却水箱 + 水泵 + 主管/分配管 + 竖管/横臂 + 喷淋嘴朝磨削接触点);
+//      ④ 磨头组(MP-01 溯源细化:每边 3 级磨轮组 ×2 边 = 6 组,复刻真实直线四边磨
+//         "粗磨→精磨→抛光"多级磨削工艺链 —— 依据 docs/modeling-provenance.md §2.5:
+//         Intermac/Bavelloni 直线四边磨每边 3~6 组磨轮逐级递减磨削量,末级抛光轮
+//         (羊毛/PU 聚氨酯轮,白色)出亮边;前 2 级金刚石磨轮(磨削带+基体端盖+
+//         锁紧螺母),第 3 级抛光轮(白轮,无磨料带、厚轮体);每级独立立柱+悬臂+
+//         电机座滑座+进给丝杠+手轮(T-025 结构复用);沿 X 交错:进料端(-)粗磨、
+//         出料端(+)抛光,相邻磨轮组间距 ≥ 轮径 2.2 倍防干涉);
+//      ⑤ 冷却水装置(冷却水箱 + 水泵 + 主管/分配管 + 竖管/横臂 + 喷淋嘴朝磨削接触点,
+//         仅金刚石粗/精磨级喷水 —— 抛光轮为干抛不喷水,真实工艺 MP-01 修正);
 //      ⑥ 传送带上待磨玻璃(演示工件,边缘磨亮);
-//      ⑦ 冷却水雾粒子特效(T-025:每磨头在磨轮与玻璃接触点持续喷洒,重力回落)。
-// 去品牌化:参考行业主流四边磨边机(直线传送 + 四磨头)形态,不含任何品牌标识。
-// 关节(供 T-035 骨骼 / T-039 水雾特效复用):joints.wheels[4] 磨轮自转、
-//      joints.drums[2] 滚筒转动、joints.glass 玻璃沿 X 往复、joints.sprays[4] 水雾粒子。
+//      ⑦ 冷却水雾粒子特效(T-025:磨削级在磨轮与玻璃接触点持续喷洒,重力回落;
+//         MP-01:喷淋点随磨削级对位,抛光级无水雾);
+//      ⑧ PLC 触摸屏电控操作台(T-163)/ ⑨ 水箱沉淀过滤格栅(T-163)/
+//        ⑩ 局部除尘(T-172:磨削区隔离罩 + 集尘支管,MP-01 罩随磨削级对位)。
+// 去品牌化:参考行业主流四边磨边机(直线传送 + 每边多级磨轮组)形态,不含任何品牌标识。
+// 关节(供 T-035 骨骼 / T-039 水雾特效复用):joints.wheels[6] 磨轮自转(相邻反向)、
+//      joints.drums[2] 滚筒转动、joints.glass 玻璃沿 X 往复、joints.sprays[4] 水雾粒子
+//      (4 = 2 边 × 磨削 2 级;抛光级无喷淋)。
 import * as THREE from 'three';
 import { EDGING } from '../../config/equipment-config.js';
 import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
@@ -34,6 +44,7 @@ function createMaterials() {
     hub: paintedMetal({ color: e.head.hub }), // 电机座/滑座(安全橙烤漆)
     wheelBand: brushedMetal({ color: e.head.wheelBand }), // 金刚石磨削带(拉丝亮银,圆周面)
     wheelBase: paintedMetal({ color: e.head.wheelBase }), // 磨轮基体端盖(深钢灰)
+    polish: new THREE.MeshStandardMaterial({ color: e.head.polish, roughness: 0.92, metalness: 0.0 }), // 抛光轮(MP-01:羊毛/PU 米白,哑光无金属)
     screw: brushedMetal({ color: e.head.screw.color }), // 进给丝杠/螺纹环(拉丝不锈钢)
     handwheel: paintedMetal({ color: e.head.screw.handColor }), // 调节手轮(安全橙烤漆)
     guard: paintedMetal({ color: e.head.guard }), // 磨轮罩(安全黄烤漆)
@@ -48,6 +59,15 @@ function createMaterials() {
     lampGreen: new THREE.MeshStandardMaterial({ color: e.hmi.lampGreen, emissive: e.hmi.lampGreen, emissiveIntensity: 0.6, roughness: 0.4 }), // 绿(运行)
     lampYellow: new THREE.MeshStandardMaterial({ color: e.hmi.lampYellow, emissive: 0xe0cf55, emissiveIntensity: 0.25, roughness: 0.4 }), // 黄(待机/提醒,暗)
     lampRed: new THREE.MeshStandardMaterial({ color: e.hmi.lampRed, emissive: e.hmi.lampRed, emissiveIntensity: 0.18, roughness: 0.4 }), // 红(报警,暗)
+    // S2 封闭围护罩材质:围护板(半透明透视内部);顶盖/角柱复用 mats.body(烤漆工业蓝灰)
+    roofGlass: new THREE.MeshStandardMaterial({
+      color: e.frame.roof.color,
+      metalness: 0.3,
+      roughness: 0.55,
+      transparent: true,
+      opacity: e.frame.roof.opacity,
+      side: THREE.DoubleSide,
+    }),
   };
 }
 
@@ -225,65 +245,74 @@ function addPress(group, mats) {
   group.add(g);
 }
 
-// ---------- ④ 磨头组 ×4(T-025 升级:金刚石磨轮组 + 进给丝杠) ----------
-// 磨轮贴玻璃左右边(z = ±(玻璃半宽 + 轮内缘贴边)),沿 X 交错:进料端(-)粗磨、出料端(+)精磨
-// 金刚石磨轮组 = 圆周面磨削带(金刚石磨料亮银)+ 上下基体端盖(深钢灰,外露外圈磨料带)+ 锁紧螺母
-// 进给丝杠 = 水平沿 Z 穿过电机座滑座(磨头进给调整),两端轴承座 + 外侧调节手轮
+// ---------- ④ 磨头组(MP-01 溯源细化:每边 3 级磨轮组 ×2 边 = 6 组) ----------
+// 真实直线四边磨工艺链:粗磨(金刚石轮,吃刀量大)→ 精磨(金刚石轮,修光)→ 抛光(羊毛/PU 白轮,干抛)
+// 每级独立:立柱 + 悬臂 + 电机座滑座 + 磨轮组 + 磨轮罩 + 进给丝杠 + 手轮(T-025 结构复用)
+// 级位沿 X 错位 stageOfs(级间距 ≥ 轮径 2.2 倍防干涉);粗磨级金刚石大轮 / 抛光级白轮厚轮体
 function addHeads(group, mats) {
   const f = EDGING.frame;
   const h = EDGING.head;
   const sc = h.screw;
   const g = new THREE.Group();
-  g.name = '磨头组 ×4';
+  g.name = '磨头组(每边 3 级 ×2 边)';
   const wheels = [];
 
-  for (let i = 0; i < 4; i++) {
-    const hg = new THREE.Group();
-    hg.name = `磨头组${i + 1}(${h.xs[i] < 0 ? '粗磨' : '精磨'})`;
-    const zSide = h.zs[i]; // 磨轮所在侧(±)
-    const sign = zSide > 0 ? 1 : -1; // 侧向(右侧 + / 左侧 -)
+  // 逐级建一组磨头(共用):xz = { x, z },级名/级参数 → 返回磨轮组引用
+  function buildStage(hg, stageIdx, x, zSide) {
+    const sign = zSide > 0 ? 1 : -1;
     const colZ = sign * (f.wid / 2 - 0.1); // 立柱立于侧板顶
+    const isPolish = stageIdx === 2; // 第 3 级 = 抛光(白轮,厚轮体,无磨料带)
+    const wheelR = isPolish ? h.polishR : h.wheelR;
+    const wheelT = isPolish ? h.polishT : h.wheelT;
 
     // 立柱(侧板顶向上,支撑磨头)
     const colH = 0.55;
     const col = mesh(new THREE.BoxGeometry(0.14, colH, 0.14), mats.body);
-    col.position.set(h.xs[i], h.topY + colH / 2, colZ);
+    col.position.set(x, h.topY + colH / 2, colZ);
     hg.add(col);
 
     // 悬臂(立柱顶 → 磨轮上方,沿 Z 内伸)
     const arm = mesh(new THREE.BoxGeometry(0.09, 0.12, Math.abs(colZ - zSide) + 0.1), mats.body);
-    arm.position.set(h.xs[i], h.topY + colH - 0.08, (colZ + zSide) / 2);
+    arm.position.set(x, h.topY + colH - 0.08, (colZ + zSide) / 2);
     hg.add(arm);
 
     // 电机座/滑座(安全橙,运动部件;位于磨轮正上方,丝杠穿过 = 进给滑座)
-    const wheelTopY = h.topY + 0.04 + h.wheelR; // 磨轮中心高(贴玻璃边中心) + 半径 → 轮顶
+    const wheelTopY = h.topY + 0.04 + wheelR; // 磨轮中心高(贴玻璃边中心) + 半径 → 轮顶
     const hub = mesh(new THREE.BoxGeometry(0.2, 0.18, 0.2), mats.hub);
-    hub.position.set(h.xs[i], wheelTopY + 0.09, zSide);
+    hub.position.set(x, wheelTopY + 0.09, zSide);
     hg.add(hub);
 
-    // ---- 金刚石磨轮组(轴垂直沿 Y,磨玻璃 Z 向边;自转绕 Y) ----
+    // ---- 磨轮组(轴垂直沿 Y,磨玻璃 Z 向边;自转绕 Y) ----
     const wheelGroup = new THREE.Group();
-    wheelGroup.name = '金刚石磨轮组(自转)';
-    // 磨削带:圆周面,金刚石磨料亮银(拉丝不锈钢质感)
-    const band = mesh(new THREE.CylinderGeometry(h.wheelR, h.wheelR, h.wheelT, 24), mats.wheelBand);
-    wheelGroup.add(band);
-    // 基体端盖 ×2(上下端面,深钢灰;半径 0.62R → 外圈露出 0.38R 磨料带,真实磨轮结构)
-    for (const s of [-1, 1]) {
-      const cap = mesh(new THREE.CylinderGeometry(h.wheelR * h.hubCoreR, h.wheelR * h.hubCoreR, h.wheelT * 0.5 + 0.002, 20), mats.wheelBase);
-      cap.position.y = s * h.wheelT * 0.26;
-      wheelGroup.add(cap);
+    wheelGroup.name = `${h.stageNames[stageIdx]}磨轮组(自转)`;
+    if (isPolish) {
+      // 抛光轮:羊毛/PU 米白厚轮体,无磨料带(真实干抛轮形态)
+      wheelGroup.add(mesh(new THREE.CylinderGeometry(wheelR, wheelR, wheelT, 24), mats.polish));
+      // 轮轴压盘 ×2(上下端面金属压盘,夹住轮体)
+      for (const s of [-1, 1]) {
+        const plate = mesh(new THREE.CylinderGeometry(wheelR * 0.4, wheelR * 0.4, 0.006, 16), mats.wheelBase);
+        plate.position.y = s * (wheelT / 2 + 0.003);
+        wheelGroup.add(plate);
+      }
+    } else {
+      // 金刚石磨轮:磨削带(圆周面金刚石磨料亮银)+ 基体端盖 ×2 + 锁紧螺母
+      wheelGroup.add(mesh(new THREE.CylinderGeometry(wheelR, wheelR, wheelT, 24), mats.wheelBand));
+      for (const s of [-1, 1]) {
+        const cap = mesh(new THREE.CylinderGeometry(wheelR * h.hubCoreR, wheelR * h.hubCoreR, wheelT * 0.5 + 0.002, 20), mats.wheelBase);
+        cap.position.y = s * wheelT * 0.26;
+        wheelGroup.add(cap);
+      }
+      const nut = mesh(new THREE.CylinderGeometry(h.nutR, h.nutR, h.nutH, 6), mats.leg);
+      nut.position.y = wheelT * 0.26 + h.nutH / 2;
+      wheelGroup.add(nut);
     }
-    // 锁紧螺母(上端盖中心,轮轴顶端)
-    const nut = mesh(new THREE.CylinderGeometry(h.nutR, h.nutR, h.nutH, 6), mats.leg);
-    nut.position.y = h.wheelT * 0.26 + h.nutH / 2;
-    wheelGroup.add(nut);
-    wheelGroup.position.set(h.xs[i], h.topY + 0.04, zSide);
+    wheelGroup.position.set(x, h.topY + 0.04, zSide);
     hg.add(wheelGroup);
     wheels.push(wheelGroup); // 引用磨轮组(动画 rotation.y 自转,子件随转)
 
     // 磨轮罩(护罩,安全警示黄;罩住磨轮朝外一侧)
-    const guard = mesh(new THREE.BoxGeometry(h.wheelT + 0.02, h.wheelR * 1.4, h.wheelR * 1.1), mats.guard);
-    guard.position.set(h.xs[i], h.topY + 0.04, zSide - sign * 0.14);
+    const guard = mesh(new THREE.BoxGeometry(wheelT + 0.02, wheelR * 1.4, wheelR * 1.1), mats.guard);
+    guard.position.set(x, h.topY + 0.04, zSide - sign * 0.14);
     hg.add(guard);
 
     // ---- 进给丝杠(水平沿 Z 穿过滑座;内端靠磨轮外侧,外端伸到立柱外侧装手轮) ----
@@ -291,29 +320,28 @@ function addHeads(group, mats) {
     const outerZ = colZ + sign * sc.outer; // 丝杠外端(立柱外侧)
     const screwY = wheelTopY + 0.09; // 与滑座中心同高(丝杠穿过滑座)
     const screwLen = Math.abs(outerZ - innerZ);
-    // 丝杠轴(细长圆柱,轴沿 Z)
     const shaft = mesh(new THREE.CylinderGeometry(sc.r, sc.r, screwLen, 10), mats.screw);
     shaft.rotation.x = Math.PI / 2;
-    shaft.position.set(h.xs[i], screwY, (innerZ + outerZ) / 2);
+    shaft.position.set(x, screwY, (innerZ + outerZ) / 2);
     hg.add(shaft);
     // 螺纹环 ×N(细环套丝杠,视觉螺纹感;均匀分布)
     for (let k = 0; k < sc.threadN; k++) {
       const ring = mesh(new THREE.TorusGeometry(sc.threadR, 0.004, 6, 12), mats.screw);
-      ring.position.set(h.xs[i], screwY, innerZ + sign * (0.05 + k * (screwLen - 0.1) / (sc.threadN - 1)));
+      ring.position.set(x, screwY, innerZ + sign * (0.05 + k * (screwLen - 0.1) / (sc.threadN - 1)));
       hg.add(ring);
     }
     // 轴承座 ×2(内端小座包丝杠 / 外端支座上装手轮)
     const brgIn = mesh(new THREE.BoxGeometry(sc.brg, sc.brg, 0.07), mats.leg);
-    brgIn.position.set(h.xs[i], screwY, innerZ - sign * 0.035);
+    brgIn.position.set(x, screwY, innerZ - sign * 0.035);
     hg.add(brgIn);
     const brgOut = mesh(new THREE.BoxGeometry(sc.brg + 0.02, sc.brg + 0.02, 0.08), mats.leg);
-    brgOut.position.set(h.xs[i], screwY, outerZ + sign * 0.04);
+    brgOut.position.set(x, screwY, outerZ + sign * 0.04);
     hg.add(brgOut);
     // 调节手轮(轮缘环 + 辐条 ×3 + 中心毂;面垂直 Z,旋动即调节进给)
     const hw = new THREE.Group();
     hw.name = '进给调节手轮';
-    const rim = mesh(new THREE.TorusGeometry(sc.handR, 0.013, 8, 20), mats.handwheel);
-    hw.add(rim);
+    // 2026-11-10 减面:手轮轮缘环 8×20(320 三角)→ 6×12(144 三角);12 只手轮合计省 ~2.1k
+    hw.add(mesh(new THREE.TorusGeometry(sc.handR, 0.013, 6, 12), mats.handwheel));
     for (let k = 0; k < 3; k++) {
       const spoke = mesh(new THREE.BoxGeometry(sc.handR * 1.7, 0.012, 0.008), mats.handwheel);
       spoke.rotation.z = (k / 3) * Math.PI; // 三辐条绕 Z 均布
@@ -322,9 +350,20 @@ function addHeads(group, mats) {
     const hubC = mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.03, 10), mats.leg);
     hubC.rotation.x = Math.PI / 2; // 中心毂轴沿 Z(穿丝杠)
     hw.add(hubC);
-    hw.position.set(h.xs[i], screwY, outerZ + sign * (0.04 + sc.handR + 0.015));
+    hw.position.set(x, screwY, outerZ + sign * (0.04 + sc.handR + 0.015));
     hg.add(hw);
 
+    return { isPolish, wheelR, wheelT };
+  }
+
+  // 每边 3 级 ×2 边 = 6 组(组名沿 X:进料端粗磨 → 出料端抛光)
+  for (let i = 0; i < 4; i++) {
+    const hg = new THREE.Group();
+    hg.name = `磨头组${i + 1}(${h.xs[i] < 0 ? '进料端' : '出料端'},${h.zs[i] > 0 ? '北边' : '南边'})`;
+    const zSide = h.zs[i];
+    for (let k = 0; k < 3; k++) {
+      buildStage(hg, k, h.xs[i] + h.stageOfs[k], zSide);
+    }
     g.add(hg);
   }
 
@@ -370,24 +409,29 @@ function addCoolant(group, mats) {
   pipe2.position.set(0, yM, zMain);
   g.add(pipe2);
 
-  // 每磨头:竖管(分配管 → 磨头高度)+ 横臂(侧板外 → 磨轮上方)+ 喷淋嘴(朝磨削接触点)
+  // 每边磨削级(粗/精磨,stageWet=true)喷水;抛光级干抛无喷淋(MP-01 真实工艺)
+  // → 每头落 2 套竖管/横臂/喷淋嘴(粗磨/精磨级位)
   for (let i = 0; i < 4; i++) {
     const bx = h.xs[i];
     const zSide = h.zs[i];
-    const riserLen = f.topY + 0.3 - yM;
-    const riser = mesh(new THREE.CylinderGeometry(0.015, 0.015, riserLen, 6), mats.pipe);
-    riser.position.set(bx, yM + riserLen / 2, zMain);
-    g.add(riser);
-    const armLen = Math.abs(zMain - zSide);
-    const arm = mesh(new THREE.CylinderGeometry(0.012, 0.012, armLen, 6), mats.pipe);
-    arm.rotation.z = Math.PI / 2;
-    arm.position.set(bx, f.topY + 0.3, (zMain + zSide) / 2);
-    g.add(arm);
-    // 喷淋嘴(锥尖朝下指向磨轮与玻璃接触点;磨轮中心高,冷却水直喷磨削区)
-    const nozzle = mesh(new THREE.CylinderGeometry(0.012, 0.03, 0.1, 8), mats.nozzle);
-    nozzle.position.set(bx, f.topY + 0.05, zSide);
-    nozzle.rotation.x = Math.PI; // 锥尖(小半径端)朝下,喷口对准磨削接触点
-    g.add(nozzle);
+    for (let k = 0; k < 3; k++) {
+      if (!h.stageWet[k]) continue; // 抛光级干抛,不喷水
+      const x = bx + h.stageOfs[k]; // 级位对位(与磨轮组同 X)
+      const riserLen = f.topY + 0.3 - yM;
+      const riser = mesh(new THREE.CylinderGeometry(0.015, 0.015, riserLen, 6), mats.pipe);
+      riser.position.set(x, yM + riserLen / 2, zMain);
+      g.add(riser);
+      const armLen = Math.abs(zMain - zSide);
+      const arm = mesh(new THREE.CylinderGeometry(0.012, 0.012, armLen, 6), mats.pipe);
+      arm.rotation.z = Math.PI / 2;
+      arm.position.set(x, f.topY + 0.3, (zMain + zSide) / 2);
+      g.add(arm);
+      // 喷淋嘴(锥尖朝下指向磨轮与玻璃接触点;磨轮中心高,冷却水直喷磨削区)
+      const nozzle = mesh(new THREE.CylinderGeometry(0.012, 0.03, 0.1, 8), mats.nozzle);
+      nozzle.position.set(x, f.topY + 0.05, zSide);
+      nozzle.rotation.x = Math.PI; // 锥尖(小半径端)朝下,喷口对准磨削接触点
+      g.add(nozzle);
+    }
   }
 
   group.add(g);
@@ -410,23 +454,28 @@ function addDustHood(group, mats) {
   // 隔离罩材质(半透钢灰,罩内磨轮/水雾仍可见)
   const hoodMat = new THREE.MeshStandardMaterial({ color: 0xc2ccd6, metalness: 0.2, roughness: 0.5, transparent: true, opacity: 0.28, side: THREE.DoubleSide });
   const topY = f.topY + 0.04; // 磨轮中心基准高
-  const hoodBot = topY + h.wheelR + d.hood.h - 0.05; // 隔离罩底(略包住磨轮顶)
+  const maxR = Math.max(h.wheelR, h.polishR || h.wheelR);
+  const hoodBot = topY + maxR + d.hood.h - 0.05; // 隔离罩底(略包住磨轮顶,MP-01 计入抛光轮半径)
 
-  // 4 个磨削区隔离罩(罩住磨轮磨削区)+ 罩顶立管 + 水平连接管(沿 Z 接母管)
+  // 隔离罩随磨削级对位(MP-01):粗/精/抛 3 级 ×2 边 = 6 罩(抛光级粉尘为纤维屑,同样收集)
+  // + 罩顶立管 + 水平连接管(沿 Z 接母管)
   for (let i = 0; i < 4; i++) {
-    const hood = mesh(new THREE.BoxGeometry(d.hood.w, d.hood.h, d.hood.d), hoodMat, { castShadow: false });
-    hood.position.set(h.xs[i], hoodBot - d.hood.h / 2, h.zs[i]);
-    g.add(hood);
-    // 罩顶立管(隔离罩顶 → 水平母管)
-    const vH = d.headerY - hoodBot;
-    const vd = mesh(new THREE.CylinderGeometry(0.03, 0.03, vH, 8), mats.dust, { castShadow: false });
-    vd.position.set(h.xs[i], hoodBot + vH / 2, h.zs[i]);
-    g.add(vd);
-    // 水平连接管(罩顶立管 → 母管 z=0,沿 Z)
-    const conn = mesh(new THREE.CylinderGeometry(0.03, 0.03, Math.abs(h.zs[i]), 8), mats.dust, { castShadow: false });
-    conn.rotation.x = Math.PI / 2;
-    conn.position.set(h.xs[i], d.headerY, h.zs[i] / 2);
-    g.add(conn);
+    for (let k = 0; k < 3; k++) {
+      const x = h.xs[i] + h.stageOfs[k]; // 级位对位(与磨轮组同 X)
+      const hood = mesh(new THREE.BoxGeometry(d.hood.w, d.hood.h, d.hood.d), hoodMat, { castShadow: false });
+      hood.position.set(x, hoodBot - d.hood.h / 2, h.zs[i]);
+      g.add(hood);
+      // 罩顶立管(隔离罩顶 → 水平母管)
+      const vH = d.headerY - hoodBot;
+      const vd = mesh(new THREE.CylinderGeometry(0.03, 0.03, vH, 8), mats.dust, { castShadow: false });
+      vd.position.set(x, hoodBot + vH / 2, h.zs[i]);
+      g.add(vd);
+      // 水平连接管(罩顶立管 → 母管 z=0,沿 Z)
+      const conn = mesh(new THREE.CylinderGeometry(0.03, 0.03, Math.abs(h.zs[i]), 8), mats.dust, { castShadow: false });
+      conn.rotation.x = Math.PI / 2;
+      conn.position.set(x, d.headerY, h.zs[i] / 2);
+      g.add(conn);
+    }
   }
 
   // 集尘水平母管(沿 X 跨机身,机身中心 z=0)
@@ -475,9 +524,9 @@ function addGlass(group, mats) {
   return sheet;
 }
 
-// ---------- ⑦ 冷却水雾粒子特效(T-025:每磨头在磨轮与玻璃接触点喷洒) ----------
-// 粒子 = Points(BufferGeometry, DynamicDrawUsage),局部坐标(相对机身 root);
-// 初始在接触点附近错开散布(立即呈现雾状),main.js 每帧按速度/重力/生命周期更新。
+// ---------- ⑦ 冷却水雾粒子特效(T-025 / MP-01 对位:磨削级在磨轮与玻璃接触点喷洒) ----------
+// MP-01:每边粗磨/精磨 2 个磨削级位(抛光级干抛无水雾)→ 2 边 × 2 级 = 4 组粒子,
+// 发射原点与磨削级磨轮组同 X(h.xs[i] + stageOfs[k]),接触点高按该级轮径计算。
 function addSprayFx(group, mats) {
   const h = EDGING.head;
   const sp = EDGING.spray;
@@ -494,17 +543,25 @@ function addSprayFx(group, mats) {
     sizeAttenuation: true,
   });
 
-  const contactY = h.topY + 0.04 - h.wheelR + 0.02; // 磨轮底部贴玻璃边 → 磨削接触点高
-
+  // 磨削级位清单(逐边粗/精磨;抛光级 stageWet=false 跳过)
+  const wetStages = [];
   for (let i = 0; i < 4; i++) {
+    for (let k = 0; k < 3; k++) {
+      if (h.stageWet[k]) wetStages.push({ x: h.xs[i] + h.stageOfs[k], z: h.zs[i], r: h.wheelR, side: i });
+    }
+  }
+
+  for (let i = 0; i < wetStages.length; i++) {
+    const st = wetStages[i];
     const count = sp.count;
     const positions = new Float32Array(count * 3);
     const velocities = new Float32Array(count * 3);
     const life = new Float32Array(count);
     const lifeMax = new Float32Array(count);
-    const origin = new Float32Array([h.xs[i], contactY, h.zs[i]]);
-    // 磨轮 i 自转方向(i%2 反向)→ 接触点表面线速度方向 → 水雾被甩出的主要方向
-    const dir = i % 2 === 0 ? 1 : -1;
+    const contactY = h.topY + 0.04 - st.r + 0.02; // 该级磨轮底部贴玻璃边 → 磨削接触点高
+    const origin = new Float32Array([st.x, contactY, st.z]);
+    // 同边相邻级自转方向交替 → 接触点表面线速度方向 → 水雾被甩出的主要方向
+    const dir = (st.side + i) % 2 === 0 ? 1 : -1;
 
     for (let j = 0; j < count; j++) {
       // 初始:接触点附近微小散布,并随机分配剩余寿命(呈现持续雾状而非同步喷射)
@@ -531,6 +588,49 @@ function addSprayFx(group, mats) {
   return sprays;
 }
 
+// ---------- ⑪ S2 封闭围护罩(顶盖 + 半透明围护板 + 角柱;可整体升起剖视) ----------
+// 真实四边磨边机为封闭护罩柜体(磨头/压梁/传送带在护罩内,仅进出料口与
+// 操作侧开口),原"敞开框架"缺顶盖、从上方看是裸骨架,剪影失真。补封闭
+// 围护罩:默认封闭(半透明围护板透视内部磨轮/水雾),按 L 键(经 main.js
+// edgeLineLift)整体升起上罩,露出内部磨头组(借鉴钢化炉 K 键开上炉体先例)。
+// 未启用(roof.enabled=false)则部件直接落 root,零结构差异。注:集尘母管
+// (headerY=1.95)与立管(接中央除尘 y=3.0)为外部公辅,穿顶而出,不纳入罩内。
+function addRoof(mats, target) {
+  const f = EDGING.frame;
+  const rf = f.roof || {};
+  const wallTop = rf.wallTop ?? 0.8;
+  const g = new THREE.Group();
+  g.name = '封闭围护罩';
+  const roofY = f.topY + wallTop;
+  const xOut = f.len / 2 - 0.02;
+  const zOut = f.wid / 2 - 0.02;
+  // 顶盖(不透明工业蓝灰,封顶)
+  const cover = mesh(new THREE.BoxGeometry(f.len, 0.06, f.wid), mats.body);
+  cover.position.set(0, roofY + 0.03, 0);
+  g.add(cover);
+  // 长侧围护板(半透明,×2,透视内部)
+  for (const s of [-1, 1]) {
+    const side = mesh(new THREE.BoxGeometry(f.len, wallTop, 0.03), mats.roofGlass, { castShadow: false });
+    side.position.set(0, f.topY + wallTop / 2, s * zOut);
+    g.add(side);
+  }
+  // 端围护板(半透明,×2)
+  for (const s of [-1, 1]) {
+    const end = mesh(new THREE.BoxGeometry(0.03, wallTop, f.wid), mats.roofGlass, { castShadow: false });
+    end.position.set(s * xOut, f.topY + wallTop / 2, 0);
+    g.add(end);
+  }
+  // 角柱(细,连 topY→roofY,增强封闭体量感)
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const post = mesh(new THREE.BoxGeometry(0.05, wallTop, 0.05), mats.body, { castShadow: false });
+      post.position.set(sx * xOut, f.topY + wallTop / 2, sz * zOut);
+      g.add(post);
+    }
+  }
+  target.add(g);
+}
+
 // ---------- 入口:构建四边磨边机 ----------
 export function createEdgingMachine(scene) {
   const e = EDGING;
@@ -548,6 +648,14 @@ export function createEdgingMachine(scene) {
   addDustHood(root, mats); // T-172 磨边机局部除尘(隔离罩 + 集尘支管接入中央除尘)
   const glass = addGlass(root, mats);
   const sprays = addSprayFx(root, mats);
+
+  // S2 封闭围护罩(默认封闭,可升起剖视):上罩组挂入 roofRig,按 L 键整体升起
+  const roofCfg = e.frame.roof;
+  const roofRig = new THREE.Group();
+  roofRig.name = '上罩(可升起)';
+  root.add(roofRig);
+  const roofTarget = roofCfg && roofCfg.enabled !== false ? roofRig : root;
+  addRoof(mats, roofTarget);
 
   // S3 建模真实性:操作侧附件(真实磨边机 100% 配备,缺了像"设备自己在跑没人管")
   // 落位机身南侧(相对坐标,见 EDGING.operator;北侧为上刷驱动电机)
@@ -567,5 +675,8 @@ export function createEdgingMachine(scene) {
   if (e.pos.ry) root.rotation.y = e.pos.ry;
 
   scene.add(root);
-  return { root, joints: { wheels, drums, glass, sprays } }; // wheels[4] 磨轮组自转 / drums[2] 滚动 / glass 往复 / sprays[4] 水雾
+  const joints = { wheels, drums, glass, sprays }; // wheels[4] 磨轮组自转 / drums[2] 滚动 / glass 往复 / sprays[4] 水雾
+  // S2 封闭围护罩剖视关节(主循环按 L 键驱动 roofRig 升降)
+  if (roofCfg && roofCfg.enabled !== false) joints.roofLift = { rig: roofRig, liftH: roofCfg.liftH, speed: roofCfg.speed };
+  return { root, joints };
 }

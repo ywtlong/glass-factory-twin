@@ -57,6 +57,10 @@ ok(stateAbbr('INSULATING') === '中', '22 INSULATING → 中');
 ok(stateAbbr('LAMINATING') === '夹', '23 LAMINATING → 夹');
 ok(stateAbbr('FINISHED') === '成', '24 FINISHED → 成');
 ok(stateAbbr('UNKNOWN') === '?', '25 未知状态 → ?');
+// A3 第 2 轮:报废片副行缩写(第二参;保持单参调用向后兼容)
+ok(stateAbbr('TEMPERING', true) === '废', '26 报废片(钢化中)→ 废');
+ok(stateAbbr('EDGING', true) === '废', '27 报废片(磨边中)→ 废');
+ok(stateAbbr('TEMPERING') === '钢', '28 单参调用不受影响(向后兼容)');
 ok(stateAbbr(null) === '?' && stateAbbr(undefined) === '?' && stateAbbr(123) === '?', '26 非法入参 → ?');
 
 // ③ 纹理在无 DOM 时返回 null(冒烟安全)

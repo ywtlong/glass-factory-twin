@@ -13,6 +13,10 @@
 // 面板 id 约定(与 panel-manager 已注册面板一致):
 //    kpipanel / linepanel / temppanel / orderpanel / energypanel / tracepanel / alarmpanel / simpanel
 
+// ⑨ 首子项(2026-11-16 02:52 轮):L3 工艺变量层由独立事实源提供,
+// 本模块只在 focusOf() 的 process 层真实消费,树结构与既有纯函数不变。
+import { l3VariablesFor } from '../config/drilldown-process.js';
+
 // ---------- 层级定义 ----------
 // 层级:root(产能) 无父;line(产线) 父=root;device(设备) 父=line;process(工艺) 父=device。
 export const LEVELS = [
@@ -241,7 +245,12 @@ export function focusOf(breadcrumbIds) {
     keep: panels.slice(),
   };
   const focus = leaf.focus || 'overview';
-  return { cameraId: focus, focus, panels, context };
+  const base = { cameraId: focus, focus, panels, context };
+  // L3 单元层:下钻到工艺节点时附加该节点应呈现的工艺变量行(独立事实源派生)。
+  // 关闭态 / 非 process 层返回空数组 → 不附加任何字段,与改造前逐位一致
+  // (换据不削弱,见 scripts/test-drilldown-process.mjs ⑥ 段 oracle 比对)。
+  const variables = l3VariablesFor(leaf.level, leaf.id);
+  return variables.length > 0 ? { ...base, variables, variableCount: variables.length } : base;
 }
 
 // 3) 推向深层:在 breadcrumbIds 当前层下追加 nextId。非法 nextId 原样返回(不抛错)。

@@ -1,7 +1,7 @@
 // 设备监控(T-049,M5 数据驾驶舱第四任务):点击设备弹出参数面板(转速/温度/报警/运行时间)
 // 定位:M5"数据驾驶舱"第四块 —— 点击 3D 设备 → 弹出该设备实时参数面板。
 // 架构:沿用"纯逻辑模块 + UI 组件 + main.js 驱动"三件套:
-//   · 本模块(DeviceMonitor)= 纯逻辑零 THREE:16 台设备定义表(DEVICE_DEFS,
+//   · 本模块(DeviceMonitor)= 纯逻辑零 THREE:27 台设备定义表(DEVICE_DEFS,
 //     参数行结构 + 报警规则 + 监控环悬浮高)+ 运行时间累计 + 状态/报警派生
 //     + 快照组织,node 可直接测试;
 //   · src/ui/device-panel.js = 弹出式参数面板 DOM 组件(工业深色风);
@@ -13,6 +13,11 @@
 //     堆垛机任务 ← stackerOp.task —— 演示"数据在眼前变化"且不打架;
 //   · 在制数:glassFlow.stats().perState(各状态片数);
 //   · 演示级波动参数(胶温/压力/风速等):main.js 用 sin 慢漂移 + 确定性微噪声。
+// P1 ⑤ 首子项(2026-11-08):设备状态灯色值改由 ISA-101 单一事实源派生
+// (正常态中性灰、仅异常上色),消除与 3D 徽章 / 面板级色表的三套漂移。
+// 溯源 docs/cockpit-interaction-redesign.md §3.3 / docs/authenticity-params.md §16。
+import { hexOfStatus } from '../config/status-palette.js';
+
 // 语义:
 //   · update(delta, rawMap) 每帧:累计运行时间(δ>0 才累计 —— 暂停冻结,
 //     与 T-045 时钟系统天然一致);
@@ -20,7 +25,9 @@
 //   · snapshot(devKey):组织面板数据(参数行 + 状态灯 + 报警列表 + 运行时间);
 //   · 真实 telemetry 接入(T-055 数据接口抽象层)后 rawMap 改由接口驱动。
 
-// ---------- 设备定义表(16 台可点击设备,与 main.js 设备登记表一一对应) ----------
+// ---------- 设备定义表(27 台可点击设备,与 main.js 设备登记表一一对应) ----------
+// A4 第 1 批(2026-09-22):修正注释计数漂移 —— 原计数为早期版本遗留值,
+// 与 DEVICE_DEFS 实际条目数(27 台;A1-1bc 起由 25 增至 27)不符。
 // name  = 设备中文名(面板标题,与设备模块 wrapEq 名称一致);
 // group = 所属产线/区域(面板副标题);
 // markerY = 监控指示环在设备根组本地 Y 高度(m,环悬浮于设备上方,视觉定位);
@@ -71,6 +78,13 @@ export const DEVICE_DEFS = {
       { key: 'workCount', name: '在制玻璃', unit: '片', fmt: 0 },
     ],
     rules: [
+      // A4 第 4 批(**红队复核修正**,2026-09-22)判定:**符合(监控阈值)**。
+      // **口径澄清**:此 30 rpm 是"低于此值即判停转/待料"的**监控判决阈值**,**不是设备转速**,
+      // 与真机主轴 2800~3600 r/min(荣启 / Enkong ZM11)不可直接比较 —— 原判「偏离(有意)」
+      // 属**口径错配**(拿阈值去对转速)。
+      // 阈值只需能可靠区分"转 / 不转":本模型磨边机待机转速 = 2.6 rad/s ≈ **24.8 rpm**,
+      // 低于 30 → 待料时**正常触发** ✓(演示量级内自洽)。
+      // 另注:「磨轮转速」这一**参数本身**是演示缩放值(真机数千 rpm 量级),见台账 §8.4。
       (p) => (p.wheelRpm < 30 ? { level: 'warn', text: '磨轮空转待料' } : null),
     ],
     inLines: ['磨边'],
@@ -113,6 +127,7 @@ export const DEVICE_DEFS = {
     desc: '辊道输送待钢化玻璃,翻片机构将竖直玻璃放平上料',
     params: [
       { key: 'flipDeg', name: '翻板角度', unit: '°', fmt: 0 },
+      { key: 'vacKpa', name: '真空压力', unit: 'kPa', fmt: 0 },
       { key: 'workCount', name: '待上片玻璃', unit: '片', fmt: 0 },
     ],
     rules: [],
@@ -193,6 +208,12 @@ export const DEVICE_DEFS = {
       { key: 'workCount', name: '在制玻璃', unit: '片', fmt: 0 },
     ],
     rules: [
+      // A4 第 4 批(**红队复核修正**,2026-09-22)判定:**符合(超压保护上限)**。
+      // **口径澄清 + 依据更正**:本面板项名为「**压板压力**」,指**板面压强** ——
+      // 非液压系统压力(5~10 MPa,鲁泰 ZK2500G 参数页,二者量级不同,不可混用)。
+      // 本模型实际工作值 = `0.8 + 0.12·sin(t·1.1)` = **0.68~0.92 MPa**,
+      // 落在真实板面压强区间 **0.6~1.2 MPa**(红队复核更正;**原引 0.3~0.6 偏低**)。
+      // 阈值 1.5 MPa 高于真实上限 1.2 约 25% → 作**超压报警**合理,非工艺工作点。
       (p) => (p.pressMpa > 1.5 ? { level: 'warn', text: '压合压力偏高' } : null),
     ],
     inLines: ['中空'],
@@ -204,6 +225,33 @@ export const DEVICE_DEFS = {
       { key: 'gunSpeed', name: '胶枪速度', unit: 'm/min', fmt: 1 },
       { key: 'glueTemp', name: '胶料温度', unit: '℃', fmt: 0 },
       { key: 'workCount', name: '在制玻璃', unit: '片', fmt: 0 },
+    ],
+    rules: [],
+    inLines: ['中空'],
+  },
+  // A1-1b/1c(U-14 参数对齐,2026-09-20):丁基胶涂布机 + 分子筛灌装机 —— 此前**不在监控表内**
+  //   (25 键不含此二者),本项补条目以便把官方压力/温度参数显示出来。
+  butylcoat: {
+    name: '丁基胶涂布机', group: '中空线', markerY: 2.0,
+    desc: '热熔丁基胶经双涂布轮压出胶条,涂覆铝间隔框两面(第一道密封)',
+    params: [
+      { key: 'gluePressMpa', name: '挤胶压力', unit: 'MPa', fmt: 0 },
+      { key: 'airMpa', name: '气动压力', unit: 'MPa', fmt: 2 },
+      { key: 'glueTempC', name: '胶缸温度', unit: '℃', fmt: 0 },
+      { key: 'headGapMm', name: '胶头间距', unit: 'mm', fmt: 0 },
+      { key: 'workCount', name: '在制铝框', unit: '个', fmt: 0 },
+    ],
+    rules: [],
+    inLines: ['中空'],
+  },
+  molsieve: {
+    name: '分子筛灌装机', group: '中空线', markerY: 2.6,
+    desc: '自动钻孔→灌充 3A 分子筛→丁基胶封孔,铝框空腔填干燥剂防结露',
+    params: [
+      { key: 'airMpa', name: '工作压力', unit: 'MPa', fmt: 2 },
+      { key: 'sealTempC', name: '封孔胶温', unit: '℃', fmt: 0 },
+      { key: 'cycleSec', name: '灌装节拍', unit: 's/件', fmt: 1 },
+      { key: 'workCount', name: '在制铝框', unit: '个', fmt: 0 },
     ],
     rules: [],
     inLines: ['中空'],
@@ -248,7 +296,11 @@ export const DEVICE_DEFS = {
       { key: 'workCount', name: '在制玻璃', unit: '片', fmt: 0 },
     ],
     rules: [
-      (p) => (p.vacuumKpa > -20 ? { level: 'warn', text: '真空度不足' } : null),
+      // A4 第 2 批(2026-09-22)官方依据:玻璃真空吸盘**工作真空度 -60~-90 kPa**,
+      // 行业「真空度不足」**报警建议 -45~-50 kPa**(北检检测《电动玻璃吸盘真空度测定》;
+      // 另见百度爱采购《真空吸取机》:玻璃板材所需负压 ≥-85 kPa)。
+      // 原值 -20 kPa **过于宽松** —— 意味着玻璃已严重失吸才报警,已按行业建议取 **-45 kPa**。
+      (p) => (p.vacuumKpa > -45 ? { level: 'warn', text: '真空度不足' } : null),
     ],
     inLines: ['夹胶'],
   },
@@ -262,6 +314,8 @@ export const DEVICE_DEFS = {
       { key: 'autoclaveStage', name: '工艺阶段', unit: '', fmt: 'text' }, // U-05 三段曲线当前阶段
     ],
     rules: [
+      // A4 第 2 批 判定:**符合** —— 玻璃釜**设计压力 1.58 MPa、正常工作 ≤1.3 MPa**
+      // (百度百科《玻璃釜》;工艺保温保压 1.0~1.5 MPa),1.5 MPa 报警≈设计上限量级,合理。
       (p) => (p.pressure > 1.5 ? { level: 'warn', text: '釜压偏高' } : null),
     ],
   },
@@ -281,11 +335,18 @@ export const DEVICE_DEFS = {
     desc: '激光导航 AGV 沿主干道搬运玻璃,货叉升降完成装卸',
     params: [
       { key: 'speed', name: '行驶速度', unit: 'm/s', fmt: 2 },
+      { key: 'accelMs2', name: '加速度', unit: 'm/s²', fmt: 2 },
+      { key: 'navMm', name: '导航精度', unit: '±mm', fmt: 0 },
+      { key: 'loadKg', name: '额定载重', unit: 'kg', fmt: 0 },
+      { key: 'turnR', name: '最小转弯半径', unit: 'mm', fmt: 0 },
       { key: 'taskText', name: '当前任务', unit: '', fmt: 'text' },
+      // A5 人员安全联锁(ISO 3691-4 三区):正常 / 人员警示减速 / 人员防护停车
+      { key: 'guardText', name: '人员防护', unit: '', fmt: 'text' },
       { key: 'forkCm', name: '货叉高度', unit: 'cm', fmt: 0 },
     ],
     rules: [
       (p) => (p.waiting ? { level: 'warn', text: '交叉口让行中' } : null),
+      (p) => (p.guardText && p.guardText !== '正常' ? { level: 'warn', text: p.guardText } : null),
     ],
   },
   agv2: {
@@ -293,11 +354,18 @@ export const DEVICE_DEFS = {
     desc: 'AGV-02 走北主干道,原片上料/空架回库/废料箱转运多任务混跑(与 AGV-01 多车调度)',
     params: [
       { key: 'speed', name: '行驶速度', unit: 'm/s', fmt: 2 },
+      { key: 'accelMs2', name: '加速度', unit: 'm/s²', fmt: 2 },
+      { key: 'navMm', name: '导航精度', unit: '±mm', fmt: 0 },
+      { key: 'loadKg', name: '额定载重', unit: 'kg', fmt: 0 },
+      { key: 'turnR', name: '最小转弯半径', unit: 'mm', fmt: 0 },
       { key: 'taskText', name: '当前任务', unit: '', fmt: 'text' },
+      // A5 人员安全联锁(与 AGV-01 同规格)
+      { key: 'guardText', name: '人员防护', unit: '', fmt: 'text' },
       { key: 'forkCm', name: '货叉高度', unit: 'cm', fmt: 0 },
     ],
     rules: [
       (p) => (p.waiting ? { level: 'warn', text: '交叉口让行中' } : null),
+      (p) => (p.guardText && p.guardText !== '正常' ? { level: 'warn', text: p.guardText } : null),
     ],
   },
   asrs: {
@@ -321,7 +389,7 @@ function fmtVal(v, fmt) {
 }
 
 // ---------- 缓存设施占用统计(T-117 P4-2:理片笼/缓存台占用槽数) ----------
-// 理片笼(HARP_RACKS)/汇流排片台(MERGE_TABLES)为非可点击场景设施(设备表 25 台
+// 理片笼(HARP_RACKS)/汇流排片台(MERGE_TABLES)为非可点击场景设施(设备表 27 台(**A1-1bc 2026-09-20 由 25 增至 27**),
 // 不含),其"占用槽数"是真实 MES 产线看板的缓存状态指标(银锐"提高理片笼的装载率"
 // / 高力威"中空配对智能仓储")—— KPI 缓存占用率的数据基数。
 // 纯函数零依赖:入参 = 设施配置数组(理片笼项取 cols 槽位,汇流台项取 rows 行数;
@@ -372,15 +440,16 @@ export class DeviceMonitor {
     if (!def) return null;
     const raw = this.raw[devKey] || {};
     const params = raw.params || {};
-    // ① 报警派生:规则命中 → alarm(红)/warn(黄),状态灯取最高级
+    // ① 报警派生:规则命中 → alarm(红)/warn(琥珀),状态灯取最高级。
+    // 色值一律取单一事实源 hexOfStatus(),与 3D 徽章 / 面板级色表同源(P1 ⑤)。
     const alerts = (def.rules || []).map((r) => r(params)).filter(Boolean);
     const hasAlarm = alerts.some((a) => a.level === 'alarm');
     const hasWarn = alerts.some((a) => a.level === 'warn');
     let status;
-    if (hasAlarm) status = { text: '报警', cls: 'alarm', color: '#ff5a5a' };
-    else if (hasWarn) status = { text: '警示', cls: 'warn', color: '#ffb03c' };
-    else if (raw.active || !def.inLines) status = { text: '运行中', cls: 'run', color: '#5ad06a' };
-    else status = { text: '待机', cls: 'idle', color: '#8a97a5' };
+    if (hasAlarm) status = { text: '报警', cls: 'alarm', color: hexOfStatus('alarm') };
+    else if (hasWarn) status = { text: '警示', cls: 'warn', color: hexOfStatus('warn') };
+    else if (raw.active || !def.inLines) status = { text: '运行中', cls: 'run', color: hexOfStatus('run') };
+    else status = { text: '待机', cls: 'idle', color: hexOfStatus('idle') };
     // ② 参数行:按定义表顺序组织展示文本(数值格式化 / 文本原样)
     return {
       key: devKey,

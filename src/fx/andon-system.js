@@ -51,8 +51,15 @@
 //    灯塔颜色微脉动;3) 产线 LED 看板状态指示灯 0.7Hz 演示"实时数据跳动";
 //  落点立管/灯塔底座锚地 minY≈0.1 防场景普查漂浮误报;DOM 缺失返回 group
 //  兜底。
+// ⑧ 2026-11-10 性能专项(#9):138 个发光灯段/指示灯不再逐个建 mesh(旧实现
+//    每灯 1 mesh + 1 独立发光材质 = 138 drawCalls,为 ANDON 组 drawCalls 主体),
+//    改「共享 InstancedMesh + 逐实例 instanceColor」—— 灯段 Cylinder×90 / 看板
+//    灯 Sphere×15 / 矩阵 Box×30 / 主机顶 Sphere×3 四桶 4 个实例网格,动画只写
+//    instanceColor(亮度系数 × 基色);材质改 MeshBasicMaterial(不受光照,
+//    与旧 emissive 发光观感等价)。138 drawCalls → 4。
 // =============================================================================
 import * as THREE from 'three';
+import { ANDON_COLORS, andonColorDefaults, andonCssHex } from '../config/andon-palette.js'; // P1 ⑤c:安灯塔色板单一事实源(零 THREE/DOM,零视觉变化)
 
 const TITLE = 'ANDON 安灯(示意)';
 const SUB = '工位异常呼叫 + 产线看板 + 中央监控';
@@ -107,32 +114,16 @@ const LINE_ENTRIES = [
   { line: 'laminated', name: '夹胶线', entry: { x: 12, y: 0, z: 22 } },
 ];
 
-// 颜色(GB/T 20711 工业蓝灰 + 安灯三色)
-const COLORS = {
-  body: 0x2c3542,        // 灯塔外壳/底座 深钢灰
-  pole: 0x4a5560,         // 立柱
-  green: 0x4ade80,        // 绿 正常
-  yellow: 0xfbbf24,       // 黄 待机
-  red: 0xef4444,          // 红 求助/异常
-  blue: 0x39c6e0,         // 青 通讯/质量异常
-  white: 0xe5e7eb,        // 白 完成
-  buzzerRed: 0xc81e1e,    // 蜂鸣器 深红
-  btnRed: 0xc81e1e,       // 按钮 红
-  btnYellow: 0xfbbf24,    // 按钮底座 黄
-  ledScreen: 0x0c1828,    // 屏深底
-  ledAccent: 0x4ade80,    // 屏 绿
-  ledRed: 0xef4444,       // 屏 红
-  ledBlue: 0x39c6e0,      // 屏 青
-  ledYellow: 0xfbbf24,    // 屏 黄
-  frame: 0x1a1f25,        // 屏外框 深黑
-  wallTransparent: 0x4a5560, // 房体墙 半透
-  labelColor: 0x4ade80,   // 标识 绿
-};
+// 颜色(GB/T 20711 工业蓝灰 + 安灯三色)—— 2026-11-13 P1 ⑤c 收敛为
+//   src/config/andon-palette.js 单一事实源:18 个历史键 + 原函数体内 4 处散落
+//   色值(防静电地板 / 19" 机柜 / LCD 屏底 / 标识牌画布底)全部由该事实源派生,
+//   本文件不再保留色值字面量。
+//   口径边界:属「三维构件色板」语义层,不与设备四态色 / 告警等级色 / 产线灯三态 /
+//   订单灯五态 / 工序状态色硬对照(params §16.5);零视觉变化、零几何变化、mesh 0。
 
 // ---------- 配置归一化(防御非法/残缺配置) ----------
 export function normalizeAndon(cfg) {
   const o = cfg && typeof cfg === 'object' ? cfg : {};
-  const col = (v, d) => (Number.isInteger(v) && v >= 0 && v <= 0xffffff ? v : d);
   const fin = (v, d) => (Number.isFinite(v) ? v : d);
   const pos = (v, d) => (Number.isFinite(v) && v > 0 ? v : d);
   return {
@@ -168,22 +159,8 @@ export function normalizeAndon(cfg) {
       y: fin(o.controlRoom && o.controlRoom.y, 0),
       z: fin(o.controlRoom && o.controlRoom.z, -7),
     },
-    // 颜色
-    body: col(o.body, COLORS.body),
-    pole: col(o.pole, COLORS.pole),
-    green: col(o.green, COLORS.green),
-    yellow: col(o.yellow, COLORS.yellow),
-    red: col(o.red, COLORS.red),
-    buzzerRed: col(o.buzzerRed, COLORS.buzzerRed),
-    btnRed: col(o.btnRed, COLORS.btnRed),
-    btnYellow: col(o.btnYellow, COLORS.btnYellow),
-    ledScreen: col(o.ledScreen, COLORS.ledScreen),
-    ledAccent: col(o.ledAccent, COLORS.ledAccent),
-    ledRed: col(o.ledRed, COLORS.ledRed),
-    ledBlue: col(o.ledBlue, COLORS.ledBlue),
-    ledYellow: col(o.ledYellow, COLORS.ledYellow),
-    frame: col(o.frame, COLORS.frame),
-    labelColor: col(o.labelColor, COLORS.labelColor),
+    // 颜色(由单一事实源派生;15 键、归一化规则与改造前逐位等价)
+    ...andonColorDefaults(o),
     // 标识
     labels: o.labels !== false,
   };
@@ -210,12 +187,12 @@ function makeLabel(text, color) {
   const cv = document.createElement('canvas');
   cv.width = 256; cv.height = 64;
   const ctx = cv.getContext('2d');
-  ctx.fillStyle = '#0a0e14';
+  ctx.fillStyle = andonCssHex(ANDON_COLORS.labelBg);
   ctx.fillRect(0, 0, 256, 64);
   ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
   ctx.fillRect(2, 2, 252, 60);
   ctx.font = 'bold 18px sans-serif';
-  ctx.fillStyle = '#0a0e14';
+  ctx.fillStyle = andonCssHex(ANDON_COLORS.labelBg);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, 128, 32);
@@ -231,7 +208,15 @@ function makeLabel(text, color) {
 // ---------- ① 工位灯塔(三色 LED) ----------
 //   红(0.4m,顶) / 黄(0.4m,中) / 绿(0.4m,底) + 蜂鸣器 + 立柱 + 底座
 //   高度总计 1.0m
-function addStationTower(group, st, cfg, towerLeds) {
+// 2026-11-10 第四轮性能(#9):三色灯段不再逐个建 mesh(90 个发光 mesh = 90
+//   drawCalls,是 ANDON 组 drawCalls 主体),改为「共享 InstancedMesh + 逐实例
+//   instanceColor」—— 30 座灯塔 × 3 色段共用 1 个 CylinderGeometry 实例网格,
+//   每帧只写 instanceColor(number 数组,无逐实例材质对象),90 drawCalls → 1。
+//   注意:instanceColor 乘的是 diffuse,而旧实现用 emissive 表达亮度 —— 为保持
+//   「发光」观感改用 MeshBasicMaterial(不受光照,颜色即所见,与发光段视觉等价)
+//   + 逐实例色 = 基色 × 亮度系数(暗态=0.2 倍基色,视觉为「灯灭」而非「变黑」,
+//   与旧 emissiveIntensity=0.2 的观感一致)。
+function addStationTower(group, st, cfg, ledRegistry) {
   const sub = new THREE.Group();
   sub.name = `ANDON·工位灯塔·${st.name}`;
   // 底座 0.10×0.04m
@@ -248,43 +233,26 @@ function addStationTower(group, st, cfg, towerLeds) {
   );
   pole.position.set(0, 0.54, 0);
   sub.add(pole);
-  // 3 色发光段(红/黄/绿) 顶→中→底
+  // 3 色灯段:不再建 mesh,登记实例锚点(局部位置 + 基色)→ 由主入口统一生成
+  //   InstancedMesh。红顶 0.95 / 黄中 0.72 / 绿底 0.52(与旧版完全一致)。
   // 红 顶 0.85~1.05 段
-  const redLight = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.06, 0.06, 0.18, 16),
-    new THREE.MeshStandardMaterial({
-      color: cfg.red, emissive: cfg.red, emissiveIntensity: 0.6,
-      roughness: 0.4, metalness: 0.1
-    })
-  );
-  redLight.position.set(0, 0.95, 0);
-  redLight.name = `andon-red-${st.line}-${st.idx}`;
-  sub.add(redLight);
-  towerLeds.push({ mesh: redLight, color: cfg.red, phase: (st.idx * 0.3) % (Math.PI * 2) });
+  ledRegistry.tower.push({
+    local: sub, name: `andon-red-${st.line}-${st.idx}`,
+    x: 0, y: 0.95, z: 0, color: cfg.red,
+    phase: (st.idx * 0.3) % (Math.PI * 2),
+  });
   // 黄 中 0.62~0.82
-  const yellowLight = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.06, 0.06, 0.18, 16),
-    new THREE.MeshStandardMaterial({
-      color: cfg.yellow, emissive: cfg.yellow, emissiveIntensity: 0.4,
-      roughness: 0.4, metalness: 0.1
-    })
-  );
-  yellowLight.position.set(0, 0.72, 0);
-  yellowLight.name = `andon-yellow-${st.line}-${st.idx}`;
-  sub.add(yellowLight);
-  towerLeds.push({ mesh: yellowLight, color: cfg.yellow, phase: (st.idx * 0.5 + 1) % (Math.PI * 2) });
+  ledRegistry.tower.push({
+    local: sub, name: `andon-yellow-${st.line}-${st.idx}`,
+    x: 0, y: 0.72, z: 0, color: cfg.yellow,
+    phase: (st.idx * 0.5 + 1) % (Math.PI * 2),
+  });
   // 绿 底 0.42~0.62
-  const greenLight = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.06, 0.06, 0.18, 16),
-    new THREE.MeshStandardMaterial({
-      color: cfg.green, emissive: cfg.green, emissiveIntensity: 0.9,
-      roughness: 0.4, metalness: 0.1
-    })
-  );
-  greenLight.position.set(0, 0.52, 0);
-  greenLight.name = `andon-green-${st.line}-${st.idx}`;
-  sub.add(greenLight);
-  towerLeds.push({ mesh: greenLight, color: cfg.green, phase: (st.idx * 0.7 + 2) % (Math.PI * 2) });
+  ledRegistry.tower.push({
+    local: sub, name: `andon-green-${st.line}-${st.idx}`,
+    x: 0, y: 0.52, z: 0, color: cfg.green,
+    phase: (st.idx * 0.7 + 2) % (Math.PI * 2),
+  });
   // 顶部蜂鸣器
   const buzzer = new THREE.Mesh(
     new THREE.CylinderGeometry(0.04, 0.045, 0.06, 12),
@@ -302,7 +270,7 @@ function addStationTower(group, st, cfg, towerLeds) {
   // 灯塔落位(工位东侧 0.4m)
   sub.position.set(num(st.pos.x) + 0.4, num(st.pos.y) - 0.4, num(st.pos.z) + 0.5);
   group.add(mark(sub));
-  return 7; // 7 mesh
+  return 4; // 底座+立柱+蜂鸣器+顶帽(3 灯段已并入实例网格,不再计)
 }
 
 // ---------- ② 工位求助按钮 ----------
@@ -337,7 +305,8 @@ function addCallButton(group, st, cfg) {
 }
 
 // ---------- ③ 产线 LED 看板 ----------
-function addLineLedPanel(group, line, cfg, lineLeds) {
+// 2026-11-10(#9):3 状态指示灯同样改实例网格登记制(15 灯 → 1 drawCall)。
+function addLineLedPanel(group, line, cfg, ledRegistry) {
   const sub = new THREE.Group();
   sub.name = `ANDON·产线 LED 看板·${line.name}`;
   // 底座 0.6×0.05m
@@ -376,39 +345,10 @@ function addLineLedPanel(group, line, cfg, lineLeds) {
   );
   screen.position.set(0, 1.6, 0.03);
   sub.add(screen);
-  // 状态指示灯(3 色:绿/黄/红) 顶部
-  const ledTop = new THREE.Group();
-  const ldG = new THREE.Mesh(
-    new THREE.SphereGeometry(0.04, 12, 8),
-    new THREE.MeshStandardMaterial({
-      color: cfg.green, emissive: cfg.green, emissiveIntensity: 0.8,
-      roughness: 0.4, metalness: 0.1
-    })
-  );
-  ldG.position.set(-0.5, 2.1, 0.05);
-  ledTop.add(ldG);
-  lineLeds.push({ mesh: ldG, color: cfg.green, kind: 'green', phase: Math.random() * 6.28 });
-  const ldY = new THREE.Mesh(
-    new THREE.SphereGeometry(0.04, 12, 8),
-    new THREE.MeshStandardMaterial({
-      color: cfg.yellow, emissive: cfg.yellow, emissiveIntensity: 0.4,
-      roughness: 0.4, metalness: 0.1
-    })
-  );
-  ldY.position.set(0, 2.1, 0.05);
-  ledTop.add(ldY);
-  lineLeds.push({ mesh: ldY, color: cfg.yellow, kind: 'yellow', phase: Math.random() * 6.28 });
-  const ldR = new THREE.Mesh(
-    new THREE.SphereGeometry(0.04, 12, 8),
-    new THREE.MeshStandardMaterial({
-      color: cfg.red, emissive: cfg.red, emissiveIntensity: 0.4,
-      roughness: 0.4, metalness: 0.1
-    })
-  );
-  ldR.position.set(0.5, 2.1, 0.05);
-  ledTop.add(ldR);
-  lineLeds.push({ mesh: ldR, color: cfg.red, kind: 'red', phase: Math.random() * 6.28 });
-  sub.add(ledTop);
+  // 状态指示灯(3 色:绿/黄/红) 顶部 —— 实例网格登记制
+  ledRegistry.line.push({ local: sub, x: -0.5, y: 2.1, z: 0.05, color: cfg.green, kind: 'green', phase: Math.random() * 6.28 });
+  ledRegistry.line.push({ local: sub, x: 0, y: 2.1, z: 0.05, color: cfg.yellow, kind: 'yellow', phase: Math.random() * 6.28 });
+  ledRegistry.line.push({ local: sub, x: 0.5, y: 2.1, z: 0.05, color: cfg.red, kind: 'red', phase: Math.random() * 6.28 });
   // 标题板(在屏上方)
   const title = new THREE.Mesh(
     new THREE.BoxGeometry(0.6, 0.1, 0.02),
@@ -419,17 +359,19 @@ function addLineLedPanel(group, line, cfg, lineLeds) {
   // 落位
   sub.position.set(num(line.entry.x), num(line.entry.y), num(line.entry.z));
   group.add(mark(sub));
-  return 8;
+  return 6; // 底座+2 立柱+屏框+屏面+标题板(3 指示灯已并入实例网格)
 }
 
 // ---------- ④ 中央 ANDON 监控主机 ----------
-function addControlRoom(group, cfg, matrixLeds) {
+// 2026-11-10(#9):5×6 状态矩阵 30 LED 与顶部 3 指示灯同样改实例网格登记制
+//   (33 个发光 mesh → 并入 2 个 InstancedMesh)。
+function addControlRoom(group, cfg, ledRegistry) {
   const sub = new THREE.Group();
   sub.name = 'ANDON·中央监控主机';
   const cr = cfg.controlRoom;
   // 半透房体(4 面墙)
   const wallMat = new THREE.MeshStandardMaterial({
-    color: COLORS.wallTransparent,
+    color: ANDON_COLORS.wallTransparent,
     transparent: true, opacity: 0.18, roughness: 0.7, metalness: 0.1,
     side: THREE.DoubleSide,
   });
@@ -455,14 +397,14 @@ function addControlRoom(group, cfg, matrixLeds) {
   // 防静电地板
   const floor = new THREE.Mesh(
     new THREE.BoxGeometry(4.4, 0.04, 4.4),
-    new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.4, metalness: 0.2 })
+    new THREE.MeshStandardMaterial({ color: ANDON_COLORS.floor, roughness: 0.4, metalness: 0.2 })
   );
   floor.position.set(cr.x, 0.02, cr.z);
   sub.add(floor);
   // 19" 机柜 ×1
   const rack = new THREE.Mesh(
     new THREE.BoxGeometry(0.6, 1.8, 0.6),
-    new THREE.MeshStandardMaterial({ color: 0x1a1f25, roughness: 0.5, metalness: 0.4 })
+    new THREE.MeshStandardMaterial({ color: ANDON_COLORS.rack, roughness: 0.5, metalness: 0.4 })
   );
   rack.position.set(cr.x - 1.4, 0.94, cr.z - 1.2);
   sub.add(rack);
@@ -470,7 +412,7 @@ function addControlRoom(group, cfg, matrixLeds) {
   const lcd = new THREE.Mesh(
     new THREE.PlaneGeometry(0.6, 0.4),
     new THREE.MeshStandardMaterial({
-      color: 0x0c1828,
+      color: ANDON_COLORS.lcdScreen,
       emissive: cfg.ledAccent,
       emissiveIntensity: 0.5,
       roughness: 0.4, metalness: 0.1
@@ -478,7 +420,7 @@ function addControlRoom(group, cfg, matrixLeds) {
   );
   lcd.position.set(cr.x - 1.4, 1.5, cr.z - 0.85);
   sub.add(lcd);
-  // 5×6 状态矩阵(30 工位 = 5 行产线 × 6 列工位)
+  // 5×6 状态矩阵(30 工位 = 5 行产线 × 6 列工位)—— 实例网格登记制
   const matColors = [cfg.green, cfg.yellow, cfg.red, cfg.ledBlue, cfg.green, cfg.yellow];
   const matCols = 6; // 每行 6 工位
   const matRows = 5; // 5 产线
@@ -489,31 +431,22 @@ function addControlRoom(group, cfg, matrixLeds) {
   for (let r = 0; r < matRows; r++) {
     for (let c = 0; c < matCols; c++) {
       const color = matColors[(r + c) % matColors.length];
-      const cell = new THREE.Mesh(
-        new THREE.BoxGeometry(0.10, 0.10, 0.04),
-        new THREE.MeshStandardMaterial({
-          color, emissive: color, emissiveIntensity: 0.8,
-          roughness: 0.4, metalness: 0.1
-        })
-      );
-      cell.position.set(matStartX + c * cellW, matStartY - r * cellH, matStartZ);
-      sub.add(cell);
-      matrixLeds.push({ mesh: cell, color, phase: (r * 0.7 + c * 0.3) });
+      ledRegistry.matrix.push({
+        local: sub,
+        x: matStartX + c * cellW, y: matStartY - r * cellH, z: matStartZ,
+        color, phase: (r * 0.7 + c * 0.3),
+      });
     }
   }
-  // 顶部 3 状态指示灯
+  // 顶部 3 状态指示灯 —— 实例网格登记制(Sphere 0.05,与看板灯 0.04 几何不同,
+  //   单独归入 hostLeds 桶)
   for (let i = 0; i < 3; i++) {
     const c = i === 0 ? cfg.green : (i === 1 ? cfg.yellow : cfg.red);
-    const led = new THREE.Mesh(
-      new THREE.SphereGeometry(0.05, 12, 8),
-      new THREE.MeshStandardMaterial({
-        color: c, emissive: c, emissiveIntensity: 0.7,
-        roughness: 0.4, metalness: 0.1
-      })
-    );
-    led.position.set(cr.x - 1.4 + 0.15 * (i - 1), 1.95, cr.z - 0.85);
-    sub.add(led);
-    matrixLeds.push({ mesh: led, color: c, phase: i * 1.5 });
+    ledRegistry.host.push({
+      local: sub,
+      x: cr.x - 1.4 + 0.15 * (i - 1), y: 1.95, z: cr.z - 0.85,
+      color: c, phase: i * 1.5,
+    });
   }
   // 报警喇叭
   const speaker = new THREE.Mesh(
@@ -524,7 +457,53 @@ function addControlRoom(group, cfg, matrixLeds) {
   speaker.position.set(cr.x - 1.4, 2.1, cr.z - 1.2);
   sub.add(speaker);
   group.add(mark(sub));
-  return 1 + 1 + 1 + 4 + 1 + 1 + 1 + (matRows * matCols) + 3 + 1; // ~ 35
+  return 11; // 4 墙+地板+机柜+LCD+喇叭(矩阵 30 与顶灯 3 已并入实例网格)
+}
+
+// ---------- ⑤ 发光灯段实例网格(2026-11-10 #9 性能专项) ----------
+// 把登记制的灯锚点(local 父组 + 局部落点 + 基色 + 动画相位)物化为 1 个
+// InstancedMesh/桶:同几何同类灯共用 1 实例网格,逐实例颜色用 instanceColor 表达。
+// 为什么用 MeshBasicMaterial:旧实现以 emissiveIntensity 表达「亮/暗」,而
+//   instanceColor 只乘 diffuse 不影响 emissive —— 改 basic(不受光照)后,
+//   「亮度系数 × 基色」的逐实例色与旧观感一致(暗态=基色×0.2,灯灭但可辨)。
+// matrixWorld 语义:锚点登记的是「相对灯塔/看板子组」的局部位置,而实例网格挂
+//   在 ANDON 总组根部 —— 故烘焙时取 anchor.local.matrixWorld × anchorLocalPos
+//   再换回总组局部空间(装配期一次性,与 mergeStatic crossParent 同一手法)。
+function buildLedInstancer(group, anchors, geo, opts = {}) {
+  const n = anchors.length;
+  if (n === 0) return null;
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  const im = new THREE.InstancedMesh(geo, mat, n);
+  im.name = opts.name || 'ANDON·发光灯实例组';
+  im.userData.diagram = true;
+  im.userData.diagramTitle = TITLE;
+  im.userData.diagramSub = SUB;
+  im.userData.andonLeds = true; // 探针/守卫识别标记(灯段实例网格)
+  // 防二次摘除:auto-instance / mergeStatic 的桶收集会遍历到本实例网格 ——
+  //   isInstancedMesh 已被前者排除,但后者(mergeStaticByMaterial)只排
+  //   InstancedMesh,这里再显式标豁免,语义自文档化。
+  im.userData.noInstance = true;
+  im.userData.noMerge = true;
+  if (typeof group.updateWorldMatrix === 'function') group.updateWorldMatrix(true, true);
+  const invRoot = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const anchorM = new THREE.Matrix4();
+  const localM = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const col = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const a = anchors[i];
+    // 总组局部坐标 = invRoot × anchorWorld × anchorLocalPos
+    anchorM.copy(a.local.matrixWorld);
+    pos.set(a.x, a.y, a.z).applyMatrix4(anchorM).applyMatrix4(invRoot);
+    localM.identity().setPosition(pos);
+    im.setMatrixAt(i, localM);
+    im.setColorAt(i, col.setHex(a.color));
+  }
+  im.instanceMatrix.needsUpdate = true;
+  im.instanceColor.needsUpdate = true;
+  im.computeBoundingSphere();
+  group.add(im);
+  return im;
 }
 
 // ---------- 主入口:createAndon ----------
@@ -553,21 +532,42 @@ export function createAndon(scene, rawCfg) {
       },
     };
   }
-  const towerLeds = []; // 30 工位 × 3 色 = 90
-  const lineLeds = [];  // 5 产线 × 3 = 15
-  const matrixLeds = []; // 30 矩阵 + 3 主机顶
+  const ledRegistry = { tower: [], line: [], matrix: [], host: [] }; // 发光灯锚点(#9 实例网格制)
   let partCount = 0;
   // ① 30 工位灯塔
   for (const st of cfg.stations) {
-    partCount += addStationTower(group, st, cfg, towerLeds);
+    partCount += addStationTower(group, st, cfg, ledRegistry);
     partCount += addCallButton(group, st, cfg);
   }
   // ② 5 产线 LED 看板
   for (const ln of cfg.lineEntries) {
-    partCount += addLineLedPanel(group, ln, cfg, lineLeds);
+    partCount += addLineLedPanel(group, ln, cfg, ledRegistry);
   }
   // ③ 中央 ANDON 监控主机
-  partCount += addControlRoom(group, cfg, matrixLeds);
+  partCount += addControlRoom(group, cfg, ledRegistry);
+  // ⑤ 发光灯实例网格物化(4 桶:灯段 Cylinder / 看板灯 Sphere0.04 / 矩阵 Box / 主机顶 Sphere0.05)
+  //   138 个发光 mesh → 4 个 InstancedMesh,138 drawCalls → 4。
+  const towerIM = buildLedInstancer(group, ledRegistry.tower, new THREE.CylinderGeometry(0.06, 0.06, 0.18, 16), { name: 'ANDON·灯塔灯段实例组' });
+  const lineIM = buildLedInstancer(group, ledRegistry.line, new THREE.SphereGeometry(0.04, 12, 8), { name: 'ANDON·看板指示灯实例组' });
+  const matrixIM = buildLedInstancer(group, ledRegistry.matrix, new THREE.BoxGeometry(0.10, 0.10, 0.04), { name: 'ANDON·监控矩阵实例组' });
+  const hostIM = buildLedInstancer(group, ledRegistry.host, new THREE.SphereGeometry(0.05, 12, 8), { name: 'ANDON·主机指示灯实例组' });
+  // 每实例动画状态(亮度系数,update 时写 instanceColor)
+  const ledStates = [
+    { im: towerIM, list: ledRegistry.tower },
+    { im: lineIM, list: ledRegistry.line },
+    { im: matrixIM, list: ledRegistry.matrix },
+    { im: hostIM, list: ledRegistry.host },
+  ].filter((s) => s.im);
+  const _col = new THREE.Color();
+  function writeLedState(state, i, intensity) {
+    const a = state.list[i];
+    // 亮度系数 × 基色 → instanceColor(basic 材质不受光照,该色即所见)
+    _col.setHex(a.color).multiplyScalar(intensity);
+    state.im.setColorAt(i, _col);
+  }
+  function flushLeds() {
+    for (const s of ledStates) s.im.instanceColor.needsUpdate = true;
+  }
   // ④ 标识牌
   let labelCount = 0;
   if (cfg.labels) {
@@ -616,57 +616,64 @@ export function createAndon(scene, rawCfg) {
       // U-03 异常联动优先:触发期内矩阵/产线看板红色快闪(异常聚焦,替代常规节拍)
       if (Date.now() < flashUntil) {
         const red = ((Date.now() / 120) % 1) < 0.5 ? 1.0 : 0.25; // ~4Hz 快闪
-        for (const m of matrixLeds) {
-          if (m.mesh && m.mesh.material) m.mesh.material.emissiveIntensity = red;
+        for (const s of ledStates) {
+          for (let i = 0; i < s.list.length; i++) writeLedState(s, i, red);
         }
-        for (const led of lineLeds) {
-          if (led.mesh && led.mesh.material) led.mesh.material.emissiveIntensity = red;
-        }
+        flushLeds();
         return; // 快闪期间跳过常规节拍(安灯专注异常)
       }
       // 1) 工位灯塔颜色周期切换(每工位 错相位循环 6s:绿→黄→红→黄→绿)
-      for (const led of towerLeds) {
-        if (!led.mesh || !led.mesh.material) continue;
-        const cycle = (t + led.phase) % 6.0; // 0~6s
-        let intensity = 0.0;
-        if (cycle < 1.0) {
-          // 1s 绿(运行)
-          intensity = 0.9;
-        } else if (cycle < 2.0) {
-          // 1s 暗
-          intensity = 0.2;
-        } else if (cycle < 3.0) {
-          // 1s 黄(待料)
-          intensity = 0.5;
-        } else if (cycle < 4.0) {
-          // 1s 暗
-          intensity = 0.2;
-        } else if (cycle < 5.0) {
-          // 1s 红(异常,快闪)
-          intensity = cycle < 5.5 ? 0.95 : 0.3;
-        } else {
-          intensity = 0.2;
+      {
+        const s = ledStates.find((x) => x.im === towerIM);
+        for (let i = 0; i < s.list.length; i++) {
+          const led = s.list[i];
+          const cycle = (t + led.phase) % 6.0; // 0~6s
+          let intensity = 0.2;
+          if (cycle < 1.0) {
+            intensity = 0.9; // 1s 绿(运行)
+          } else if (cycle < 2.0) {
+            intensity = 0.2; // 1s 暗
+          } else if (cycle < 3.0) {
+            intensity = 0.5; // 1s 黄(待料)
+          } else if (cycle < 4.0) {
+            intensity = 0.2; // 1s 暗
+          } else if (cycle < 5.0) {
+            intensity = 0.95; // 1s 红(异常)
+          } else {
+            intensity = 0.2;
+          }
+          writeLedState(s, i, intensity);
         }
-        led.mesh.material.emissiveIntensity = intensity;
       }
-      // 2) 中央监控主机 5×6 状态矩阵 30 LED 同步灯塔节拍(简化)
-      for (const m of matrixLeds) {
-        if (!m.mesh || !m.mesh.material) continue;
-        const c = (t + m.phase) % 4.0;
-        m.mesh.material.emissiveIntensity = c < 0.5 ? 0.95 : 0.4;
+      // 2) 中央监控主机 5×6 状态矩阵 30 LED 同步灯塔节拍(简化)+ 主机顶 3 灯
+      {
+        const m = ledStates.find((x) => x.im === matrixIM);
+        for (let i = 0; i < m.list.length; i++) {
+          const c = (t + m.list[i].phase) % 4.0;
+          writeLedState(m, i, c < 0.5 ? 0.95 : 0.4);
+        }
+        const h = ledStates.find((x) => x.im === hostIM);
+        for (let i = 0; i < h.list.length; i++) {
+          const c = (t + h.list[i].phase) % 4.0;
+          writeLedState(h, i, c < 0.5 ? 0.95 : 0.4);
+        }
       }
       // 3) 产线 LED 看板 状态指示灯 0.7Hz 演示"实时数据跳动"
-      for (const led of lineLeds) {
-        if (!led.mesh || !led.mesh.material) continue;
-        const beat = (t + led.phase) % 1.43; // 0.7Hz
-        if (led.kind === 'green') {
-          led.mesh.material.emissiveIntensity = 0.7 + 0.3 * Math.sin(t * 1.2);
-        } else if (led.kind === 'yellow') {
-          led.mesh.material.emissiveIntensity = beat < 0.7 ? 0.6 : 0.2;
-        } else {
-          led.mesh.material.emissiveIntensity = beat < 0.3 ? 0.95 : 0.3;
+      {
+        const s = ledStates.find((x) => x.im === lineIM);
+        for (let i = 0; i < s.list.length; i++) {
+          const led = s.list[i];
+          const beat = (t + led.phase) % 1.43; // 0.7Hz
+          if (led.kind === 'green') {
+            writeLedState(s, i, 0.7 + 0.3 * Math.sin(t * 1.2));
+          } else if (led.kind === 'yellow') {
+            writeLedState(s, i, beat < 0.7 ? 0.6 : 0.2);
+          } else {
+            writeLedState(s, i, beat < 0.3 ? 0.95 : 0.3);
+          }
         }
       }
+      flushLeds();
     },
     stats: {
       enabled: true,
@@ -674,9 +681,13 @@ export function createAndon(scene, rawCfg) {
       buttons: cfg.stations.length,
       lineDisplays: cfg.lineEntries.length,
       controlRoomParts: 35,
-      matrixLeds: matrixLeds.length,
+      matrixLeds: ledRegistry.matrix.length + ledRegistry.host.length,
       labels: labelCount,
       parts: partCount,
+      // #9 实例化统计(守卫/探针用):4 桶实例网格 + 被并入的发光件总数
+      ledInstancers: ledStates.length,
+      ledInstancedCount: ledRegistry.tower.length + ledRegistry.line.length +
+        ledRegistry.matrix.length + ledRegistry.host.length,
     },
   };
 }

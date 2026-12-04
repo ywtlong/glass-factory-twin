@@ -50,10 +50,26 @@ export function createProcessParams({ settings, temper, autoclave } = {}) {
     return (curve.stages || []).reduce((s, st) => s + (st.dur || 0), 0);
   }
 
-  // 高压釜当前工艺阶段(simT 秒 → 阶段名;循环走三段曲线)
-  function autoclaveStageAt(simT) {
+  // 高压釜空载停位(工艺不推进时的显示阶段)
+  const AUTOCLAVE_IDLE_STAGE = '待机';
+
+  // 高压釜当前工艺阶段(simT 秒 + 夹胶线在制数 → 阶段名;有料时循环走三段曲线)
+  // B-6 修复(2026-09-29,§2.6「仿真逻辑失真」):原实现无条件按 simT % total 循环
+  //   推进升压/保压/泄压三段工艺,与釜内/夹胶线是否有玻璃**无关** —— 空釜也在跑
+  //   整段工艺曲线,不真实(真实高压釜空载不升压)。
+  //   现改为由 **夹胶线在制数 load(片)** 驱动:
+  //     · load ≤ 0(无玻璃在夹胶线/釜内)→ 工艺停在待机态 AUTOCLAVE_IDLE_STAGE,
+  //       不再循环推进(空载视为已泄压完成/待机);
+  //     · load > 0(有玻璃在制)→ 按既有三段节奏循环推进(与原行为一致)。
+  //   向后兼容:load 缺省(undefined/null,旧调用方/旧测试)→ 视为有料,保持原
+  //   循环行为(签名由 (simT) 扩为 (simT, load),旧调用点不需改即可运行)。
+  function autoclaveStageAt(simT, load) {
     const stages = curve.stages || [];
     if (!stages.length) return '';
+    if (load !== undefined && load !== null) {
+      const n = Number(load);
+      if (!(n > 0)) return AUTOCLAVE_IDLE_STAGE; // 空载:工艺不推进,停在待机
+    }
     const total = stages.reduce((s, st) => s + (st.dur || 0), 0) || 1;
     let t = (simT || 0) % total;
     for (const st of stages) {
@@ -64,6 +80,9 @@ export function createProcessParams({ settings, temper, autoclave } = {}) {
   }
 
   // 充氩浓度(%):基线 + 品种微调(演示级;未来可由真实充气量驱动)
+  // 出处(2026-11-10 补):GB/T 11944-2012《中空玻璃》要求充气中空玻璃初始氩气
+  //   含量 ≥85%,产线以 90% 为充气目标值 → argonBase=90 落在标准区间内。
+  //   品种微调(+2)属演示级设定,无逐型号出处,登记 docs/authenticity-params.md §19。
   function argonPct(piece) {
     const tint = piece && piece.type && piece.type.name ? piece.type.name : '';
     const delta = tint.includes('Low-E') || tint.includes('超白') ? 2 : 0; // 高性能膜/超白略高

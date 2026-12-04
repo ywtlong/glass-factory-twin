@@ -273,6 +273,8 @@ export function temperParams(thickness = 5) {
   const th = THICKNESS.includes(thickness) ? thickness : 5;
   return {
     thickness: th,
+    // A4 第 2 批 判定:**符合** —— 真实辐射式钢化炉加热 680~720℃、玻璃出炉 600~630℃
+    // (兰迪机器 FAQ;对流炉约低 20℃),690℃ 落在区间内。
     soakTemp: 690, // ℃ 炉温
     soakTime: +(20 + th * 9).toFixed(1), // s 加热保温
     quenchPressure: +(0.4 + th * 0.015).toFixed(3), // MPa 风栅急冷风压
@@ -280,8 +282,17 @@ export function temperParams(thickness = 5) {
 }
 
 // 高压釜三段曲线(升压 → 保压升温保温 → 泄压),供夹胶线面板化
+// A4 第 2 批(2026-09-22)官方依据与判定:
+//   · **压力 / 温度:符合** —— 玻璃釜设计压力 1.58 MPa、正常工作 ≤1.3 MPa,
+//     保温保压 1.0~1.5 MPa、温度 120~140℃(百度百科《玻璃釜》/奥固弘玻璃);
+//   · **时长:偏离(有意:演示压缩)** —— 真机工艺为升压 **0.06 MPa/min**、
+//     保温 **30~60 min**、升温 **5 ℃/min**、**分级泄压**(1.2→0.8 约 10min →0.4 约 15min →0),
+//     整周期约 **1~1.5 h**(3600~5400 s);本项目压为 **67 s** → 压缩比 **≈1:54~1:81**
+//     (A4 第 4 批按红队复核更正:原写"≈1:60"只覆盖下限)。数值是**压缩后的演示时长**,
+//     不代表真实节拍(故加 timeScaleNote 显式说明,避免被当成真实工艺时间)。
 export function autoclaveCurve() {
   return {
+    timeScaleNote: '演示压缩:真实整周期约 1~1.5 h(3600~5400 s),此处 67 s(≈1:54~1:81)',
     stages: [
       { name: '升压', from: 0, to: 1.2, unit: 'MPa', dur: 15, temp: 25 },
       { name: '保压保温', from: 1.2, to: 1.2, unit: 'MPa', dur: 40, temp: 135 },
@@ -293,11 +304,39 @@ export function autoclaveCurve() {
 // ============================================================
 // ⑧ 班制与昼夜生产(供 U-09)
 // ============================================================
+// A4 第 2 批 判定:**待补** —— 两班制白/夜班时点为行业通行(白班 8:00-20:00 / 夜班 20:00-8:00,
+// 招聘实例佐证);但**各班人数 14/11 未检索到权威"早:晚"比例文献**,行业多为**等员配置**,
+// 故此处为**演示值**,不作真实性声明。
+// A4 第 4 批(红队复核补充):**总定员量级已获佐证** —— 行业实例有"**24 人两班**"(沙河项目环评)
+// 与"**40 人两班**"(淮安瑞升验收)两种规模;本演示 **14 + 11 = 25 人 / 两班**,落在该量级内
+// (贴近 24 人档)✓。故:**人数总量合理,仅"早:晚"分配比例仍属演示设定**。
+//
+// P3(2026-09-21)定员改**派生** —— 原数字 14/11 与 `SIM.shifts`(仅含系数)**各自独立**,
+// 属"同一事实两处副本"。现改为从 `SIM.shifts` 读取(每班 `headcount` + 班组长),
+// 数字与依据统一上收 `SIM.shifts` / `SIM.headcountBasis`(**单一事实来源**);本函数不再持裸常数。
+// 兜底:配置缺失时回退下方同值表(保证纯逻辑模块可独立运行与单测)。
+const SHIFT_TABLE_FALLBACK = [
+  { name: '早班', start: '08:00', end: '20:00', leader: '张建国', crews: 14 },
+  { name: '晚班', start: '20:00', end: '08:00', leader: '李卫东', crews: 11 },
+];
+// 中文班名:配置用"白班/夜班"(讲昼夜),交班记录用"早班/晚班"(讲班序) —— 显式映射,避免展示漂移
+const SHIFT_CN_NAME = { day: '早班', night: '晚班' };
+
 export function shifts() {
-  return [
-    { name: '早班', start: '08:00', end: '20:00', leader: '张建国', crews: 14 },
-    { name: '晚班', start: '20:00', end: '08:00', leader: '李卫东', crews: 11 },
-  ];
+  const cfg = SIM && Array.isArray(SIM.shifts) && SIM.shifts.length ? SIM.shifts : null;
+  if (!cfg) return SHIFT_TABLE_FALLBACK.map((s) => ({ ...s }));
+  const hh = (n) => String(n).padStart(2, '0') + ':00';
+  return cfg.map((s, i) => {
+    const fb = SHIFT_TABLE_FALLBACK[i] || {};
+    return {
+      name: SHIFT_CN_NAME[s.id] || s.name || fb.name,
+      start: Number.isFinite(s.startH) ? hh(s.startH) : fb.start,
+      end: Number.isFinite(s.endH) ? hh(s.endH) : fb.end,
+      leader: s.leader || fb.leader,
+      // 定员来源:SIM.shifts[*].headcount(单一事实来源);缺则回退同值
+      crews: Number.isFinite(s.headcount) ? s.headcount : fb.crews,
+    };
+  });
 }
 
 // ============================================================
@@ -318,7 +357,13 @@ export function anomalyTemplates() {
 // 每片质检:依概率判定合格 / 缺陷(崩边 / 露点 / 气泡 / 划伤)
 export function qcResult(rng, piece) {
   const defects = ['崩边', '露点不合格', '夹胶气泡', '表面划伤'];
-  const passRate = 0.94; // 一次合格率基线
+  // A4 第 2 批 判定:**符合** —— 玻璃深加工行业一次交检合格率:平均约 89.2%~90%、
+  // 标杆 >96.5%、领先企业 98%(人人文库行业报告 / 澎湃案例 89%→98%);94% 居中偏下,
+  // 取"接近中小企业水平"口径,属合理演示值。
+  // A4 第 4 批(红队复核补充)**口径注明**:所引 89.2% / 96.5% 出自「**桌板玻璃**」行业报告,
+  // 套用到**建筑玻璃深加工**属轻微口径偏移;本值语义为"**一次交检合格率**"
+  // (与"一次交验合格率 / 产品合格率"在统计口径上略有差异),按此口径取值。
+  const passRate = 0.94; // 一次交检合格率基线(行业平均偏低值口径;数据源见上)
   const ok = rng() < passRate;
   return {
     pieceId: piece ? piece.id : null,

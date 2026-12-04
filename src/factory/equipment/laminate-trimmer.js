@@ -158,7 +158,8 @@ function addTrimHead(group, mats) {
   blade.rotation.x = Math.PI / 2; // 轴转到沿 Z(圆盘竖直,面对 ±Z 玻璃长边)
   orient.add(blade);
   // 刀刃环(磨砂钢,贴圆盘外缘)
-  const edge = mesh(new THREE.TorusGeometry(LAMTRIM.blade.r, 0.006, 8, 28), mats.bladeEdge);
+  // 2026-11-10 减面:刀刃环 8×28(448)→ 6×16(192);刀盘直径 ~0.2m,分段差不可辨
+  const edge = mesh(new THREE.TorusGeometry(LAMTRIM.blade.r, 0.006, 6, 16), mats.bladeEdge);
   edge.name = '刀刃';
   edge.rotation.x = Math.PI / 2;
   orient.add(edge);

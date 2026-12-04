@@ -3,29 +3,35 @@
 // 状态直接进 3D 场景,2D 面板可进一步减少常驻 —— 业界对标(3D-Billboard / UE WidgetComponent)。
 //
 // 设计:
-//  ① 状态同源:4 态色码直接复用 device-monitor 快照的 status 字段 ——
-//     run 运行(绿)/ idle 待机(灰)/ warn 警示(黄)/ alarm 报警(红),与 2D 状态灯零漂移;
+//  ① 状态同源:4 态色码由 src/config/status-palette.js 单一事实源派生 ——
+//     idle/run 正常态(中性灰 #8a95a3)/ warn 警示(琥珀 #BA7517)/ alarm 报警(红 #E24B4A),
+//     ISA-101「正常态一律灰、颜色只留给异常」;与 2D 状态灯零漂移;
 //  ② 复用 glass-id-label 的 Sprite 模式:CanvasTexture + THREE.Sprite,scale 定世界尺寸,
 //     Sprite 天然始终面向相机(Billboard);
 //  ③ 徽章挂在设备根组上方(markerY + 0.9),随设备移动;仅状态变化才重建纹理(零每帧分配);
 //  ④ DOM 缺失返回 null / no-op(node 冒烟安全);配置 + 参数双源归一,防御非法值。
 import * as THREE from 'three';
+// P1 ⑤ 首子项(2026-11-08):ISA-101 设备状态色改为「单一事实源」派生。
+// 溯源 docs/cockpit-interaction-redesign.md §3.3(正常态中性灰 #8a95a3 / 预警琥珀
+// #BA7517 / 报警红 #E24B4A;正常态一律灰、仅异常上色),见 docs/authenticity-params.md §16。
+// 原此处硬编码的 4 色(运行绿 #5ad06a 等)与面板级色表(#3b82f6 蓝等)三套并存且与
+// 设计文档冲突,已收敛至 src/config/status-palette.js 一处定义。
+import {
+  hexOfStatus, hexNumOfStatus, badgeKeyOf,
+} from '../config/status-palette.js';
 
 // ---------- 状态键(4 态,纯函数,node 可测) ----------
 export function badgeKeyOfStatus(st) {
   const cls = st && typeof st.cls === 'string' ? st.cls : 'idle';
-  if (cls === 'run') return 'RUNNING';
-  if (cls === 'alarm') return 'ALARM';
-  if (cls === 'warn') return 'WARN';
-  return 'STANDBY';
+  return badgeKeyOf(cls);
 }
 
-// 4 态色码表(与 SCADA 状态灯同源;导出供断言)
+// 4 态色码表:色值全部由单一事实源派生,此处只登记中文标签(导出供断言)
 export const BADGE_COLORS = {
-  RUNNING: { hex: 0x5ad06a, css: '#5ad06a', label: '运行' },
-  STANDBY: { hex: 0x8a97a5, css: '#8a97a5', label: '待机' },
-  WARN:    { hex: 0xffb03c, css: '#ffb03c', label: '警示' },
-  ALARM:   { hex: 0xff5a5a, css: '#ff5a5a', label: '报警' },
+  RUNNING: { hex: hexNumOfStatus('run'),   css: hexOfStatus('run'),   label: '运行' },
+  STANDBY: { hex: hexNumOfStatus('idle'),  css: hexOfStatus('idle'),  label: '待机' },
+  WARN:    { hex: hexNumOfStatus('warn'),  css: hexOfStatus('warn'),  label: '警示' },
+  ALARM:   { hex: hexNumOfStatus('alarm'), css: hexOfStatus('alarm'), label: '报警' },
 };
 
 // ---------- 徽章配置归一(防御非法/残缺配置) ----------
@@ -213,60 +219,21 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // ---------- V2-09 全局状态色 / 高级灰(ISA-101,纯函数,node 可测) ----------
-// 与设备徽章 4 态同源(同一状态词 run/idle/warn/alarm),但按 ISA-101 高表现 HMI
-// 语义定义"面板级"呈现层:
-//   · 正常态(IDLE/RUN)= 大面积极低饱和高级灰,不抢视觉(降噪);
-//   · 异常态(WARN/FAULT)= 彩色高亮,集中警报。
-// 注意:3D 徽章侧 RUN 用绿 #5ad06a(物理场景可读性),而 ISA-101 面板级 RUN 规范为蓝
-// #3b82f6 —— 二者是"同一个状态词"的两种呈现层,由 mapBadgeToPanel 做语义映射,保持同源。
-
-// 面板级 4 态色码表(ISA-101 高级灰语义,导出供断言)
-export const PANEL_STATUS_COLORS = {
-  idle:  '#565b64', // IDLE  待机 — 高级灰
-  run:   '#3b82f6', // RUN   运行 — ISA-101 蓝
-  warn:  '#eab308', // WARN  警示 — 黄
-  alarm: '#ef4444', // FAULT 报警 — 红
-};
-
-// 4 态归一:仅接受 run/idle/warn/alarm,非法/空 一律回退 idle
-export function normalizeStatusCls(cls) {
-  if (cls === 'run' || cls === 'idle' || cls === 'warn' || cls === 'alarm') return cls;
-  return 'idle';
-}
-
-// 返回 4 态色码表副本(导出供断言;返回副本避免外部误改源)
-export function statusColorMap() {
-  return { ...PANEL_STATUS_COLORS };
-}
-
-// 是否异常态(warn/alarm 为异常,idle/run 为正常);非法回退 idle → 非异常
-export function isException(statusCls) {
-  const n = normalizeStatusCls(statusCls);
-  return n === 'warn' || n === 'alarm';
-}
-
-// 3D 徽章 cls → 面板级色码(同源:同一状态词、同一色码表;非法回退 idle)
-// 返回 { cls: 面板归一态, color: 面板级色码 }
-export function mapBadgeToPanel(cls) {
-  const n = normalizeStatusCls(cls);
-  return { cls: n, color: PANEL_STATUS_COLORS[n] };
-}
-
-// 高级灰判定(纯函数)。输入各面板状态 {panelId: statusCls},输出每面板:
-//   { cls, dim: boolean, accent: color }
-//  · 正常态(idle/run)→ dim=true(进入高级灰、低饱和)，accent=该态色(低强度边缘/描边);
-//  · 异常态(warn/alarm)→ dim=false(不被灰化、保留高亮)，accent=彩色(黄/红)集中警报。
-// 非法输入防御:非对象/空 → {}。
-export function applyAdvancedGray(panelStatusMap) {
-  const out = {};
-  const src = panelStatusMap && typeof panelStatusMap === 'object' ? panelStatusMap : {};
-  for (const key of Object.keys(src)) {
-    const n = normalizeStatusCls(src[key]);
-    out[key] = {
-      cls: n,
-      dim: !isException(n),
-      accent: PANEL_STATUS_COLORS[n],
-    };
-  }
-  return out;
-}
+// P1 ⑤ 首子项(2026-11-08):原先本段自持一套「面板级」色表
+//   (idle #565b64 / run #3b82f6 蓝 / warn #eab308 / alarm #ef4444),
+// 与上方 3D 徽章色表、device-monitor 快照色三套并存且互不相等,又与设计文档
+// §3.3「正常态一律灰、仅异常上色」冲突(run 用蓝/绿彩色表达运行)。
+// 现统一收敛到 src/config/status-palette.js 单一事实源,本文件 re-export
+// 保持既有 import(main.js / scripts/test-status-color.mjs)零破坏。
+//   · 正常态(idle/run)= 中性灰 #8a95a3,不抢视觉(降噪);
+//   · 异常态(warn/alarm)= 琥珀 #BA7517 / 红 #E24B4A,集中警报;
+//   · 3D 徽章与面板级不再是「同一状态词的两种色表」,而是同一色值的两种载体。
+// 溯源 docs/cockpit-interaction-redesign.md §3.3 / docs/authenticity-params.md §16。
+export {
+  PANEL_STATUS_COLORS,
+  normalizeStatusCls,
+  statusColorMap,
+  isException,
+  mapBadgeToPanel,
+  applyAdvancedGray,
+} from '../config/status-palette.js';

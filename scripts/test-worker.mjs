@@ -35,7 +35,14 @@ section('1. createWorkers 统计字段');
   assert(sys.stats.jobs.includes('iglight'), '含灯检质检员 iglight');
   assert(sys.stats.jobs.includes('packaging'), '含包装工 packaging');
   assert(sys.stats.jobs.includes('inspector'), '含巡检员 inspector');
+  // U-01 二批:掰片分拣工 + 夹胶合片工(1:1 规格 7 岗补齐)
+  assert(sys.stats.jobs.includes('breaker'), '含掰片分拣工 breaker(U-01 二批)');
+  assert(sys.stats.jobs.includes('laminator'), '含夹胶合片工 laminator(U-01 二批)');
   assert(sys.stats.labels[0] === '上片工', 'labels 中文工种名(上片工)');
+  const breakerW = sys.workers.find((w) => w.job === 'breaker');
+  const laminW = sys.workers.find((w) => w.job === 'laminator');
+  assert(breakerW && breakerW.label === '掰片分拣工', 'breaker 中文工种名(掰片分拣工)');
+  assert(laminW && laminW.label === '夹胶合片工', 'laminator 中文工种名(夹胶合片工)');
 }
 
 // —— 2. 场景树命名(便于调试钩子 __WORKERS__ 与定位) ——
@@ -167,6 +174,54 @@ section('7. S-04 setLinkedActivity');
   const insp = sys.workers.find((w) => w.job === 'inspector');
   assert(insp.act.inspector === 0, 'inspector 无映射状态 act=0');
   assert(Math.abs(insp.joints.armL.rotation.x) < 1e-9, 'inspector 无映射状态保持待机');
+
+  // 7g. U-01 二批:'夹胶' → laminator 作业(原误映射 packaging,现归合片工)
+  sys.setLinkedActivity({ '夹胶': 2 });
+  sys.update(0);
+  const lam = sys.workers.find((w) => w.job === 'laminator');
+  const packNow = sys.workers.find((w) => w.job === 'packaging');
+  assert(lam.act.laminator === 1, 'laminator act=1(有夹胶在制)');
+  assert(lam.joints.armR.rotation.x > 0.1, 'laminator armR 前伸铺膜(>0.1)');
+  assert(lam.joints.torso.rotation.x < -0.001, 'laminator 躯干前倾(<0)');
+  assert(packNow.act.packaging === 0, 'packaging 不再吃"夹胶"映射(归零)');
+
+  // 7h. 掰片分拣工:节拍映射与姿态(待切割→forklift,切割→uptable,breaker 随上游联动)
+  sys.setLinkedActivity({ '切割': 1 });
+  sys.update(0);
+  const brk = sys.workers.find((w) => w.job === 'breaker');
+  assert(brk.act.breaker === 0, 'breaker 不吃"切割"映射(待机)');
+  // 落位避让:breaker 在掰片台南侧通道(z=-10.3),不与台面(z=-14±1.1)、
+  //           风机箱(z≈-15.35)、电控柜(z≈-15.55)重叠;laminator 在合片室
+  //           西北角外(z=29),不占室体(z=26±2.5)与操作台(x=18,z=30.2)
+  const brkCfg = WORKERS.find((w) => w.job === 'breaker');
+  const lamCfg = WORKERS.find((w) => w.job === 'laminator');
+  assert(brkCfg.z > -12.5 && brkCfg.z < -9.5, 'breaker 落掰片台南侧通道(避让台面/风机/电柜)');
+  assert(lamCfg.z > 28.5 && lamCfg.z < 30.0, 'laminator 落合片室北侧外(避让室体)');
+  assert(Math.abs(lamCfg.x - 14.5) < 2.0, 'laminator 偏西侧(避让室北操作台 x=18)');
+}
+
+const { readFileSync: _rf } = await import('node:fs');
+const _workerSrc = _rf(new URL('../src/factory/worker.js', import.meta.url), 'utf8');
+
+section('PPE 与帽色规范(L2 形态补齐 2026-09-29,依联网检索)');
+{
+  // 帽色按岗区分(行业惯例):黄 = 一线操作 / 蓝 = 技术质检 / 红 = 安全
+  assert(/iglight:\s*\{[^}]*hat:\s*0x2b6cb0/.test(_workerSrc), '灯检质检员 = 蓝帽(技术/质检岗惯例)');
+  assert(/inspector:\s*\{[^}]*hat:\s*0xff3b30/.test(_workerSrc), '巡检员 = 红帽(安全/管理岗惯例)');
+  assert(/uptable:\s*\{[^}]*hat:\s*0xf2c200/.test(_workerSrc), '上片工 = 黄帽(一线操作)');
+  assert(/laminator:\s*\{[^}]*hat:\s*0xf2c200/.test(_workerSrc), '合片工 = 黄帽(原橙色不符惯例,已改)');
+  assert(/packaging:\s*\{[^}]*hat:\s*0xf2c200/.test(_workerSrc), '包装工 = 黄帽(原橙色不符惯例,已改)');
+  assert(!/hat:\s*0xff7a1a/.test(_workerSrc), '原橙色帽色已不再被使用(注释可留历史说明)');
+  // PPE 标记(按岗)
+  assert(/edging:\s*\{[^}]*glove:\s*true[^}]*armGuard:\s*true/.test(_workerSrc), '磨边工 = 防割手套 + 护臂');
+  assert(/breaker:\s*\{[^}]*armGuard:\s*true/.test(_workerSrc), '掰片分拣工 = 护臂(防玻璃碎屑)');
+  assert(/forklift:\s*\{[^}]*vest:\s*true/.test(_workerSrc), '叉车司机 = 反光背心(通行区作业)');
+  // 构件落地(源码级)
+  assert(_workerSrc.includes('reflFront') && _workerSrc.includes('20653'), '反光条已建且注明 GB 20653 依据(≥25mm)');
+  assert(
+    /if \(job\.glove\)/.test(_workerSrc) && /if \(job\.armGuard\)/.test(_workerSrc) && /if \(job\.vest\)/.test(_workerSrc),
+    '三类 PPE 构件按岗位标记条件构造'
+  );
 }
 
 console.log(asserts.join('\n'));

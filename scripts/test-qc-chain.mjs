@@ -39,14 +39,16 @@ section('过站质检 + 仅检一次');
   assert(qc.update(flow).length === 0, 'CUTTING 态不质检(未过崩边检测点)');
   flow.place(p.id, 'WASHING'); // 已过 EDGING → 崩边检测
   const evs1 = qc.update(flow);
-  assert(evs1.length === 1 && evs1[0].stationId === 'chipping', 'WASHING 态检崩边 1 次');
+  const myEvs1 = evs1.filter((e) => e.pieceId === p.id);
+assert(myEvs1.length === 1 && myEvs1[0].stationId === 'chipping', 'WASHING 态检崩边 1 次(按片过滤;中空配片另有 1 次,A2 成组投料)');
   assert(!!p.qc && !!p.qc.chipping, '质检结果写入 piece.qc');
   assert(p.qc.chipping.pass === true || p.qc.chipping.pass === false, 'qc.chipping 含 pass 判定');
   assert(qc.update(flow).length === 0, '同站不重复检');
   // 推进到中空 → 露点检测(仅中空订单)
   flow.place(p.id, 'INSULATING');
   const evs2 = qc.update(flow);
-  assert(evs2.length === 1 && evs2[0].stationId === 'dewpoint', '中空态检露点');
+  const myEvs2 = evs2.filter((e) => e.pieceId === p.id);
+assert(myEvs2.length === 1 && myEvs2[0].stationId === 'dewpoint', '中空态检露点(按片过滤)');
   // 夹胶订单:气泡站匹配,露点站跳过
   const p2 = flow.createPiece({ width: 1.8, height: 2.4, type: { name: '绿玻', thickness: 6 }, orderType: '夹胶' });
   flow.place(p2.id, 'LAMINATING');
@@ -80,14 +82,20 @@ section('一次合格率(按片累计)');
     flow.place(p.id, 'FINISHED');
     return p;
   };
-  const a = mk('A', '中空'); // 适用:崩边/露点/终检
-  const b = mk('B', '夹胶'); // 适用:崩边/气泡/终检
-  qc.update(flow);
-  const snap = qc.snapshot();
-  assert(snap.pieces === 2, `完工片应计 2,实际 ${snap.pieces}`);
-  assert(snap.total === 6, `检次应 6(3+3),实际 ${snap.total}`);
+const a = mk('A', '中空'); // 适用:崩边/露点/终检(中空成组投料 → 主片+配片 2 片)
+const b = mk('B', '夹胶'); // 适用:崩边/气泡/终检(1 片)
+qc.update(flow);
+const snap = qc.snapshot();
+// A2 齐套:中空 1 件 = 2 片,故完工片数按状态机派生(不硬编码),检次 = 片数 × 3 站
+const fin = flow.stats().finished;
+assert(snap.pieces === fin, `完工片应计 ${fin}(A 中空 2 片 + B 夹胶 1 片),实际 ${snap.pieces}`);
+assert(snap.total === fin * 3, `检次应 ${fin * 3}(每片 3 站:崩边+露点/气泡+终检),实际 ${snap.total}`);
   const firstPassAll = [a, b].every((p) => ['chipping'].concat(p.orderType === '中空' ? ['dewpoint'] : ['bubble'], ['final']).every((st) => p.qc && p.qc[st] && p.qc[st].pass));
-  assert(firstPassAll === (snap.firstPass === 2), 'firstPass 与全过判定一致');
+  // A2:按**逐片**派生判定(中空成组投料后完工片数不再是 2),断言更强且与片级数据一致
+const passedPieces = [...flow.pieces.values()].filter((p) => p.state === 'FINISHED'
+  && ['chipping'].concat(p.orderType === '中空' ? ['dewpoint'] : ['bubble'], ['final'])
+    .every((st) => p.qc && p.qc[st] && p.qc[st].pass)).length;
+assert(snap.firstPass === passedPieces, `firstPass(${snap.firstPass}) 与逐片全过判定(${passedPieces}) 一致`);
   assert(snap.firstPassRate > 0 && snap.firstPassRate <= 1, `一次合格率 ${snap.firstPassRate} 合法`);
   // 确定性:同种子同统计
   const flow2 = new GlassFlow(SIM);

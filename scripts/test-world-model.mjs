@@ -19,13 +19,25 @@ ok('钢化是分支点(含两条并行分支)', Object.keys(PROCESS_GRAPH.branch
 ok('中空分支 = 钢化→中空→成品', canonicalRoute('中空').join('>') === 'PENDING_CUT>CUTTING>EDGING>WASHING>TEMPERING>INSULATING>FINISHED');
 ok('夹胶分支 = 钢化→夹胶→成品', canonicalRoute('夹胶').join('>') === 'PENDING_CUT>CUTTING>EDGING>WASHING>TEMPERING>LAMINATING>FINISHED');
 
-console.log('— ② 折线插值 lerpAlong —');
+console.log('— ② 折线插值 lerpAlong + S4 ③ 中空全线化 —');
 const insul = transferPaths(SIM).INSULATING;
 const mid = lerpAlong(insul, 0, insul.length - 1, 0.5);
-ok('中空转运路径含 4 点(L 形)', insul.length === 4, JSON.stringify(insul.map(p => `(${p.x},${p.z})`)));
-ok('中点插值在路径端点之间', mid.x <= Math.max(insul[0].x, insul[3].x) + 1e-6 && mid.x >= Math.min(insul[0].x, insul[3].x) - 1e-6);
+ok('中空转运路径含 8 点(自线首除膜机沿全线东行)', insul.length === 8, JSON.stringify(insul.map(p => `(${p.x},${p.z})`)));
+ok('中点插值在路径端点之间', mid.x <= Math.max(insul[0].x, insul[insul.length - 1].x) + 1e-6 && mid.x >= Math.min(insul[0].x, insul[insul.length - 1].x) - 1e-6);
+// S4 ③ 守卫:起点 = 中空线首(除膜机),终点 = 打胶机;西半段 8 工位均在路径上(z=26 线体轴)
+const anc = SIM.lines.anchors;
+ok(Math.abs(insul[0].x - anc.defilm.x) < 1e-6 && Math.abs(insul[0].z - anc.defilm.z) < 1e-6,
+  `中空路径起点 = 线首除膜机(${anc.defilm.x},${anc.defilm.z})(原自中段 igpress 进线旁路西半段)`);
+ok(Math.abs(insul[insul.length - 1].x - anc.glue.x) < 1e-6, `中空路径终点 = 打胶机(${anc.glue.x})`);
+ok(insul.every(p => Math.abs(p.z - 26) < 1e-6), '中空路径全线落在 z=26 线体轴(无横跨旁路)');
+const west8 = ['defilm', 'vwash', 'iglight', 'spacer', 'butylcoat', 'igpress', 'igflip', 'glue'];
+ok(west8.every(k => insul.some(p => Math.abs(p.x - anc[k].x) < 1e-6)),
+  '中空线 8 站锚全部在路径上(西半段工位不再被旁路)');
+const rIns = buildRoute('INSULATING', SIM);
+ok(rIns.marks.length === 2 && rIns.marks[0].key === 'igpress' && rIns.marks[1].key === 'glue',
+  '中空停留标记 = 合片压合 + 打胶(加工工位;其余站序点为途经点)');
 const route = buildRoute('LAMINATING', SIM);
-ok('夹胶路线 6 点 + 4 工位标记', route.pts.length === 6 && route.marks.length === 4);
+ok('夹胶路线 4 点 + 3 工位标记(清洗→合片室→辊压→釜)', route.pts.length === 4 && route.marks.length === 3);
 
 console.log('— ③ 跟随顺序核查 validateFollowFlow —');
 const vf = validateFollowFlow(FOLLOW_FLOW.keyframes);

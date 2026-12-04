@@ -83,7 +83,7 @@ console.log('⑤ KEYHINTS 配置自洽:键位唯一 / 动作名齐备 / view 与
   const keys = KEYHINTS.shortcuts.map((e) => normalizeKey(e.key));
   ok(new Set(keys).size === keys.length, `快捷键无重复(${keys.length} 项)`);
   const acts = KEYHINTS.shortcuts.filter((e) => !e.builtin && !e.view).map((e) => e.act);
-  const known = ['toggle', 'reset', 'tour', 'follow', 'script', 'screenmark', 'showroom', 'furnaceLift', 'help'];
+  const known = ['toggle', 'reset', 'tour', 'follow', 'script', 'screenmark', 'showroom', 'furnaceLift', 'edgeLineLift', 'autoclaveDoor', 'help'];
   ok(acts.every((a) => known.includes(a)), `动作名均在约定集合内(${acts.join(',')})`);
   const views = KEYHINTS.shortcuts.filter((e) => e.view).map((e) => e.view);
   const presetIds = VIEWPRESETS.presets.map((p) => p.id);

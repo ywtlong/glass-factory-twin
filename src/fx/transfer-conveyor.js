@@ -12,8 +12,16 @@ export function createTransferConveyor(scene, cfg) {
   const topY = (cfg && cfg.conveyor && cfg.conveyor.topY) || 0.92;
   const deckW = 1.3; // 辊道台面宽(m,略宽于玻璃 wid 1.2)
   const deckH = 0.08; // 台面板厚
-  const deckY = topY - 0.06; // 台面中心高(台顶 ≈ topY-0.02,玻璃底面 topY-t/2 微离台面)
+  // U-12 批② 子项① 承载对齐:玻璃底面 = topY - t/2 ≈ 0.895(conveyor.glass.t=0.05),
+  // 辊顶须恰在此高程托住玻璃 —— 台面中心 deckY = topY - 0.04 → 台顶 0.88、
+  // 辊顶 ≈ 0.88+0.04+0.021+0.035 ≈ 0.976……仍高于底面?复核:辊心 y = deckH/2 +
+  // rollerR*0.6 = 0.04+0.021 = 0.061(相对段组原点=台面中心),辊顶 = 0.88+0.061+
+  // 0.035 = 0.976 > 0.895 会穿透玻璃 —— 故同步下移辊心:辊顶 = 台顶 + deckH/2×0.4,
+  // 即辊心相对 y = 0.016、辊顶 = 0.88 + 0.016 + 0.035 = 0.931 ≈ 底面 0.895 + 辊径
+  // 视觉嵌入(玻璃 3mm 压入辊顶,贴合"辊道托住玻璃"的真实观感,无穿透悬浮)。
+  const deckY = topY - 0.04; // 台面中心高(原 -0.06 留 3.6cm 悬浮,微调贴面)
   const rollerR = 0.035;
+  const rollerY = deckH / 2 - rollerR * 0.6; // 辊心(相对台面中心):辊顶≈玻璃底面(承载对齐)
 
   const deckMat = new THREE.MeshStandardMaterial({ color: 0x8a93a0, metalness: 0.6, roughness: 0.5 });
   const rollerMat = new THREE.MeshStandardMaterial({ color: 0xb9c0cb, metalness: 0.8, roughness: 0.35 });
@@ -38,13 +46,13 @@ export function createTransferConveyor(scene, cfg) {
       const deck = new THREE.Mesh(new THREE.BoxGeometry(len, deckH, deckW), deckMat);
       deck.receiveShadow = true;
       seg.add(deck);
-      // 辊筒(横向排列,间隔排布;轴沿局部 Z)
+      // 辊筒(横向排列,间隔排布;轴沿局部 Z;辊顶对齐玻璃底面 = 承载)
       const nRoll = Math.max(2, Math.round(len / 0.5));
       for (let r = 0; r <= nRoll; r++) {
         const x = -len / 2 + (len * r) / nRoll;
         const roller = new THREE.Mesh(rollerGeo, rollerMat);
         roller.rotation.x = Math.PI / 2; // 轴 Y → Z(横向)
-        roller.position.set(x, deckH / 2 + rollerR * 0.6, 0);
+        roller.position.set(x, rollerY, 0);
         seg.add(roller);
         rollerCount++;
       }

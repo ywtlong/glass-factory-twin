@@ -4,6 +4,8 @@
 //      ③ 毛刷辊段(上/下刷辊 ×3 对,刷毛擦玻璃两面,上刷北侧驱动电机);
 //      ④ 喷淋段(上/下喷淋管 + 喷嘴 ×6 + 供水回路:水箱/水泵/立管/横管/地坪管
 //         + 水循环系统 1:1 真实组成:不锈钢过滤网盖板 / Y 型过滤器 / 液位浮球阀);
+//      ④b 水箱观察液位管(MP-09:透明管 + 管内水柱 + 红色浮子 + 上下管接头 + 刻度牌,
+//         溯源 docs/modeling-provenance.md §3.2#9;喷嘴同时升级为锥形三段造型);
 //      ⑤ 挤水辊段(上/下海绵辊 ×2 对,对滚挤压脱去玻璃表面大量水,真实卧式清洗机标配);
 //      ⑥ 风刀干燥段(上/下斜口铝合金楔形风刀条 ×4 + 加热电热管 + 半透明干燥罩 + 顶部风机 + 供风管);
 //      ⑦ 电控柜(柜体 + 触控屏 + 三色信号灯);
@@ -48,13 +50,37 @@ function createMaterials() {
     squeeze: new THREE.MeshStandardMaterial({ color: w.squeeze.color, roughness: 0.95 }),
     heater: new THREE.MeshStandardMaterial({ color: w.air.heater, emissive: w.air.heater, emissiveIntensity: 0.35, roughness: 0.5 }),
     panel: new THREE.MeshStandardMaterial({ color: w.cabinet.color, metalness: 0.4, roughness: 0.5 }),
-    screen: new THREE.MeshStandardMaterial({ color: w.cabinet.screen, emissive: 0x2c5f8a, emissiveIntensity: 0.5, roughness: 0.4 }),
+    // 修正:原键名 `screen` 与上方 circulation.screen(不锈钢过滤网盖板)重复,
+    // 后者被 HMI 屏材质覆盖 → 盖板误渲染为深蓝自发光。改名 panelScreen 消歧。
+    panelScreen: new THREE.MeshStandardMaterial({ color: w.cabinet.screen, emissive: 0x2c5f8a, emissiveIntensity: 0.5, roughness: 0.4 }),
+    // MP-09:水箱观察液位管(透明管/水柱/浮子/刻度牌)
+    sightGlass: new THREE.MeshStandardMaterial({
+      color: w.tank.level.glass,
+      transparent: true,
+      opacity: 0.3,
+      metalness: 0.05,
+      roughness: 0.08,
+      side: THREE.DoubleSide,
+    }),
+    water: new THREE.MeshStandardMaterial({ color: w.tank.level.water, transparent: true, opacity: 0.75, roughness: 0.25 }),
+    levelFloat: new THREE.MeshStandardMaterial({ color: w.tank.level.float, roughness: 0.55 }),
+    levelScale: new THREE.MeshStandardMaterial({ color: w.tank.level.scale, metalness: 0.5, roughness: 0.5 }),
     glass: new THREE.MeshStandardMaterial({
       color: w.glass.color,
       transparent: true,
       opacity: 0.55,
       metalness: 0.05,
       roughness: 0.08,
+      side: THREE.DoubleSide,
+    }),
+    // S2 封闭围护罩材质:顶盖(不透明工业灰)+ 围护板(半透明透视内部)
+    roofPanel: new THREE.MeshStandardMaterial({ color: w.frame.body, metalness: 0.5, roughness: 0.5 }),
+    roofGlass: new THREE.MeshStandardMaterial({
+      color: w.frame.roof.color,
+      metalness: 0.3,
+      roughness: 0.55,
+      transparent: true,
+      opacity: w.frame.roof.opacity,
       side: THREE.DoubleSide,
     }),
   };
@@ -175,14 +201,33 @@ function addRinse(group, mats) {
   const span = 1.6; // 喷淋管长度(沿 X,居中于 x=0.15,避开毛刷/风刀段)
 
   // 上/下喷淋管(带喷嘴 ×3,朝玻璃喷淋)
+  // MP-09(U-13 溯源 §3.2#9):喷嘴由单段简化圆锥升级为"六角喷嘴座 + 锥形喷嘴体 +
+  //   扇形喷口"三段真实造型(官方:喷嘴保证清洗水均匀洒在玻璃面),上排口朝下 /
+  //   下排口朝上直指玻璃,并绕 Z 微倾 noz.tilt 表示"喷淋管安装角度可调整"。
+  const nz = r.noz;
   for (const [s, y] of [[1, yUp], [-1, yDn]]) {
     const pipe = mesh(new THREE.CylinderGeometry(r.pipeR, r.pipeR, span, 8), mats.pipe);
     pipe.rotation.z = Math.PI / 2; // 轴沿 X
     pipe.position.set(0.15, y, 0);
     g.add(pipe);
     for (const nx of [-0.5, 0.15, 0.8]) {
-      const noz = mesh(new THREE.CylinderGeometry(0.008, 0.02, 0.09, 6), mats.nozzle);
-      noz.position.set(nx, y + s * 0.06, 0); // 上管朝下喷 / 下管朝上喷
+      const noz = new THREE.Group();
+      noz.name = '锥形喷淋喷嘴';
+      // ① 六角喷嘴座(拧入喷淋管)
+      const seat = mesh(new THREE.CylinderGeometry(nz.seatR, nz.seatR, nz.seatH, 6), mats.nozzle);
+      seat.position.y = s * (nz.seatH / 2 - 0.005);
+      noz.add(seat);
+      // ② 锥形喷嘴体(收口)
+      const body = mesh(new THREE.CylinderGeometry(nz.bodyR, nz.tipR, nz.bodyH, 8), mats.nozzle);
+      body.position.y = s * (nz.seatH + nz.bodyH / 2 - 0.008);
+      noz.add(body);
+      // ③ 扇形喷口(锥尖,朝玻璃面)
+      const mouth = mesh(new THREE.ConeGeometry(nz.mouthR, nz.mouthH, 8), mats.nozzle);
+      mouth.position.y = s * (nz.seatH + nz.bodyH + nz.mouthH / 2 - 0.012);
+      mouth.rotation.x = s > 0 ? Math.PI : 0; // 锥尖朝玻璃(上排尖向下 / 下排尖向上)
+      noz.add(mouth);
+      noz.position.set(nx, y + s * 0.06, 0);
+      noz.rotation.z = nz.tilt; // 安装角可调(顺玻璃行进向微倾)
       g.add(noz);
     }
   }
@@ -194,6 +239,8 @@ function addRinse(group, mats) {
   const pump = mesh(new THREE.BoxGeometry(0.25, 0.2, 0.25), mats.fan);
   pump.position.set(t.x, t.h + 0.1, t.z);
   g.add(pump);
+
+  addLevelGauge(g, mats, t); // MP-09:水箱观察液位管
 
   // —— 水循环系统 1:1 真实组成(箱顶叠加)——
   const tankTop = t.h; // 箱顶世界高度(水箱坐落在地面)
@@ -287,6 +334,62 @@ function addRinse(group, mats) {
 
   group.add(g);
   return g; // 供水循环系统顶层组(过滤网盖板 / Y型过滤器 / 液位浮球阀 子组)
+}
+
+// ---------- ④b 水箱观察液位管(MP-09,U-13 溯源 §3.2#9) ----------
+// 官方依据:中玻 ZB-2500"不锈钢水箱 3 个,水泵 3 台,与水泵连接处装有快插接头";
+//   华彩 QX"水箱由优质不锈钢面板制成,带水泵的接头配有快速塞,可轻松取出水箱清洁";
+//   百度百科"冲洗系统包括多个水箱、水泵、喷淋管及过滤装置"。
+// 现场形态:箱侧立一根透明玻璃观察管直读水位 —— 上下两只管接头与箱壁相通,
+//   管内下半为水柱、水面浮一只红色浮子,旁挂刻度牌(0/半/满)便于读数。
+function addLevelGauge(group, mats, t) {
+  const lv = t.level;
+  const g = new THREE.Group();
+  g.name = '水箱观察液位管';
+  const zOut = t.z + t.d / 2 + lv.out; // 管中心:南箱壁外偏(不穿箱壁)
+  const xPos = t.x - t.w / 4; // 靠箱体西段(避开 Y 型过滤器/浮球阀)
+  const yMid = t.h * 0.55; // 管中心高度(管底近箱底、管顶低于箱顶)
+
+  // ① 透明观察管
+  const tube = mesh(new THREE.CylinderGeometry(lv.tubeR, lv.tubeR, lv.tubeH, 12), mats.sightGlass, { castShadow: false });
+  tube.position.set(xPos, yMid, zOut);
+  g.add(tube);
+
+  // ② 管内水柱(下半,占比 waterFrac)
+  const wH = lv.tubeH * lv.waterFrac;
+  const water = mesh(new THREE.CylinderGeometry(lv.tubeR - 0.003, lv.tubeR - 0.003, wH, 12), mats.water, { castShadow: false });
+  water.position.set(xPos, yMid - lv.tubeH / 2 + wH / 2 + 0.006, zOut);
+  g.add(water);
+
+  // ③ 红色浮子(浮于水面,直读液位)
+  const ball = mesh(new THREE.SphereGeometry(lv.tubeR - 0.004, 10, 8), mats.levelFloat, { castShadow: false });
+  ball.position.set(xPos, water.position.y + wH / 2, zOut);
+  g.add(ball);
+
+  // ④ 上下管接头(沿 Z 接入箱壁)
+  for (const sy of [-1, 1]) {
+    const fit = mesh(new THREE.CylinderGeometry(lv.fitR, lv.fitR, lv.fitH, 8), mats.strainer);
+    fit.rotation.x = Math.PI / 2; // 轴沿 Z
+    fit.position.set(xPos, yMid + sy * (lv.tubeH / 2 - 0.02), t.z + t.d / 2 + lv.fitH / 2 - 0.01);
+    g.add(fit);
+  }
+
+  // ⑤ 刻度牌 + 三道刻度线(0 / 半 / 满)
+  const plate = mesh(new THREE.BoxGeometry(lv.scaleW, lv.scaleH, 0.008), mats.levelScale);
+  plate.position.set(xPos + lv.tubeR + lv.scaleW / 2 + 0.012, yMid, zOut);
+  g.add(plate);
+  for (const [fy, tickW] of [[-0.4, 0.03], [0, 0.036], [0.4, 0.03]]) {
+    const tick = mesh(
+      new THREE.BoxGeometry(tickW, 0.006, 0.004),
+      new THREE.MeshBasicMaterial({ color: 0xe8eef2 }),
+      { castShadow: false },
+    );
+    tick.position.set(plate.position.x, yMid + fy * lv.scaleH, zOut + 0.006);
+    g.add(tick);
+  }
+
+  group.add(g);
+  return g;
 }
 
 // ---------- ⑤ 挤水辊段(上/下海绵辊 ×2 对,真实卧式清洗机标配脱水工序) ----------
@@ -419,7 +522,7 @@ function addCabinet(group, mats) {
   box.position.set(c.x, c.h / 2, c.z);
   g.add(box);
 
-  const screen = mesh(new THREE.BoxGeometry(0.34, 0.24, 0.02), mats.screen);
+  const screen = mesh(new THREE.BoxGeometry(0.34, 0.24, 0.02), mats.panelScreen);
   screen.position.set(c.x, c.h * 0.72, c.z + c.d / 2 + 0.011);
   g.add(screen);
 
@@ -452,6 +555,48 @@ function addGlass(group, mats) {
   return sheet;
 }
 
+// ---------- ①b S2 封闭围护罩(顶盖 + 半透明围护板 + 角柱;可整体升起剖视) ----------
+// 真实卧式清洗机为封闭柜体(刷辊/喷淋/挤水/风刀均在柜内),原"敞开框架"
+// 缺顶盖、从上方看是裸骨架,剪影失真。补封闭围护罩:默认封闭(半透明围护板
+// 透视内部),按 L 键(经 main.js edgeLineLift)整体升起上罩,露出内部刷辊/风刀
+// (借鉴钢化炉 K 键开上炉体先例)。未启用(roof.enabled=false)则部件直接落
+// root,零结构差异。
+function addRoof(mats, target) {
+  const f = WASHING.frame;
+  const rf = f.roof || {};
+  const wallTop = rf.wallTop ?? 1.0;
+  const g = new THREE.Group();
+  g.name = '封闭围护罩';
+  const roofY = f.topY + wallTop;
+  const xOut = f.len / 2 - 0.02;
+  const zOut = f.wid / 2 - 0.02;
+  // 顶盖(不透明工业灰,封顶)
+  const cover = mesh(new THREE.BoxGeometry(f.len, 0.06, f.wid), mats.roofPanel);
+  cover.position.set(0, roofY + 0.03, 0);
+  g.add(cover);
+  // 长侧围护板(半透明,×2,透视内部)
+  for (const s of [-1, 1]) {
+    const side = mesh(new THREE.BoxGeometry(f.len, wallTop, 0.03), mats.roofGlass, { castShadow: false });
+    side.position.set(0, f.topY + wallTop / 2, s * zOut);
+    g.add(side);
+  }
+  // 端围护板(半透明,×2)
+  for (const s of [-1, 1]) {
+    const end = mesh(new THREE.BoxGeometry(0.03, wallTop, f.wid), mats.roofGlass, { castShadow: false });
+    end.position.set(s * xOut, f.topY + wallTop / 2, 0);
+    g.add(end);
+  }
+  // 角柱(细,连 topY→roofY,增强封闭体量感)
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const post = mesh(new THREE.BoxGeometry(0.05, wallTop, 0.05), mats.roofPanel, { castShadow: false });
+      post.position.set(sx * xOut, f.topY + wallTop / 2, sz * zOut);
+      g.add(post);
+    }
+  }
+  target.add(g);
+}
+
 // ---------- 入口:构建玻璃清洗机 ----------
 export function createWashingMachine(scene) {
   const w = WASHING;
@@ -467,6 +612,14 @@ export function createWashingMachine(scene) {
   addAirKnives(root, mats);
   addCabinet(root, mats);
   const glass = addGlass(root, mats);
+
+  // S2 封闭围护罩(默认封闭,可升起剖视):上罩组挂入 roofRig,按 L 键整体升起
+  const roofCfg = w.frame.roof;
+  const roofRig = new THREE.Group();
+  roofRig.name = '上罩(可升起)';
+  root.add(roofRig);
+  const roofTarget = roofCfg && roofCfg.enabled !== false ? roofRig : root;
+  addRoof(mats, roofTarget);
 
   // S3 建模真实性:操作侧附件(真实清洗机 100% 配备,缺了像"设备自己在跑没人管")
   // 落位机身南侧(相对坐标,见 WASHING.operator;北侧为上刷驱动电机)
@@ -486,9 +639,12 @@ export function createWashingMachine(scene) {
   if (w.pos.ry) root.rotation.y = w.pos.ry;
 
   scene.add(root);
+  const joints = { brushes, rollers, squeezes, glass }; // brushes[6] 自转 / rollers[13] 滚动 / squeezes[4] 对滚 / glass 沿 X 往复
+  // S2 封闭围护罩剖视关节(主循环按 L 键驱动 roofRig 升降)
+  if (roofCfg && roofCfg.enabled !== false) joints.roofLift = { rig: roofRig, liftH: roofCfg.liftH, speed: roofCfg.speed };
   return {
     root,
-    joints: { brushes, rollers, squeezes, glass }, // brushes[6] 自转 / rollers[13] 滚动 / squeezes[4] 对滚 / glass 沿 X 往复
+    joints,
     circulation: rinseGrp, // 水循环系统顶层组(供探针/拾取辨识读取子组)
   };
 }

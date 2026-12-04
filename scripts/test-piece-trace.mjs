@@ -79,7 +79,7 @@ console.log('④ locOf · 基础状态 → 厂内位置文本(全状态覆盖)')
   }
   ok(allOk, `5 个基础状态位置文本全部正确`);
   ok(Object.keys(STATE_LOC).length === 8, `STATE_LOC 覆盖 8 个状态键(实际 ${Object.keys(STATE_LOC).length})`);
-  ok(Object.keys(STATION_NAME).length === 4, `STATION_NAME 覆盖 4 个工位键(实际 ${Object.keys(STATION_NAME).length})`);
+  ok(Object.keys(STATION_NAME).length === 10, `STATION_NAME 覆盖 10 个工位键(中空 8 + 夹胶 2,实际 ${Object.keys(STATION_NAME).length})`);
 }
 
 console.log('⑤ locOf · 钢化细分:按链上位移定位段(上片台/炉内/风栅/下片台)');
@@ -103,13 +103,24 @@ console.log('⑤ locOf · 钢化细分:按链上位移定位段(上片台/炉内
   ok(allOk, `钢化链上 6 个采样点段定位全部正确`);
 }
 
-console.log('⑥ locOf · 中空/夹胶工位细分(与 lineSlot 同源)');
+console.log('⑥ locOf · 中空/夹胶工位细分(与 lineSlot 同源;A2 第 5 轮全线 8 站)');
 {
-  const ins = SIM.lines.insul.stations; // igpress 4.8s → glue 7.2s
-  const got1 = locOf(mkPiece('x', 'INSULATING', ins[0].dur / 2)); // 合片压合中
-  ok(got1 === `中空线 · ${STATION_NAME.igpress}`, `中空前半段 → 合片压合机(实际 "${got1}")`);
-  const got2 = locOf(mkPiece('x', 'INSULATING', ins[0].dur + 1)); // 打胶中
-  ok(got2 === `中空线 · ${STATION_NAME.glue}`, `中空后半段 → 自动打胶机(实际 "${got2}")`);
+  const ins = SIM.lines.insul.stations; // 8 站:defilm 1.2 → … → igpress 4.8 → igflip 1.0 → glue 7.2
+  const acc = [];
+  let t0 = 0;
+  for (const st of ins) { acc.push([st.key, t0 + st.dur / 2]); t0 += st.dur; }
+  // 全线 8 站逐一落位(西半段 6 站此前无时序,追踪无处落位 —— 本轮补齐)
+  const names = Object.fromEntries(Object.entries(STATION_NAME));
+  let westOK = true;
+  for (const [key, t] of acc.slice(0, 6)) {
+    const got = locOf(mkPiece('x', 'INSULATING', t));
+    if (got !== `中空线 · ${names[key]}`) { westOK = false; console.log(`    ✗ ${key} t=${t}: "${got}"`); }
+  }
+  ok(westOK, '西半段 6 站(除膜/立洗/灯检/铝框装配/丁基胶/翻转)逐一落位正确');
+  const gotIg = locOf(mkPiece('x', 'INSULATING', acc[5][1]));
+  ok(gotIg === `中空线 · ${STATION_NAME.igpress}`, `合片压合段 → 合片压合机(实际 "${gotIg}")`);
+  const gotGlue = locOf(mkPiece('x', 'INSULATING', t0 - 1));
+  ok(gotGlue === `中空线 · ${STATION_NAME.glue}`, `线尾段 → 自动打胶机(实际 "${gotGlue}")`);
   const lam = SIM.lines.lamin.stations; // lamroom 5.6s → vacpress 8.4s
   const got3 = locOf(mkPiece('x', 'LAMINATING', lam[0].dur + 1)); // 辊压中
   ok(got3 === `夹胶线 · ${STATION_NAME.vacpress}`, `夹胶后半段 → 真空辊压机(实际 "${got3}")`);

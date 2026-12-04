@@ -17,6 +17,9 @@
 //      ⑧ T-133 蓄能器(顶梁北侧立式小罐,皮囊式,瞬时补油保压 + 液压油冷却);
 //      ⑨ 氩气充气系统(T-101 充气板压:压合保压期间向中空腔充氩气);
 //      ⑩ 电控柜(机身北侧,柜体 + 触控屏 + 三色信号灯 + **保压计时数显屏**)。
+// MP-06(U-13 溯源 §3.1#6,docs/modeling-provenance.md):① 台面定位靠山
+//      (进板端铝型材直角挡边,玻璃与铝框对位基准);② 前置合片胶辊组
+//      (进板端 2 组聚氨酯胶辊预滚压排气贴平 —— 兰迪/华远形态)。
 // 去品牌化:参考行业主流卧式合片压机形态(龙门框架 + 液压下压板),
 //      不含品牌标识。
 // 关节(供 T-041 中空合片工艺动画 / T-035 骨骼封装复用):
@@ -83,6 +86,40 @@ function addPlaten(group, mats) {
       leg.position.set(sx * (p.len / 2 - 0.3), (f.topY - p.t - 0.12) / 2, sz * (p.wid / 2 - 0.3));
       g.add(leg);
     }
+  }
+
+  // MP-06 台面定位靠山(进板端固定铝型材直角挡边,玻璃与铝框对位基准)
+  if (p.backstop) {
+    const bs = p.backstop;
+    const bsMat = new THREE.MeshStandardMaterial({ color: bs.color, metalness: 0.6, roughness: 0.4 });
+    // 西端进板侧横挡(沿 Z 通长)
+    const stop = mesh(new THREE.BoxGeometry(bs.t, bs.h, p.wid - 0.1), bsMat);
+    stop.name = '台面定位靠山(MP-06)';
+    stop.position.set(-p.len / 2 + bs.t / 2 + 0.05, f.topY + bs.h / 2, 0);
+    g.add(stop);
+  }
+
+  // MP-06 前置合片胶辊组(进板端 2 组聚氨酯胶辊预滚压排气,独立辊架)
+  if (p.squeezeRolls) {
+    const sq = p.squeezeRolls;
+    const rolls = [];
+    const rollMat = new THREE.MeshStandardMaterial({ color: sq.rollColor, roughness: 0.85 });
+    const standMat = new THREE.MeshStandardMaterial({ color: sq.stand, metalness: 0.55, roughness: 0.45 });
+    sq.x.forEach((rx) => {
+      const roll = mesh(new THREE.CylinderGeometry(sq.r, sq.r, sq.len, 14), rollMat);
+      roll.name = '合片胶辊(MP-06)';
+      roll.rotation.x = Math.PI / 2; // 轴沿 Z
+      roll.position.set(rx, sq.y, 0);
+      g.add(roll);
+      rolls.push(roll);
+      // 辊架支腿 ×2 + 底横梁
+      for (const sz of [-1, 1]) {
+        const stand = mesh(new THREE.BoxGeometry(0.05, sq.y - sq.r, 0.05), standMat, { castShadow: false });
+        stand.position.set(rx, (sq.y - sq.r) / 2, sz * (sq.len / 2 - 0.05));
+        g.add(stand);
+      }
+    });
+    group.__squeezeRolls = rolls; // 供入口 joints 暴露(滚动动画)
   }
 
   group.add(g);
@@ -513,6 +550,7 @@ export function createIgPress(scene) {
   const mats = createMaterials();
 
   addPlaten(root, mats);
+  const squeezeRolls = root.__squeezeRolls || []; // MP-06 合片胶辊(addPlaten 挂载)
   const stack = addGlassStack(root, mats); // 三层合片工件(返回组)
   addRig(root, mats);
   const plate = addPlate(root, mats);
@@ -567,6 +605,7 @@ export function createIgPress(scene) {
       pressValve, // T-133/T-145 调压阀组:{ needle 压力指针(0~2.5MPa) }
       sync, // T-133/T-145 同步齿条齿轮:{ racks[2](齿条+齿牙), gears[4](齿轮+轴) }
       accumulator, // T-133/T-145 蓄能器:{ body 罐体, neck 颈, cap 顶盖 }(scale.y 皮囊呼吸)
+      squeezeRolls, // MP-06 合片胶辊 ×2(预滚压排气,滚动动画)
     },
   };
 }

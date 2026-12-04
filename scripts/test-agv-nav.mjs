@@ -204,5 +204,41 @@ console.log('⑥ T-089/T-118/T-136 中央纵道动线 + 废料转运支线 + 原
   ok(navLife.actionLabel === null && navLife.action === null, 'reset 清动作与标签');
 }
 
+console.log('⑦ S-06 需求驱动装卸(§2.6 D-7:有需求才装卸 / 无需求只巡航 / 缺省零回归)');
+{
+  // 缺省 ctx(不传第二参)→ 原交替逻辑不变(load 触发),快照 demandDriven=false
+  const nav0 = new AgvNav(cfg);
+  nav0.dist = 29.5;
+  const s0 = nav0.update(0.3);
+  ok(s0.action === 'load', `缺省 ctx → 原交替逻辑不变(load 触发,实际 action=${s0.action})`);
+  ok(s0.demandDriven === false && s0.demand === null, '缺省 ctx → 非需求驱动(demandDriven=false, demand=null)');
+
+  // 无需求 {load:false, unload:false} → x=44(load)不触发,继续巡航(不装作装卸)
+  const navNone = new AgvNav(cfg);
+  navNone.dist = 29.5;
+  const sNone = navNone.update(0.3, { demand: { load: false, unload: false } });
+  ok(sNone.action === null, `无需求 → x=44 load 被门控跳过(实际 action=${sNone.action})`);
+  ok(sNone.speed > 0 && near(sNone.pose.x, 44, 1.0), `无需求 → 继续巡航不停车(实际 speed=${+sNone.speed.toFixed(2)}, x=${+sNone.pose.x.toFixed(2)})`);
+  ok(sNone.demandDriven === true && sNone.demand.load === false && sNone.demand.unload === false, '快照暴露需求状态(demandDriven=true, demand={load:false,unload:false})');
+
+  // 有需求 {load:true, unload:false} → x=44 load 触发;反向 x=34 unload 无需求被跳过
+  const navLoad = new AgvNav(cfg);
+  navLoad.dist = 29.5;
+  let sL = navLoad.update(0.3, { demand: { load: true, unload: false } });
+  ok(sL.action === 'load', `有 load 需求 → x=44 触发 load(实际 action=${sL.action})`);
+  navLoad.update(3); // 完成动作 → lastType='load'
+  navLoad.dist = 221.5; // 反向段 x≈34(unload 事件点)
+  sL = navLoad.update(0.3, { demand: { load: true, unload: false } });
+  ok(sL.action === null, `unload 无需求 → 反向 x=34 不触发 unload(实际 action=${sL.action}, x=${+sL.pose.x.toFixed(2)})`);
+
+  // 等价接口形式:字符串数组 / Set 与布尔对象同语义
+  const navArr = new AgvNav(cfg);
+  navArr.dist = 29.5;
+  ok(navArr.update(0.3, { demand: ['load'] }).action === 'load', "字符串数组形式 ['load'] → 触发 load(等价接口)");
+  const navSet = new AgvNav(cfg);
+  navSet.dist = 29.5;
+  ok(navSet.update(0.3, { demand: new Set(['unload']) }).action === null, 'Set 形式 {unload} → load 无需求被门控跳过');
+}
+
 console.log(`\n结果:${pass} 通过,${fail} 失败`);
 process.exit(fail ? 1 : 0);

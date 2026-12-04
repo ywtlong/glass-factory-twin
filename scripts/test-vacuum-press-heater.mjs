@@ -36,6 +36,23 @@ console.log('① 配置契约:');
   // 加热管布局覆盖压辊往复工作区(±travelAmp)
   if (h && Number.isFinite(VACPRESS.idle.travelAmp) && VACPRESS.idle.travelAmp > 0) pass('travelAmp 正有限(覆盖压辊工作区)');
   else fail('travelAmp 异常');
+
+  // S3-④ 压辊端加热环配置契约
+  const rh = VACPRESS.rollerHeat;
+  if (rh && typeof rh === 'object') pass('rollerHeat 段存在');
+  else { fail('rollerHeat 段缺失'); }
+  if (rh && rh.enabled === true) pass('rollerHeat.enabled=true(默认启用)');
+  else fail('rollerHeat.enabled 非 true');
+  if (rh && Number.isFinite(rh.setTemp) && rh.setTemp >= 70 && rh.setTemp <= 90) pass(`setTemp 预热区间 70~90℃(${rh.setTemp})`);
+  else fail(`setTemp 不在预热区间 ${rh && rh.setTemp}`);
+  if (rh && Number.isInteger(rh.glowColor) && rh.glowColor >= 0 && rh.glowColor <= 0xffffff) pass('glowColor 合法 0x 范围');
+  else fail('glowColor 超范围');
+  if (rh && Number.isFinite(rh.glowIntensity) && rh.glowIntensity > 0 && rh.glowIntensity <= 1) pass(`glowIntensity 0~1(${rh.glowIntensity})`);
+  else fail('glowIntensity 异常');
+  if (rh && Number.isFinite(rh.ringR) && rh.ringR > 0) pass(`ringR 正有限(${rh.ringR})`);
+  else fail('ringR 异常');
+  if (rh && rh.tempIndicator === true) pass('tempIndicator=true(辊侧温度牌)');
+  else fail('tempIndicator 非 true');
 }
 
 // ---------- ② 加热状态机纯函数(零 THREE 依赖,node 可测) ----------
@@ -108,6 +125,20 @@ console.log('③ 实例化(浏览器模拟):');
       else fail('heaterGlowMat 缺失');
       if (j.heaterGroup && j.heaterGroup.name === '压辊加热段(红外石英管)') pass('heaterGroup 命名节点正确');
       else fail('heaterGroup 命名缺失');
+      // S3-④ 压辊端加热环实例化
+      if (j.rollerHeatMat) pass('rollerHeatMat 共享炽热材质存在');
+      else fail('rollerHeatMat 缺失');
+      if (j.rollerHeatRings && j.rollerHeatRings.length === 2) pass('rollerHeatRings 数量 = 2(辊两端)');
+      else fail(`rollerHeatRings 数量 ${j.rollerHeatRings ? j.rollerHeatRings.length : '缺失'} ≠ 2`);
+      if (j.rollerHeatRings && j.rollerHeatRings.every((m) => m.name === '压辊端加热环')) pass('加热环命名正确');
+      else fail('加热环命名缺失');
+      // 加热环坐标有限 + 位于辊端外侧(z 接近 ±(len/2))
+      const ringsFinite = j.rollerHeatRings.every((m) => Number.isFinite(m.position.x) && Number.isFinite(m.position.y) && Number.isFinite(m.position.z));
+      if (ringsFinite) pass('加热环坐标全部有限(无 NaN)');
+      else fail('加热环坐标含 NaN');
+      const zAbs = j.rollerHeatRings.map((m) => Math.abs(m.position.z));
+      if (zAbs.every((z) => Math.abs(z - (VACPRESS.roller.len / 2 - 0.06)) < 1e-6)) pass('加热环位于辊端外侧(±(len/2-0.06))');
+      else fail(`加热环 z 偏离辊端(${zAbs.map((z) => z.toFixed(3)).join(',')})`);
       // 加热管坐标有限(无 NaN)
       const allFinite = j.heaterTubes.every((m) => Number.isFinite(m.position.x) && Number.isFinite(m.position.y) && Number.isFinite(m.position.z));
       if (allFinite) pass('加热管坐标全部有限(无 NaN)');

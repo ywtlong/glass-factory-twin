@@ -3,10 +3,14 @@
 // 「原片进厂 → 成品出厂」全物流闭环。
 // 解决:现状成品区静态包装标识,无集货/发运概念。
 // 设计(纯逻辑,零 THREE 零 DOM,node 可测):
-//  ① 打包:完工且质检合格(piece.qc.final.pass;未检视为合格兜底)的玻璃按规格选
+//  ① 打包:完工且质检合格(piece.qc.final.pass === true;**未检不放行**)的玻璃按规格选
 //     包装类型(珍珠棉 ≤3m / 木箱 3~4m / 钢带加固 >4m),packed 指纹防重复;
-//  ② 按订单集货:每订单完工已打包数聚合 → 达到订单总数(count)→ 生成发运单
-//     (编号 SH-xxx / 订单 / 包装 / 数量 / 时间);
+//     (B-8 修复:旧口径"未检视为合格兜底"会让未过检玻璃发运,已改为默认未检不放行;
+//      仅 requireInspection:false 显式演示妥协开关可回退)
+//  ② 按订单集货:每订单完工已打包**件数**聚合 → 达到订单总数(count,**同为件口径**)
+//     → 生成发运单(编号 SH-xxx / 订单 / 包装 / 数量 / 时间);
+//     A2 第 3 轮:中空 1 件 = lead + mate 两片,若逐片计数则 6 件单打包 6 片即误判满单
+//     提前发运(实际只装了 3 件),故集货只数 **lead 片**;
 //  ③ 事件流:onShipment(shipment) 由 main.js 桥接 —— 成品出厂道闸升起(放行)+
 //     发运记录;__SHIPPING__ 钩子供自动化断言;
 //  ④ 确定性:同种子同订单同序列可复现(集货/发运时机稳定)。
@@ -21,6 +25,12 @@ export function normalizeShippingOpts(opts) {
   return {
     enabled: o.enabled !== undefined ? !!o.enabled : true,
     seed: Number.isInteger(o.seed) ? o.seed : 20260819,
+    // B-8 修复(2026-09-29,§2.6「仿真逻辑失真」):质检放行口径。
+    //   原实现"未检(如纯演示玻璃)视为合格兜底"→ 没过质检的玻璃照样打包发运,不真实。
+    //   默认改为 **未检不放行**(true)= 只有"已检且通过"才入成品;显式传
+    //   requireInspection:false 才回退旧兜底口径(⚠️ 该口径失真,仅为"不经质检链的
+    //   纯演示/旧回归"兜底,属演示妥协 —— 生产/演示默认不应开启)。
+    requireInspection: o.requireInspection !== undefined ? !!o.requireInspection : true,
   };
 }
 
@@ -38,9 +48,16 @@ export function createShipping({ settings, onShipment } = {}) {
     const w = piece && Number.isFinite(piece.width) ? piece.width : 1.8;
     return PACK_TYPES.find((p) => w <= p.maxW) || PACK_TYPES[PACK_TYPES.length - 1];
   }
-  // 质检合格判定:终检通过即打包;未检(如纯演示玻璃)视为合格兜底
+  // 质检合格判定(B-8):终检"已检且通过"才放行;未检不再兜底放行。
+  //   旧实现 `!piece.qc || !piece.qc.final || pass !== false` 把未检片当成合格
+  //   → 没过质检的玻璃照样打包发运(失真)。现口径:
+  //     · 有终检记录 → 只有 pass === true 放行(pass === false / 缺字段均不放行);
+  //     · 无终检记录(未检)→ 默认不放行;仅当 requireInspection:false(演示妥协
+  //       开关)时才回退旧兜底放行。
   function qcPassed(piece) {
-    return !piece.qc || !piece.qc.final || piece.qc.final.pass !== false;
+    const f = piece && piece.qc && piece.qc.final;
+    if (f) return f.pass === true;
+    return !cfg.requireInspection; // 未检:默认 false(不放行)
   }
 
   // 每帧轮询:完工合格玻璃打包 + 集货满单发运(返回本帧发运单数组)
@@ -55,9 +72,10 @@ export function createShipping({ settings, onShipment } = {}) {
       const pt = packTypeOf(p);
       p._packed = true;
       p.pack = { type: pt.id, name: pt.name, at: +flow.time.toFixed(1) };
-      state.packed += 1;
+      state.packed += 1; // 片口径:实际打包的玻璃片数(含中空配片)
       const col = state.collection.get(p.orderId) || { count: 0, packType: pt.id, packName: pt.name };
-      col.count += 1;
+      if (p.kitRole !== 'mate') col.count += 1; // 件口径:配片随主片成件,不单独计入集货
+
       col.packType = pt.id;
       col.packName = pt.name;
       state.collection.set(p.orderId, col);
@@ -96,6 +114,7 @@ export function createShipping({ settings, onShipment } = {}) {
   function snapshot() {
     return {
       enabled: cfg.enabled,
+      requireInspection: cfg.requireInspection, // B-8:质检放行口径(当前是否要求"已检且通过")
       packed: state.packed,
       collectionCount: state.collection.size,
       shipments: state.shipments.map((s) => ({ ...s })),

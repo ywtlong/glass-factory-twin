@@ -17,6 +17,24 @@
 //   · 设备在视口外 → 屏幕坐标钳制贴边(边缘 12px),保证可点;未锚定(设备不可投影)
 //     回退固定右侧中部(原布局,不破坏旧行为)。
 
+// P1 ⑤ 首子项(2026-11-08 23:01 M2 收口):状态灯色由 ISA-101 单一事实源派生,
+// 不再消费任意注入 hex(M2 P2-2 DOM 侧);初始灯色不再残留「就绪绿」(M2 P2-8)。
+import { hexOfStatus } from '../config/status-palette.js';
+// P1 ⑤b(2026-11-09):报警区等级色改由告警等级色单一事实源派生,与 alarm-panel.js 同源
+import { alarmLevelVar } from '../config/alarm-palette.js';
+
+// P1 ⑤b / M2 P2-7 收口:报警区单行 HTML 抽为**零 DOM 纯函数**。
+// 动因:本轮唯一新增的渲染路径是 refresh() 里的 snap.alerts 分支,而既有
+// test-device-anchor.mjs 在 node 下跳过整段 DOM 冒烟(夹具也无 alerts 字段),
+// 该分支在 node 回归里从未执行。抽纯函数后可由守卫直接 import 并真实调用,
+// 同时由下方 refresh() 消费(非只写不读的死代码)。
+export function alertRowHtml(a) {
+  const color = alarmLevelVar(a && a.level);
+  const text = a && a.text != null ? a.text : '';
+  return `<i style="background:${color};box-shadow:0 0 5px ${color};"></i>` +
+    `<span style="color:${color};">${text}</span>`;
+}
+
 // ---------- U-11-05 3D 锚定样式(纯函数,node 可断言) ----------
 // mini 态:远距离(>maxDist)折叠为迷你条 —— 仅状态灯 + 设备名 + 关闭,
 // 参数/报警/运行时间/导航/组别隐藏;拉近自动展开(移除类即恢复)。
@@ -61,8 +79,8 @@ export function createDevicePanel() {
     'letter-spacing:.5px;box-shadow:var(--scada-shadow);';
   root.innerHTML =
     '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">' +
-    '<span id="dplamp" style="width:8px;height:8px;border-radius:50%;background:var(--scada-green-bright);' +
-    'box-shadow:0 0 6px var(--scada-green-bright);flex:none;"></span>' +
+    '<span id="dplamp" style="width:8px;height:8px;border-radius:50%;background:' + hexOfStatus('idle') + ';' +
+    'box-shadow:0 0 6px ' + hexOfStatus('idle') + ';flex:none;"></span>' +
     '<span id="dpname" style="color:var(--scada-text-bright);font-weight:600;letter-spacing:1px;font-size:12px;">设备</span>' +
     '<span id="dpgp" style="color:var(--scada-text-faint);font-size:10px;letter-spacing:1px;">—</span>' +
     // T-101 易用性改进(GB/T 25000.51 操作效率):◀ 上一台 / ▶ 下一台 —— 演示沿
@@ -152,11 +170,14 @@ export function createDevicePanel() {
     root.querySelector('#dpname').textContent = snap.name;
     root.querySelector('#dpgp').textContent = snap.group;
     const lamp = root.querySelector('#dplamp');
-    lamp.style.background = snap.status.color;
-    lamp.style.boxShadow = `0 0 6px ${snap.status.color}`;
+    // P1 ⑤ 首子项:灯色/描边/状态文本色一律由状态词经单一事实源派生,
+    // 不消费 snap.status.color(调用方可注入任意合法 hex → 第 5 种状态色,M2 P2-2)。
+    const statusColor = hexOfStatus(snap.status.cls);
+    lamp.style.background = statusColor;
+    lamp.style.boxShadow = `0 0 6px ${statusColor}`;
     lamp.style.animation = snap.status.cls === 'idle' ? 'none' : 'dplampPulse 1.6s ease-in-out infinite';
     root.querySelector('#dpstatus').textContent = `设备状态:${snap.status.text}`;
-    root.querySelector('#dpstatus').style.color = snap.status.color;
+    root.querySelector('#dpstatus').style.color = statusColor;
     // 工艺说明(T-081 易用性改进:点设备不仅看数据,还能讲工艺)
     root.querySelector('#dpdesc').textContent = snap.desc ? `工艺 · ${snap.desc}` : '';
     // 参数行(每次全量重建,行数少开销可忽略;文本/值实时跳动)
@@ -179,16 +200,14 @@ export function createDevicePanel() {
       if (changedAt.has(p.key) && now - changedAt.get(p.key) < CHG_KEEP_MS) row.classList.add('dp-chg');
       paramsHost.appendChild(row);
     }
-    // 报警区(无报警隐藏;alarm 红 / warn 黄)
+    // 报警区(无报警隐藏;等级色由 P1 ⑤b 单一事实源派生,与报警面板逐位同源)
     if (snap.alerts && snap.alerts.length) {
       alertsHost.style.display = 'block';
       alertsHost.innerHTML = '';
-    for (const a of snap.alerts) {
-      const color = a.level === 'alarm' ? 'var(--scada-red)' : 'var(--scada-yellow)';
+      for (const a of snap.alerts) {
         const div = document.createElement('div');
         div.className = 'dp-alert';
-        div.innerHTML = `<i style="background:${color};box-shadow:0 0 5px ${color};"></i>` +
-          `<span style="color:${color};">${a.text}</span>`;
+        div.innerHTML = alertRowHtml(a);
         alertsHost.appendChild(div);
       }
     } else {

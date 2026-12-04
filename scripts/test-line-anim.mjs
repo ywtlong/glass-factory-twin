@@ -2,7 +2,7 @@
 // 用法:node scripts/test-line-anim.mjs(node 直接跑,零 THREE 依赖)
 // 覆盖:① lineSlot 工位分配边界 ② pressStroke 压板节拍 ③ glueTrace 打胶轨迹
 //      ④ rollPath 压辊往复 ⑤ gasPhase 充气板压节拍 ⑥ 配置一致性
-import { lineSlot, pressStroke, glueTrace, rollPath, gasPhase } from '../src/simulation/line-anim.js';
+import { lineSlot, pressStroke, glueTrace, rollPath, gasPhase, linePose } from '../src/simulation/line-anim.js';
 import { SIM } from '../src/config/simulation-config.js';
 
 let pass = 0;
@@ -13,26 +13,46 @@ const ok = (cond, name) => {
 };
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 
-console.log('① lineSlot 工位分配(INSULATING 中空 12s:igpress 4.8 → glue 7.2)');
+console.log('① lineSlot 工位分配(A2 第 5 轮:中空全线 8 站 24s;两大工艺站节拍保真)');
 {
   const L = (t) => lineSlot('INSULATING', t, SIM);
-  const s0 = L(0);
-  ok(s0 && s0.station === 'igpress' && near(s0.progress, 0), `t=0 → igpress/0(实际 ${JSON.stringify(s0)})`);
-  const s1 = L(2.4);
-  ok(s1 && s1.station === 'igpress' && near(s1.progress, 0.5), `t=2.4 → igpress/0.5(实际 ${JSON.stringify(s1)})`);
-  const s2 = L(4.799);
-  ok(s2 && s2.station === 'igpress' && s2.progress > 0.99, `t=4.799 → igpress 末段(progress ${s2.progress})`);
-  const s3 = L(4.8);
-  ok(s3 && s3.station === 'glue' && near(s3.progress, 0), `t=4.8 → 切到 glue/0(实际 ${JSON.stringify(s3)})`);
-  const s4 = L(9.6);
-  ok(s4 && s4.station === 'glue' && near(s4.progress, 2 / 3, 1e-6), `t=9.6 → glue/0.667(实际 ${JSON.stringify(s4)})`);
-  const s5 = L(11.999);
-  ok(s5 && s5.station === 'glue' && s5.progress > 0.99, `t=11.999 → glue 末段(progress ${s5.progress})`);
-  const s6 = L(12);
-  ok(s6 && s6.station === 'glue' && near(s6.progress, 1), `t=12 → 兜底 glue/1(实际 ${JSON.stringify(s6)})`);
+  const sts = SIM.lines.insul.stations; // 8 站 [defilm..glue]
+  const starts = []; // 各站起始时刻
+  let acc = 0;
+  for (const st of sts) { starts.push(acc); acc += st.dur; }
+  // ①a 西半段通过式 6 站(0 ~ 6.2s):除膜→立洗→灯检→铝框装配→丁基胶
+  const west = sts.slice(0, 5); // 前 5 站(defilm..butylcoat)
+  west.forEach((st, i) => {
+    const t = starts[i] + st.dur / 2;
+    const s = L(t);
+    ok(s && s.station === st.key, `t=${t} → ${st.key}(实际 ${s && s.station})`);
+  });
+  // ①b 两大工艺站保真:igpress(6.2~11.0s)、glue 7.2s(12.0~19.2s)
+  const sG = L(6.2);
+  ok(sG && sG.station === 'igpress' && near(sG.progress, 0), `t=6.2 → igpress/0(实际 ${JSON.stringify(sG)})`);
+  const s1 = L(2.4 + 6.2); // igpress 中段
+  ok(s1 && s1.station === 'igpress' && near(s1.progress, 0.5), `t=8.6 → igpress/0.5(实际 ${JSON.stringify(s1)})`);
+  const s3 = L(12.0);
+  ok(s3 && s3.station === 'glue' && near(s3.progress, 0), `t=12.0 → 切到 glue/0(实际 ${JSON.stringify(s3)})`);
+  const s4 = L(12.0 + 4.8);
+  ok(s4 && s4.station === 'glue' && near(s4.progress, 2 / 3, 1e-6), `t=16.8 → glue/0.667(实际 ${JSON.stringify(s4)})`);
+  const s5 = L(19.199);
+  ok(s5 && s5.station === 'glue' && s5.progress > 0.99, `t=19.199 → glue 末段(progress ${s5.progress})`);
+  const s6 = L(24);
+  ok(s6 && s6.station === 'glue' && near(s6.progress, 1), `t=24 → 兜底 glue/1(实际 ${JSON.stringify(s6)})`);
+  // ①c 全程站序不回跳(因果链:8 站按工艺序出现,不跳站不乱序)
+  let seqOK = true;
+  let idx = -1;
+  for (let i = 0; i <= 240; i++) {
+    const s = L(i / 10);
+    const ni = sts.findIndex((st) => st.key === s.station);
+    if (ni < idx) seqOK = false;
+    idx = Math.max(idx, ni);
+  }
+  ok(seqOK, '0~24s 全程扫描站序单调不回跳(工序因果序)');
   // 负值/越界钳制
   const s7 = L(-1);
-  ok(s7 && s7.station === 'igpress' && near(s7.progress, 0), `t=-1 → 钳制 igpress/0(实际 ${JSON.stringify(s7)})`);
+  ok(s7 && s7.station === 'defilm' && near(s7.progress, 0), `t=-1 → 钳制 defilm/0(实际 ${JSON.stringify(s7)})`);
 }
 
 console.log('① lineSlot 工位分配(LAMINATING 夹胶 14s:lamroom 5.6 → vacpress 8.4)');
@@ -168,15 +188,51 @@ console.log('⑤ gasPhase 充气板压节拍(保压段中后部充氩气,压合�
   ok(gasInPress, '充气进行中仅在压板全压(保压)位发生(充气 = 压合到位后)');
 }
 
-console.log('⑥ 配置一致性(工位时长 = 阶段时长 / 节拍比例和 = 1)');
+console.log('⑥ 配置一致性(工位时长 = 阶段时长 / 节拍比例和 = 1 / A2 第 5 轮位姿全程闭合)');
 {
   const ins = SIM.lines.insul.stations.reduce((a, s) => a + s.dur, 0);
   const lam = SIM.lines.lamin.stations.reduce((a, s) => a + s.dur, 0);
-  ok(ins === SIM.stageDuration.INSULATING, `中空工位时长和 ${ins} = INSULATING ${SIM.stageDuration.INSULATING}`);
-  ok(lam === SIM.stageDuration.LAMINATING, `夹胶工位时长和 ${lam} = LAMINATING ${SIM.stageDuration.LAMINATING}`);
+  ok(ins === 19.2, `中空工位时长和 ${ins}(8 站,Σdwell)`);
+  // A2 第 5 轮可证伪判据:位姿全程闭合 —— Σdwell + slide×站数 = stageDuration.INSULATING
+  const poseTotal = ins + SIM.lines.insul.stations.length * (SIM.lines.slide || 0.6);
+  ok(poseTotal === SIM.stageDuration.INSULATING, `位姿全程闭合:Σdwell ${ins} + 滑移 ${SIM.lines.insul.stations.length * 0.6} = ${poseTotal} = 阶段时长 ${SIM.stageDuration.INSULATING}(线尾打胶不被迁走截断)`);
+  ok(lam === 14, `夹胶工位时长和 ${lam}(2 加工站,Σdwell = LAMINATING)`);
+  // 夹胶线 linePose 全程:arrive 0.6 + lamroom 5.6 + slide + vacpress 8.4 + slide(釜 0s mark)= 15.6s 后 hold 于高压釜
+  const holdPose = linePose('LAMINATING', 15.9, SIM);
+  ok(holdPose && holdPose.phase === 'hold' && holdPose.station === 'autoclave', `夹胶末站后 hold 于高压釜(t=15.9,实际 ${holdPose && holdPose.phase}@${holdPose && holdPose.station})`);
+  ok(SIM.lines.insul.stations.length === SIM.lines.insulPath.length, `时序站数 ${SIM.lines.insul.stations.length} = 空间站数 insulPath ${SIM.lines.insulPath.length}(全线贯通不缺站)`);
   const pr = SIM.lines.press;
   ok(near(pr.down + pr.hold + pr.up, 1), `压板节拍比例和 ${pr.down + pr.hold + pr.up} = 1`);
   ok(SIM.lines.roll.baseY === 1.5 && SIM.lines.roll.liftAmp === 0.22, '压辊参数与 VACPRESS.roller 一致(baseY 1.5 / liftAmp 0.22)');
+  // 两大工艺站节拍保真(T-041/T-101/T-145 既有断言依赖)
+  const byKey = Object.fromEntries(SIM.lines.insul.stations.map((s) => [s.key, s.dur]));
+  ok(byKey.igpress === 4.8 && byKey.glue === 7.2, `工艺站节拍保真:igpress ${byKey.igpress}s / glue ${byKey.glue}s(不变)`);
+}
+
+console.log('⑦ linePose 航向 ang:线体路径沿产线轴(东行 ang≈0),停留段回正');
+{
+  // S4 ③:中空线体路径自线首(除膜机 -51.5,26)沿 X 东行到 igpress,S 形/L 形上料弯
+  // 已归物理过桥(不在 linePose 线体路径内)→ arrive 段为产线轴对齐的东行滑移(ang≈0)。
+  const a0 = linePose('INSULATING', 0.0, SIM);
+  ok(a0 && a0.phase === 'arrive' && Number.isFinite(a0.ang), `arrive t=0 暴露 ang(${a0 && a0.ang && a0.ang.toFixed(3)})`);
+  ok(a0 && Math.abs(a0.ang) < 1e-6, `arrive 沿产线轴东行 ang ≈ 0(自线首除膜机东行),实际 ${a0 && a0.ang}`);
+  // arrive 全程沿 X 东行(首末段同向,线体路径无弯;过弯转向由物理过桥承担)
+  const a1 = linePose('INSULATING', 0.59, SIM);
+  ok(a1 && a1.phase === 'arrive' && Math.abs(a1.ang) < 1e-6, `arrive 末段仍沿 X 东行 ang ≈ 0(线体路径无弯)`);
+  // dwell 段(0.6~1.8s):首站除膜停留,ang=0 产线轴对齐(工艺动画基准)
+  const d0 = linePose('INSULATING', 0.7, SIM);
+  ok(d0 && d0.phase === 'dwell' && d0.ang === 0, `dwell ang = 0(产线轴对齐,工艺动画基准不破坏)`);
+  ok(d0 && d0.station === 'defilm', `首站 = 除膜机(线首,实际 ${d0 && d0.station})`);
+  // 站间滑移段:igpress→igflip 沿 X 东行(Δx>0)→ ang = 0
+  // (linePose 时间轴:每站前各有一个 slide 窗口;igpress 9.8~14.6s,滑移至 igflip 在 14.6~15.2s)
+  const tv = linePose('INSULATING', 14.9, SIM); // igpress 4.8s 完成后处于滑移窗口中段
+  ok(tv && tv.phase === 'travel' && Math.abs(tv.ang) < 1e-6, `travel 站间东行 ang ≈ 0,实际 ${tv && tv.ang}`);
+  // hold 段:ang = 0
+  const hold = linePose('INSULATING', 999, SIM);
+  ok(hold && hold.phase === 'hold' && hold.ang === 0, `hold ang = 0(回正)`);
+  // 夹胶线 arrive 同样有航向(西行 → 南拐进入 lamwash)
+  const lam0 = linePose('LAMINATING', 0.0, SIM);
+  ok(lam0 && lam0.phase === 'arrive' && Number.isFinite(lam0.ang), `LAM arrive 暴露 ang(${lam0 && lam0.ang && lam0.ang.toFixed(3)})`);
 }
 
 console.log(`\n结果:${pass} 通过 / ${fail} 失败`);

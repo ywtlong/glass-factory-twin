@@ -22,6 +22,7 @@
 //   · snapshot() 组织面板数据(活跃计数 + 最近列表 + 状态灯)。
 // 真实 telemetry 接入(T-055 数据接口抽象层)后 trigger 改由接口数据驱动。
 import { mulberry32 } from './kpi.js'; // 复用 T-046 确定性伪随机(模拟注入同源)
+import { alarmDelaySpec, alarmDelayKeyOf, stepAlarmDelay, alarmDelayStats, createAlarmDelayState } from '../config/alarm-delay.js'; // ⑧ 产生侧 on/off-delay 抖振抑制计时器(零 THREE/DOM 事实源)
 
 // ---------- 报警源定义表 ----------
 // id      = 报警源唯一标识(事件关联 / 去重);
@@ -104,6 +105,7 @@ export class AlarmCenter {
   }
 
   reset() {
+    this._delayState = createAlarmDelayState(); // ⑧ 产生侧 on/off-delay 计时台账(随时钟重置整体清零)
     this.simT = 0; // 累计仿真时间(秒,与状态机/时钟同源)
     this.events = []; // 全部事件(最新在前,环形裁剪)
     this._bySrc = new Map(); // sourceId → 未恢复事件对象(同一源不重复)
@@ -119,6 +121,13 @@ export class AlarmCenter {
     if (!(delta > 0)) return this;
     this.simT += delta;
     const raw = ctx.devRaw || {};
+    // ⑧ 产生侧 on/off-delay 抖振抑制计时器(P2 ⑧ 第四子项,2026-11-16):
+    //   cfg.delay 缺省或 enabled:false → 下方 ① 历史路径逐字保留(关闭态逐位复现);
+    //   启用 → 按每源「连续命中 / 连续消失」计时产生与恢复。
+    //   仅作用于 ALARM_SOURCES 中带 trigger 的**连续条件**规则源;异常引擎离散
+    //   事件 inject() 与演示模拟源(② ③)仍按原节拍,不延时、不改变 ANDON / 声音口径。
+    const delayCfg = this.cfg.delay || null;
+    if (!delayCfg || !delayCfg.enabled) {
     // ① 规则触发/恢复:命中且同源无活跃事件 → 产生;条件恢复且保持 hold 秒 → 自动恢复
     for (const src of ALARM_SOURCES) {
       if (!src.trigger) continue;
@@ -129,6 +138,25 @@ export class AlarmCenter {
         if (this.simT - last >= (src.minGap || 0)) this._spawn(src);
       } else if (!hit && ev && this.simT - ev.time > this.cfg.hold) {
         this._resolve(ev);
+      }
+    }
+    } else {
+      // ①' 启用态:on-delay 滤除瞬时尖峰,off-delay 抑制条件回弹造成的反复恢复;
+      //     既有 cfg.hold 最短保持与 minGap 同源防刷屏并联保留,只推迟不提前。
+      const spec = alarmDelaySpec(delayCfg);
+      for (const src of ALARM_SOURCES) {
+        if (!src.trigger) continue;
+        const ev = this._bySrc.get(src.id);
+        const hit = !!src.trigger(raw);
+        const key = alarmDelayKeyOf(src.id);
+        const step = stepAlarmDelay(this._delayState, key, hit, !!ev, delta, spec);
+        this._delayState = step.state;
+        if (step.decision === 'raise') {
+          const last = this._lastTriggerAt.get(src.id) ?? -1e9;
+          if (this.simT - last >= (src.minGap || 0)) this._spawn(src);
+        } else if (step.decision === 'clear' && ev && this.simT - ev.time > this.cfg.hold) {
+          this._resolve(ev);
+        }
       }
     }
     // ② 演示模拟注入:到点从未活跃的模拟源中确定性挑一条(演示"偶尔弹新条目")
@@ -247,5 +275,11 @@ export class AlarmCenter {
     let n = 0;
     for (const ev of this.events) if (ev.state === 'active') n += 1;
     return n;
+  }
+
+  // ⑧ 产生侧 on/off-delay 计时台账快照(调试与自动化探针;不改写事件 / 计数口径)
+  delayStats() {
+    const cfg = this.cfg.delay;
+    return alarmDelayStats(this._delayState || {}, cfg || { enabled: false });
   }
 }
