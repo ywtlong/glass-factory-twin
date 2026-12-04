@@ -1,0 +1,257 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glass-factory-twin.local/schema/scorecard-1.0.json",
+  "title": "数字孪生真实度评分卡",
+  "description": "DT-401 真实度评分卡的机器可读契约。维度权重、成熟度、证据置信度、聚合结果与发布门禁与 src/twin/scorecard.js 一一对应；x- 前缀字段是给校验脚本读取的权威常量表。",
+  "schemaVersion": "1.0",
+  "x-source": "docs/digital-twin-leapfrog/04-离线校准与效果验证详细设计.md 第 8 节",
+  "x-implementation": "src/twin/scorecard.js",
+  "x-maturityMax": 4,
+  "x-dimensions": [
+    { "id": "provenance", "label": "出处与规格", "weight": 0.15 },
+    { "id": "geometry", "label": "几何与形态", "weight": 0.2 },
+    { "id": "process", "label": "工艺与行为", "weight": 0.25 },
+    { "id": "causality", "label": "系统因果", "weight": 0.2 },
+    { "id": "dataTruth", "label": "数据真实性", "weight": 0.1 },
+    { "id": "visual", "label": "可视与交互证据", "weight": 0.1 }
+  ],
+  "x-releaseThresholds": {
+    "minTotal": 0.7,
+    "minDimensionScore": 0.5,
+    "minDimensionMaturity": 2,
+    "minUnits": 1
+  },
+  "x-blockerCodes": [
+    "SCORECARD_EMPTY",
+    "KEY_PARAM_NO_PROVENANCE",
+    "CRITERION_SELF_CERTIFIED",
+    "UNEXPLAINED_BASELINE_DRIFT",
+    "P1_OPEN",
+    "DEMO_COMPRESSION_UNDISCLOSED",
+    "REALDATA_FALLBACK_SILENT",
+    "TOTAL_SCORE_BELOW_MIN",
+    "DIMENSION_SCORE_BELOW_MIN",
+    "MATURITY_BELOW_MIN"
+  ],
+  "x-hardCheckKeys": [
+    "keyParametersProvenanced",
+    "criteriaIndependent",
+    "baselineDriftExplained",
+    "demoCompressionDisclosed",
+    "realDataFallbackDisclosed",
+    "openP1Count"
+  ],
+  "anyOf": [
+    { "$ref": "#/$defs/scorecard" },
+    { "$ref": "#/$defs/unit" },
+    { "$ref": "#/$defs/aggregateResult" },
+    { "$ref": "#/$defs/releaseGate" }
+  ],
+  "$defs": {
+    "dimensionId": {
+      "type": "string",
+      "enum": ["provenance", "geometry", "process", "causality", "dataTruth", "visual"]
+    },
+    "maturity": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4,
+      "description": "成熟度 M：0 占位或无法验证，1 定性出处，2 可复现证据，3 与真实工艺对照，4 因果闭合且经独立证伪"
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "证据置信度 C：对成熟度判定的证据强度"
+    },
+    "dimensionScore": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maturity", "confidence"],
+      "properties": {
+        "maturity": { "$ref": "#/$defs/maturity" },
+        "confidence": { "$ref": "#/$defs/confidence" }
+      }
+    },
+    "unitScores": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provenance", "geometry", "process", "causality", "dataTruth", "visual"],
+      "properties": {
+        "provenance": { "$ref": "#/$defs/dimensionScore" },
+        "geometry": { "$ref": "#/$defs/dimensionScore" },
+        "process": { "$ref": "#/$defs/dimensionScore" },
+        "causality": { "$ref": "#/$defs/dimensionScore" },
+        "dataTruth": { "$ref": "#/$defs/dimensionScore" },
+        "visual": { "$ref": "#/$defs/dimensionScore" }
+      }
+    },
+    "weight": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "单元权重，缺省为 1；聚合时按权重求平均"
+    },
+    "unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unitId", "scores"],
+      "properties": {
+        "unitId": { "type": "string", "minLength": 1 },
+        "label": { "type": ["string", "null"] },
+        "weight": { "$ref": "#/$defs/weight" },
+        "scores": { "$ref": "#/$defs/unitScores" }
+      }
+    },
+    "dimensionTable": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "weight"],
+        "properties": {
+          "id": { "$ref": "#/$defs/dimensionId" },
+          "label": { "type": "string" },
+          "weight": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    },
+    "scorecard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "releaseId", "modelVersion", "parameterVersion", "dimensions", "units"],
+      "properties": {
+        "schemaVersion": { "const": "1.0" },
+        "releaseId": { "type": ["string", "null"] },
+        "modelVersion": { "type": ["string", "null"] },
+        "parameterVersion": { "type": ["string", "null"] },
+        "dimensions": { "$ref": "#/$defs/dimensionTable" },
+        "units": { "type": "array", "items": { "$ref": "#/$defs/unit" } }
+      }
+    },
+    "aggregateDimension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "weight", "score", "score100", "contribution", "minMaturity"],
+      "properties": {
+        "id": { "$ref": "#/$defs/dimensionId" },
+        "label": { "type": "string" },
+        "weight": { "type": "number" },
+        "score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "score100": { "type": "number", "minimum": 0, "maximum": 100 },
+        "contribution": { "type": "number", "minimum": 0, "maximum": 1 },
+        "minMaturity": { "$ref": "#/$defs/maturity" }
+      }
+    },
+    "aggregateUnit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unitId", "label", "weight", "total", "total100", "minMaturity"],
+      "properties": {
+        "unitId": { "type": "string" },
+        "label": { "type": ["string", "null"] },
+        "weight": { "type": "number" },
+        "total": { "type": "number", "minimum": 0, "maximum": 1 },
+        "total100": { "type": "number", "minimum": 0, "maximum": 100 },
+        "minMaturity": { "$ref": "#/$defs/maturity" }
+      }
+    },
+    "aggregateResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "code", "unitCount", "total", "total100", "dimensions", "units"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "code": { "type": ["string", "null"] },
+        "unitCount": { "type": "integer", "minimum": 0 },
+        "total": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "total100": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "dimensions": {
+          "type": "object",
+          "properties": {
+            "provenance": { "$ref": "#/$defs/aggregateDimension" },
+            "geometry": { "$ref": "#/$defs/aggregateDimension" },
+            "process": { "$ref": "#/$defs/aggregateDimension" },
+            "causality": { "$ref": "#/$defs/aggregateDimension" },
+            "dataTruth": { "$ref": "#/$defs/aggregateDimension" },
+            "visual": { "$ref": "#/$defs/aggregateDimension" }
+          }
+        },
+        "units": { "type": "array", "items": { "$ref": "#/$defs/aggregateUnit" } }
+      }
+    },
+    "gateChecks": {
+      "type": "object",
+      "description": "硬约束证据。缺省字段一律视为不满足，即 fail-closed。",
+      "properties": {
+        "keyParametersProvenanced": { "type": "boolean" },
+        "criteriaIndependent": { "type": "boolean" },
+        "baselineDriftExplained": { "type": "boolean" },
+        "demoCompressionDisclosed": { "type": "boolean" },
+        "realDataFallbackDisclosed": { "type": "boolean" },
+        "openP1Count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "blocker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "kind", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "SCORECARD_EMPTY",
+            "KEY_PARAM_NO_PROVENANCE",
+            "CRITERION_SELF_CERTIFIED",
+            "UNEXPLAINED_BASELINE_DRIFT",
+            "P1_OPEN",
+            "DEMO_COMPRESSION_UNDISCLOSED",
+            "REALDATA_FALLBACK_SILENT",
+            "TOTAL_SCORE_BELOW_MIN",
+            "DIMENSION_SCORE_BELOW_MIN",
+            "MATURITY_BELOW_MIN"
+          ]
+        },
+        "kind": { "type": "string", "enum": ["hard", "threshold"] },
+        "dimension": { "$ref": "#/$defs/dimensionId" },
+        "message": { "type": "string" }
+      }
+    },
+    "releaseGate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "releaseGate",
+        "status",
+        "schemaVersion",
+        "unitCount",
+        "score",
+        "score100",
+        "thresholds",
+        "blockers",
+        "blockerCodes"
+      ],
+      "properties": {
+        "releaseGate": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pass", "blocked"] },
+        "schemaVersion": { "const": "1.0" },
+        "unitCount": { "type": "integer", "minimum": 0 },
+        "score": { "type": ["number", "null"] },
+        "score100": { "type": ["number", "null"] },
+        "thresholds": {
+          "type": "object",
+          "required": ["minTotal", "minDimensionScore", "minDimensionMaturity", "minUnits"],
+          "properties": {
+            "minTotal": { "type": "number" },
+            "minDimensionScore": { "type": "number" },
+            "minDimensionMaturity": { "type": "integer" },
+            "minUnits": { "type": "integer" }
+          }
+        },
+        "blockers": { "type": "array", "items": { "$ref": "#/$defs/blocker" } },
+        "blockerCodes": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}
