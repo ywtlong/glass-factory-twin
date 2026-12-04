@@ -505,7 +505,9 @@ ok(
   '参数条目带 FITTED 来源与样本量证据',
 );
 ok(
-  created.parameterSet.parameters.every((p) => p.applicability && p.applicability.equipmentId === 'EQ-A' || p.applicability.equipmentId === 'EQ-B'),
+  created.parameterSet.parameters.every(
+    (p) => p.applicability && (p.applicability.equipmentId === 'EQ-A' || p.applicability.equipmentId === 'EQ-B'),
+  ),
   '每条参数都带适用范围',
 );
 ok(validateParameterSet(created.parameterSet).ok === true, '创建结果通过校验');
