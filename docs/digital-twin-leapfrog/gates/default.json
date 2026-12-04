@@ -1,0 +1,81 @@
+{
+  "schemaVersion": "1.0",
+  "planId": "dt-gate-plan-v1",
+  "maxOutputChars": 4000,
+  "defaultTimeoutMs": 600000,
+  "notes": "示例 gate 计划，可直接复制为 gates/<env>.json 使用。required=true 的闸门失败即整体失败且不得用人工审批覆盖；required=false 的失败如实记录但不阻塞；skip=true 表示该闸门需要额外前置条件（浏览器、dev server、已部署制品），按需去掉 skip 再执行。命令一律在仓库根目录执行。",
+  "gates": [
+    {
+      "id": "G0-baseline",
+      "command": "git",
+      "args": ["status", "--porcelain=v1"],
+      "timeoutMs": 60000,
+      "required": true,
+      "artifactGlobs": ["docs/digital-twin-leapfrog/evidence/*/gates/G0-baseline.json"],
+      "notes": "基线闸门：输出当前工作树变更清单，供证据包绑定 commit 与 dirty 状态。"
+    },
+    {
+      "id": "G2-static",
+      "command": "node",
+      "args": ["--check", "src/main.js"],
+      "timeoutMs": 120000,
+      "required": true,
+      "artifactGlobs": ["docs/digital-twin-leapfrog/evidence/*/gates/G2-static.json"],
+      "notes": "静态闸门：main.js 语法解析。逐字节守卫仍由 test-mainjs-ui-binding 承担，此处只做能挡住整屏黑的最低成本检查。"
+    },
+    {
+      "id": "G3-unit",
+      "command": "node",
+      "args": ["scripts/test-dt-task-contract.mjs"],
+      "timeoutMs": 300000,
+      "required": true,
+      "artifactGlobs": [
+        "docs/digital-twin-leapfrog/evidence/*/gates/G3-unit.json",
+        "docs/digital-twin-leapfrog/evidence/*/tests/*.log"
+      ],
+      "notes": "单元闸门示例：单脚本秒级跑通。全量回归由 bash scripts/run-all-tests.sh 承接，切到全量时把 command 改为 bash、args 改为 ['scripts/run-all-tests.sh']。"
+    },
+    {
+      "id": "G4-browser",
+      "command": "node",
+      "args": ["scripts/verify-live.mjs", "http://127.0.0.1:5173/"],
+      "timeoutMs": 180000,
+      "required": false,
+      "skip": true,
+      "skipReason": "需要先启动 dev server 与 Chromium，默认不执行；排查浏览器缺陷时去掉 skip。",
+      "artifactGlobs": ["docs/digital-twin-leapfrog/evidence/*/probes/*.png"],
+      "notes": "浏览器闸门：帧错误、PAGEERROR、场景挂载三项为硬判据。"
+    },
+    {
+      "id": "G6-performance",
+      "command": "node",
+      "args": ["scripts/measure-fps.mjs"],
+      "timeoutMs": 240000,
+      "required": false,
+      "skip": true,
+      "skipReason": "无头环境 fps 数值不作达标判据，需真实浏览器实测；默认不执行。",
+      "artifactGlobs": ["docs/digital-twin-leapfrog/evidence/*/gates/G6-performance.json"],
+      "notes": "性能闸门：低分辨力结果必须标 inconclusive，不得当作通过。"
+    },
+    {
+      "id": "G8-artifact",
+      "command": "git",
+      "args": ["status", "--porcelain=v1", "--", "dist"],
+      "timeoutMs": 60000,
+      "required": false,
+      "artifactGlobs": ["docs/digital-twin-leapfrog/evidence/*/artifacts/manifest.json"],
+      "notes": "制品闸门占位：DT-007 实现 dist 全文件哈希与 HTML 引用校验后，把 command 换成 node scripts/dt-artifact-manifest.mjs 并转 required=true。"
+    },
+    {
+      "id": "G9-live",
+      "command": "node",
+      "args": ["scripts/verify-live.mjs"],
+      "timeoutMs": 180000,
+      "required": false,
+      "skip": true,
+      "skipReason": "线上哨兵需公网链接与分享码，发布后单独执行；默认不执行。",
+      "artifactGlobs": ["docs/digital-twin-leapfrog/evidence/*/probes/live-*.png"],
+      "notes": "发布后哨兵：校验主包哈希与页面可用性，回退后必须重跑。"
+    }
+  ]
+}
