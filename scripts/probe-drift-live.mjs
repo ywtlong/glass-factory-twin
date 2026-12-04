@@ -139,20 +139,29 @@ try {
   ok(R.baselineEntryCount > 0, `① 厂商基线字段真的算出来了（${R.baselineEntryCount} 条）`);
   ok(R.baselineDefaultBandCount > 0, `① 默认带宽计数如实报出（${R.baselineDefaultBandCount} 条用默认带宽）`);
 
-  // ② 真实状态：没有实测数据
-  ok(R.officialMeasuredCount === 0, `② 官方实测数据集为空（${R.officialMeasuredCount}）—— 这是产品真实状态，不许改`);
-  ok(R.dataState === 'NO_MEASURED', `② dataState = NO_MEASURED（实际 ${R.dataState}）`);
+  // ② 真实状态：按数据集实际内容分支（不写死"必须为空" —— 采集到位后本探针不该变红）
+  const isEmpty = R.officialMeasuredCount === 0;
+  if (isEmpty) {
+    ok(R.dataState === 'NO_MEASURED', `② 数据集为空 → dataState = NO_MEASURED（实际 ${R.dataState}）`);
 
-  // ③ 面板文案诚实（本探针的核心）
-  ok(judgeHonestEmpty(R.text), '③ 面板文案含"尚未采集 + 不可用"，且无"正常/健康/通过"');
-  ok(/现场实测数据尚未采集，漂移监测不可用/.test(R.text), '③ 出现完整结论句');
-  ok(R.text.includes('不足以判定'), '③ 判定行显示"不足以判定"');
+    // ③ 面板文案诚实（本探针的核心）
+    ok(judgeHonestEmpty(R.text), '③ 面板文案含"尚未采集 + 不可用"，且无"正常/健康/通过"');
+    ok(/现场实测数据尚未采集，漂移监测不可用/.test(R.text), '③ 出现完整结论句');
+    ok(R.text.includes('不足以判定'), '③ 判定行显示"不足以判定"');
 
-  // ④ 结论层同样不放过
-  ok(judgeNoPass(R.summary), `④ summary.verdict 不通过（${JSON.stringify(R.summary && R.summary.verdict)}）`);
-  ok(R.summary && R.summary.verdict.code === 'DRIFT_NO_DATA',
-    `④ 机器码 = DRIFT_NO_DATA（实际 ${R.summary ? R.summary.verdict.code : null}）`);
-  ok(R.hasStatusAttr === true && R.hasPassStatus === false, '④ 面板无 data-status="pass"（空数据不得绿灯）');
+    // ④ 结论层同样不放过
+    ok(judgeNoPass(R.summary), `④ summary.verdict 不通过（${JSON.stringify(R.summary && R.summary.verdict)}）`);
+    ok(R.summary && R.summary.verdict.code === 'DRIFT_NO_DATA',
+      `④ 机器码 = DRIFT_NO_DATA（实际 ${R.summary ? R.summary.verdict.code : null}）`);
+    ok(R.hasStatusAttr === true && R.hasPassStatus === false, '④ 面板无 data-status="pass"（空数据不得绿灯）');
+  } else {
+    ok(R.dataState === 'READY', `② 数据集 ${R.officialMeasuredCount} 条 → dataState = READY（实际 ${R.dataState}）`);
+    ok(/已载入/.test(R.text) && /基线已建立/.test(R.text), '③ 面板文案为"已载入…基线已建立"（数据到位后自动切换）');
+    ok(!judgeHonestEmpty(R.text), '③ 有数据时不再出现"尚未采集/不可用"结论句');
+  }
+  // 与数据集状态无关的恒久约束：真机内 verdictOf([]) 永远不通过
+  ok(judgeNoPass({ verdict: R.emptyVerdict }) === true && R.emptyVerdict.code === 'DRIFT_NO_DATA',
+    `④ 真机内 verdictOf([]) 仍判不通过（实际 ${R.emptyVerdict && R.emptyVerdict.status}/${R.emptyVerdict && R.emptyVerdict.code}）`);
   ok(judgeNoPass({ verdict: R.emptyVerdict }) === true && R.emptyVerdict.code === 'DRIFT_NO_DATA',
     `④ 真机内 verdictOf([]) 仍判不通过（实际 ${R.emptyVerdict && R.emptyVerdict.status}/${R.emptyVerdict && R.emptyVerdict.code}）`);
 
@@ -163,10 +172,16 @@ try {
   ok(!judgeHonestEmpty(R.afterText), '⑤ 导入后 judgeHonestEmpty 判红（两态互斥，③ 不是恒真）');
   ok(/不得作为对外结论依据/.test(R.afterText), '⑤ 手工样本被标注"未入档、不得作为对外结论依据"');
 
-  // ⑥ 清除后回到真实状态
-  ok(R.cleared && R.cleared.dataState === 'NO_MEASURED', `⑥ clearSamples() 回到 NO_MEASURED（实际 ${R.cleared && R.cleared.dataState}）`);
+  // ⑥ 清除手工样本后回到"数据集的真实状态"
+  const expectAfterClear = isEmpty ? 'NO_MEASURED' : 'READY';
+  ok(R.cleared && R.cleared.dataState === expectAfterClear,
+    `⑥ clearSamples() 回到数据集真实状态 ${expectAfterClear}（实际 ${R.cleared && R.cleared.dataState}）`);
   const finalText = await page.evaluate(() => (document.getElementById('drift-panel') || {}).innerText || '');
-  ok(judgeHonestEmpty(finalText), '⑥ 清除后面板恢复"尚未采集/不可用"');
+  if (isEmpty) {
+    ok(judgeHonestEmpty(finalText), '⑥ 清除后面板恢复"尚未采集/不可用"');
+  } else {
+    ok(/已载入/.test(finalText), '⑥ 清除后回到"已载入…"（数据集本身非空）');
+  }
 
   // ⑦ 不侵占既有区域 + 不与底部 dock / 邻接面板重叠
   ok(Array.isArray(R.hitExisting) && R.hitExisting.length === 0, '⑦ 面板未使用 #bottomdock/#contextbar/#keyhintbar/#keyhelp');

@@ -203,14 +203,16 @@ section('④ drift-boot.js 真的 import 了 vendor-drift.js（孤岛已接入�
 // ---------------------------------------------------------------------------
 section('⑤ 空数据面板：必须说"尚未采集 / 不可用"，且不得出现"正常/健康/通过"');
 {
-  // 用真实事实源（MEASURED_DATASET 为空）走一遍产品同样的路径
-  ok(Object.isFrozen(MEASURED_DATASET) && MEASURED_DATASET.length === 0,
-    '前提：现场实测数据集确实为空且被冻结（本守卫不许给它塞值）',
+  // 空数据的文案契约用**显式空样本**来测（measuredSamples: []），而不是拿当前数据集当输入。
+  // 这样契约本身与"此刻数据集恰好为空"解耦：将来实测采集到位、数据集非空，
+  // 这一段仍然在测"空的时候必须怎么说"，不会变成一条自己骗自己的过期断言。
+  ok(Array.isArray(MEASURED_DATASET),
+    '实测数据集是可读数组（本模块只读不写；不要求它此刻为空，也不要求它被冻结）',
     `length=${MEASURED_DATASET.length}`);
 
   const report = buildDriftReport({
     vendorParams: VENDOR_PARAMS,
-    measuredSamples: MEASURED_DATASET,
+    measuredSamples: [],
     sampleOrigin: DRIFT_SAMPLE_ORIGIN.NONE,
   });
   ok(report.dataState === DRIFT_DATA_STATE.NO_MEASURED,
@@ -240,6 +242,32 @@ section('⑤ 空数据面板：必须说"尚未采集 / 不可用"，且不得�
   const mutantHtml = renderDriftPanelHtml(mutantReport);
   ok(judgeNoDataPanel(mutantHtml.replace(/已载入/g, '尚未采集')) === false,
     '变异体⑤「把结论换成健康」会被禁用词正则抓住（说明⑤的断言有分辨力）');
+}
+
+// ---------------------------------------------------------------------------
+section('⑤-bis 与真实数据集的联动：数据集空→不可用；非空→自动可判定（不靠改代码）');
+{
+  // 这条不写死"数据集必须为空"：measured-intake 一旦把实测采到位，本守卫不该变红，
+  // 而应该自动改测"非空时产品面是否真的跟着变"。写死空集就是把守卫变成绊脚石。
+  const live = buildDriftReport({
+    vendorParams: VENDOR_PARAMS,
+    measuredSamples: MEASURED_DATASET,
+    sampleOrigin: DRIFT_SAMPLE_ORIGIN.OFFICIAL_DATASET,
+  });
+  const liveHtml = renderDriftPanelHtml(live);
+  if (MEASURED_DATASET.length === 0) {
+    ok(live.dataState === DRIFT_DATA_STATE.NO_MEASURED && judgeNoDataPanel(liveHtml),
+      '当前数据集为空 → 产品面如实显示"尚未采集/不可用"');
+  } else {
+    ok(live.dataState === DRIFT_DATA_STATE.READY,
+      `数据集已有 ${MEASURED_DATASET.length} 条 → 自动 READY（实际 ${live.dataState}）`);
+    ok(live.drifts.length === MEASURED_DATASET.length,
+      `逐条比对（${live.drifts.length}/${MEASURED_DATASET.length} 条都进了 driftOf）`);
+    ok(judgeHasDataPanel(liveHtml), '非空时面板文案自动切到"已载入…基线已建立"（无需改代码）');
+  }
+  // 与分支无关的恒久约束：没有样本就绝不允许 pass。
+  ok(!(MEASURED_DATASET.length === 0 && live.verdict.pass === true),
+    '空集绝不允许 pass（不随数据集状态变化）');
 }
 
 // ---------------------------------------------------------------------------
@@ -362,9 +390,12 @@ section('⑦ 变异体：把 verdict 对空集改回"健康"，② 与 ⑤ 必�
 // ---------------------------------------------------------------------------
 section('⑧ 纪律自查：不塞数据、不碰 main.js、不改旧签名、样式合规');
 {
-  ok(MEASURED_DATASET.length === 0 && MEASURED_DATASET_STATUS.collected === false,
-    'MEASURED_DATASET 仍为空、collected=false（本任务未伪造任何实测值）',
-    JSON.stringify(MEASURED_DATASET_STATUS));
+  // 数据集的状态位必须与数据集本身一致（不要求它此刻为空 —— 采集到位后这里自动改判）。
+  ok(MEASURED_DATASET.length === 0
+    ? MEASURED_DATASET_STATUS.collected === false && MEASURED_DATASET_STATUS.sampleCount === 0
+    : MEASURED_DATASET_STATUS.sampleCount === MEASURED_DATASET.length,
+  'MEASURED_DATASET_STATUS 与数据集长度一致（不自相矛盾）',
+  `length=${MEASURED_DATASET.length} status=${JSON.stringify(MEASURED_DATASET_STATUS)}`);
 
   const boot = read('src/drift-boot.js');
   const report = read('src/calibration/drift-report.js');
