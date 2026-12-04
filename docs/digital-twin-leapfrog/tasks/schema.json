@@ -1,0 +1,138 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://glass-twin.local/schemas/dt-task-contract-1.0.json",
+  "title": "DT 任务契约",
+  "description": "数字孪生跃迁计划的任务契约。每个任务开始前必须填写，写入 BACKLOG 后方可修改产品代码。字段语义见 docs/digital-twin-leapfrog/01-工程基线与并行治理.md 第 10 节与 06-WBS与验收矩阵.md。",
+  "version": "1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "taskId",
+    "title",
+    "owner",
+    "source",
+    "priority",
+    "status",
+    "files",
+    "dependencies",
+    "flags",
+    "acceptance",
+    "rollback",
+    "evidence",
+    "notes"
+  ],
+  "properties": {
+    "taskId": {
+      "type": "string",
+      "pattern": "^DT-\\d{3}$",
+      "description": "任务 ID，形如 DT-004。全局唯一，用作依赖边的唯一标识。"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "任务标题，一句话说明交付物。"
+    },
+    "owner": {
+      "type": "string",
+      "enum": [
+        "integration",
+        "qa",
+        "simulation",
+        "assets",
+        "calibration",
+        "experience",
+        "product"
+      ],
+      "description": "唯一责任人。仅有 integration 可以修改 src/main.js。"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "需求来源，例如 USER-2026-12-04 或 DT-004。"
+    },
+    "priority": {
+      "type": "string",
+      "enum": ["USER", "P0", "P1", "P2"],
+      "description": "优先级。USER > P0 > P1 > P2。"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["planned", "in_progress", "blocked", "done"],
+      "description": "契约状态。blocked 必须在 notes 写明阻塞原因。"
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "description": "文件边界。仓库相对路径，允许保留结尾 /** 表示目录树。禁止绝对路径与 ..。",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "description": "前置任务 ID。允许为空；同一任务集合内必须存在且无环。",
+      "items": {
+        "type": "string",
+        "pattern": "^DT-\\d{3}$"
+      }
+    },
+    "flags": {
+      "type": "array",
+      "description": "本任务引入或消费的 feature flag ID。无 flag 时为空数组，不写 null。",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(\\.[a-z0-9]+)*$"
+      }
+    },
+    "acceptance": {
+      "type": "array",
+      "minItems": 1,
+      "description": "可机器或人工复核的验收判据，必须可证伪。禁止写「效果良好」这类不可判定措辞。",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "rollback": {
+      "type": "array",
+      "minItems": 1,
+      "description": "回退步骤，按执行顺序排列。必须能在不重新构建的前提下关闭或恢复。",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "description": "证据项：测试脚本名、probe 名、截图场景或证据包相对路径。",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "notes": {
+      "type": "string",
+      "description": "补充说明。无内容时写空字符串，不使用 null。"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "files": {
+            "type": "array",
+            "contains": { "const": "src/main.js" }
+          }
+        },
+        "required": ["files"]
+      },
+      "then": {
+        "properties": {
+          "owner": { "const": "integration" }
+        }
+      }
+    }
+  ]
+}

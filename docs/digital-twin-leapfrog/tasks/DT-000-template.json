@@ -1,0 +1,29 @@
+{
+  "taskId": "DT-000",
+  "title": "任务契约模板（复制后改名，不要直接修改本文件）",
+  "owner": "qa",
+  "source": "USER-2026-12-04",
+  "priority": "P1",
+  "status": "planned",
+  "files": [
+    "docs/digital-twin-leapfrog/tasks/**",
+    "scripts/_lib/dt-task-contract.mjs",
+    "scripts/dt-task-contract.mjs",
+    "scripts/test-dt-task-contract.mjs"
+  ],
+  "dependencies": [],
+  "flags": [],
+  "acceptance": [
+    "node scripts/test-dt-task-contract.mjs 退出码 0 且断言全绿",
+    "node scripts/dt-task-contract.mjs docs/digital-twin-leapfrog/tasks 退出码 0"
+  ],
+  "rollback": [
+    "git revert 本任务提交，契约目录回到上一个已冻结版本",
+    "确认没有下游任务把本任务 ID 写进 dependencies 后再删除契约文件"
+  ],
+  "evidence": [
+    "test-dt-task-contract",
+    "docs/digital-twin-leapfrog/tasks/schema.json"
+  ],
+  "notes": "复制本文件为 DT-<三位编号>.json 后逐项替换。files 只写仓库相对路径：目录树用结尾 /**，单文件写完整路径；禁止绝对路径、盘符与 ..；src/main.js 只能出现在 owner 为 integration 的契约里。dependencies、flags 允许空数组但不允许省略或写 null。acceptance、rollback、evidence 至少各一条，且必须可复核。"
+}
