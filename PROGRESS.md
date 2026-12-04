@@ -10,6 +10,10 @@
 
 ---
 
+## 2026-12-04 11:05 · U-20 第二批并行（W0 收口 + DT-104/203/305/402/403）
+
+> **当前指针（2026-12-04 11:05 更新）**：第二批 6 个分支完成并合并，下一项 = **DT-105 确定性治理 + DT-108 钢化线 DES**。完成：DT-005 注册表/增长冻结 91、DT-007～010 发布/回退 138、DT-104 事件日志 86、DT-203 语义根/故障兼容 141、DT-305 拟合 149、DT-402/403 运营洞察 89；第二批 **694**，两批 **1,446**。主库 `test:all` **254/254**、build **237 模块** `index-DubQaAHs.js` 1,211,953 B、本地浏览器哨兵 **5/5**。W0 **DT-001～DT-010 全部完成**。同轮修 `test-device-fault` 兼容 + 故障恢复材质残留（归零写回 BLACK），旧测试 23/0。边界：DT-402/403 纯逻辑未上 UI；DT-203 未接真实 glTF；DT-007～010 未实际发布。状态 `docs/digital-twin-leapfrog/STATUS.md`。
+
 ## 2026-12-04 10:35 · U-20 并行批次（5 agent / 11 模块 / 752 断言）
 
 > **当前指针（2026-12-04 10:35 更新）**：DT-004/006 + DT-101/102/103 + DT-201/202 + DT-302/303/304 + DT-401 已完成，下一项 = **DT-005 模块注册表**。5 个 worktree 并行：foundation 73/88、simulation 151、assets 174、calibration 192、experience 74，新增断言 **752**。合并主库 `40345c9`；`test:all` **244/244**、build **236 模块** `index-JcQDiqF9.js` 1,211,054 B、`test:live` **5/5**。过程修两问题：`scripts/_attic` 是守卫 oracle 不能当临时文件排除（补 10 目录 + `docs/live-sharecode.txt`）；worktree EOL 与主库 CRLF oracle 不一致会造成 9 个字节锁定误报（冲突按主库 `--ours`）。状态 `docs/digital-twin-leapfrog/STATUS.md`。边界：纯逻辑 + 测试，未接 `main.js`、未做浏览器验收、未部署。

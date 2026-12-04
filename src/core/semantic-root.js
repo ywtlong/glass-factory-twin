@@ -110,6 +110,9 @@ export function resolveRootObject(rootLike) {
   if (!rootLike || typeof rootLike !== 'object') return null;
   // 直接就是 Object3D(普通 Group / Mesh / Scene)
   if (isObject3DLike(rootLike)) return rootLike;
+  // 兼容只暴露 traverse 的极简桩/旧测试夹具:故障包裹只需要"能遍历材质",
+  // 不要求它一定带 add/children(真实 Object3D 仍走上面的严格分支)。
+  if (typeof rootLike.traverse === 'function') return rootLike;
   const root = rootLike.root;
   if (isObject3DLike(root)) {
     // Equipment/包装对象:口径与语义根一致,但允许"未挂父"也返回 root

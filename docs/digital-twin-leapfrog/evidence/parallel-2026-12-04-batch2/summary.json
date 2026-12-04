@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-04",
+  "batch": 2,
+  "baselineCommit": "64184ec",
+  "mergeCommit": "ab6b8bd",
+  "branches": [
+    {
+      "branch": "feat/dt-foundation",
+      "commits": [
+        "22b87eb"
+      ],
+      "tasks": [
+        "DT-005"
+      ],
+      "tests": [
+        {
+          "file": "test-feature-registry.mjs",
+          "pass": 52,
+          "fail": 0
+        },
+        {
+          "file": "test-main-growth-freeze.mjs",
+          "pass": 39,
+          "fail": 0
+        }
+      ]
+    },
+    {
+      "branch": "feat/dt-release",
+      "commits": [
+        "e16d421",
+        "6568585"
+      ],
+      "tasks": [
+        "DT-007",
+        "DT-008",
+        "DT-009",
+        "DT-010"
+      ],
+      "tests": [
+        {
+          "file": "test-dt-artifact-manifest.mjs",
+          "pass": 54,
+          "fail": 0
+        },
+        {
+          "file": "test-dt-evidence-bundle.mjs",
+          "pass": 51,
+          "fail": 0
+        },
+        {
+          "file": "test-dt-rollback-drill.mjs",
+          "pass": 33,
+          "fail": 0
+        }
+      ]
+    },
+    {
+      "branch": "feat/dt-simulation",
+      "commits": [
+        "56e38c9"
+      ],
+      "tasks": [
+        "DT-104"
+      ],
+      "tests": [
+        {
+          "file": "test-des-event-log.mjs",
+          "pass": 86,
+          "fail": 0
+        }
+      ]
+    },
+    {
+      "branch": "feat/dt-assets",
+      "commits": [
+        "ad2c718"
+      ],
+      "tasks": [
+        "DT-203"
+      ],
+      "tests": [
+        {
+          "file": "test-semantic-root.mjs",
+          "pass": 81,
+          "fail": 0
+        },
+        {
+          "file": "test-device-fault-equipment.mjs",
+          "pass": 60,
+          "fail": 0
+        }
+      ]
+    },
+    {
+      "branch": "feat/dt-calibration",
+      "commits": [
+        "ef22462"
+      ],
+      "tasks": [
+        "DT-305"
+      ],
+      "tests": [
+        {
+          "file": "test-calibration-fit.mjs",
+          "pass": 149,
+          "fail": 0
+        }
+      ]
+    },
+    {
+      "branch": "feat/dt-experience",
+      "commits": [
+        "50baf5f"
+      ],
+      "tasks": [
+        "DT-402",
+        "DT-403"
+      ],
+      "tests": [
+        {
+          "file": "test-operations-insight.mjs",
+          "pass": 89,
+          "fail": 0
+        }
+      ]
+    }
+  ],
+  "newAssertions": 694,
+  "gates": {
+    "testAll": {
+      "pass": 254,
+      "fail": 0,
+      "total": 254
+    },
+    "build": {
+      "modules": 237,
+      "index": "index-CY1bULgY.js",
+      "bytes": 1212042
+    },
+    "localSentinel": {
+      "pass": 5,
+      "fail": 0
+    }
+  },
+  "fixes": [
+    "device-fault recovery now writes emissive back to 0 before deleting fault",
+    "semantic-root resolveRootObject accepts traverse-only test fixtures"
+  ]
+}
