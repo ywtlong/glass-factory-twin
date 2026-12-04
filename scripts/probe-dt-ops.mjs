@@ -66,7 +66,7 @@ const info = await page.evaluate(() => {
 });
 
 ok(info.panel, '运营面板已挂载');
-ok(info.src.includes('演示观测'), '数据来源标注为演示观测', info.src);
+ok(info.src.includes('演示数据'), '数据来源标注为演示数据', info.src);
 ok(info.srcMode === 'demo', '数据来源 mode=demo');
 ok(info.tick > 0, '采样循环在推进', `tick=${info.tick}`);
 ok(info.hasSnapshot, '洞察快照可读');
@@ -79,7 +79,7 @@ const action = page.locator('#dt-ops-panel .dtops-action').first();
 await action.click();
 await page.waitForTimeout(300);
 const result = await page.evaluate(() => document.querySelector('#dt-ops-panel .dtops-action-result')?.textContent || '');
-ok(result.includes('粗略估算'), '情景按钮返回估算文案', result.slice(0, 40));
+ok(result.includes('What-if 估算'), '情景按钮返回 What-if 估算', result.slice(0, 50));
 
 const frameErrors = await page.evaluate(() => window.__FRAME_ERRORS__?.count?.() ?? -1);
 ok(frameErrors === 0, '主循环帧异常 0', String(frameErrors));

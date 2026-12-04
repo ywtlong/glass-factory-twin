@@ -10,6 +10,8 @@
 import { buildInsightSnapshot } from './twin/operations-insight.js';
 import { createDtOpsPanel } from './ui/dt-ops-panel.js';
 import { createDesRunner } from './factory-twin/des-runner.js';
+import { runWhatIf } from './twin/what-if.js';
+import { labelDataSource } from './twin/data-source-label.js';
 
 const CAPACITY = {
   PENDING_CUT: 20,
@@ -31,6 +33,19 @@ const LABELS = {
   INSULATING: '中空线',
   LAMINATING: '夹胶线',
   FINISHED: '成品',
+};
+
+const WHATIF_BASELINE = {
+  horizonSec: 3600,
+  stations: [
+    { stationId: 'CUTTING', label: '切割', machines: 1, cycleSec: 60 },
+    { stationId: 'EDGING', label: '磨边', machines: 1, cycleSec: 60 },
+    { stationId: 'WASHING', label: '清洗', machines: 1, cycleSec: 45 },
+    { stationId: 'TEMPERING', label: '钢化', machines: 1, cycleSec: 85 },
+    { stationId: 'INSULATING', label: '中空', machines: 8, cycleSec: 24 },
+    { stationId: 'LAMINATING', label: '夹胶', machines: 1, cycleSec: 14 },
+  ],
+  orders: [{ orderId: 'DEMO', quantity: 20 }],
 };
 
 const REASON_LABELS = {
@@ -191,7 +206,10 @@ function refresh() {
     if (panel) {
       panel.update({
         ...snapshot,
-        source: { mode: 'demo', label: '演示观测 / DES 影子' },
+        source: (() => {
+          const label = labelDataSource({ sourceMode: 'DEMO' });
+          return { mode: label.level.toLowerCase(), label: `${label.label} / DES 影子`, disclosure: label.disclosure };
+        })(),
       });
     }
     if (window.__DT_OPS__) {
@@ -219,12 +237,26 @@ function scenario(id) {
     panel.showActionResult('已清空本轮演示观测。');
     return;
   }
-  const messages = {
-    'add-furnace': '粗略估算：钢化炉 +1 可释放当前最紧瓶颈，理论吞吐 +15%~25%；需用 DES 验证，不作承诺。',
-    'changeover-fast': '粗略估算：换型时间 -20% 可减少换型等待约 8%；需按真实换型记录标定。',
-    'buffer-plus': '粗略估算：清洗缓冲 +2 可降低短时阻塞约 10%；需验证是否转移到下游。',
+  const changes = {
+    'add-furnace': [{ op: 'addDevice', stationId: 'TEMPERING', count: 1 }],
+    'changeover-fast': [{ op: 'scaleCycleTime', stationId: 'CUTTING', factor: 0.8 }],
+    'buffer-plus': [{ op: 'setBuffer', stationId: 'WASHING', buffer: 6 }],
   };
-  panel.showActionResult(messages[id] || '未定义情景');
+  if (!changes[id]) {
+    panel.showActionResult('未定义情景');
+    return;
+  }
+  try {
+    const result = runWhatIf({ baseline: WHATIF_BASELINE, changes: changes[id] });
+    const t = result.delta.throughputPerHour;
+    const w = result.delta.waitSec;
+    const after = result.scenario.bottleneck ? result.scenario.bottleneck.label : '无';
+    const pct = (v) => (v && Number.isFinite(v.pct) ? `${v.pct >= 0 ? '+' : ''}${Math.round(v.pct * 100)}%` : '—');
+    panel.showActionResult(`What-if 估算（非实测）：吞吐 ${pct(t)}，等待 ${pct(w)}；瓶颈 ${after}；${result.feasibility.feasible ? '可行' : '存在阻断'}。`);
+    if (window.__DT_OPS__) window.__DT_OPS__.lastWhatIf = result;
+  } catch (e) {
+    panel.showActionResult(`What-if 失败：${String(e && e.message ? e.message : e)}`);
+  }
 }
 
 async function boot() {
