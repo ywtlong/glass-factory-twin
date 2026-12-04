@@ -1,13 +1,19 @@
 // 设备故障可视化(I-05):异常引擎触发故障 → 设备 mesh 红色脉冲 glow
 // 设计:为关键设备创建"故障包裹"emissive 层,故障激活时红色脉冲,恢复后指数衰减归零。
 // 零 THREE 配置依赖,主循环每帧驱动。node 可测(纯逻辑 fault 表 + decay)。
+//
+// DT-203:注入的 root 不再限定"必须是 THREE.Group" —— main.js 现在既有原生 Equipment
+// 实例、也有 wrapEq 包装对象、也有直接 Group。这里统一用 semantic-root.resolveRootObject
+// 做兼容解析(Equipment → 其 root/devRoot;Object3D → 自身),解析不出可 traverse 的
+// Object3D 时一律返回 null 而不是抛错(设备资产 404/尚未挂场景不得打断主循环)。
 import * as THREE from 'three';
+import { resolveRootObject } from '../core/semantic-root.js';
 
 // 关键故障设备白名单(对应 anomaly-engine 的 device 字段 + 面板常用设备)
 const FAULT_DEVICES = ['edging', 'furnace', 'iglight', 'vacpress', 'autoclave', 'cutting', 'asrs'];
 
-// 设备 3D 根组映射(由 main.js 接线注入)
-let _roots = {}; // devKey → THREE.Group (root)
+// 设备 3D 根映射(由 main.js 接线注入):devKey → THREE.Group | Equipment | 包装对象
+let _roots = {};
 
 // fault 状态表:key = `${devKey}-${eventId}`
 //   { mat, color, intensity, active, decay, at }
@@ -15,12 +21,24 @@ let _faults = new Map();
 
 /**
  * 注入设备 3D 根组(由 main.js 在设备创建后调用一次)
- * @param {Object} rootsMap - { [devKey]: THREE.Group }
+ * @param {Object} rootsMap - { [devKey]: THREE.Group | Equipment | 包装对象 }
  */
 export function injectRoots(rootsMap) {
   if (rootsMap && typeof rootsMap === 'object') {
     _roots = { ..._roots, ...rootsMap };
   }
+}
+
+/**
+ * 取出设备根对象(DT-203 兼容解析):Equipment 实例 / 包装对象 / Object3D 均可。
+ * 解析不到可 traverse 的对象时返回 null,调用方据此静默跳过。
+ * @param {string} devKey
+ * @returns {Object|null}
+ */
+function rootOf(devKey) {
+  const root = resolveRootObject(_roots[devKey]);
+  if (!root || typeof root.traverse !== 'function') return null;
+  return root;
 }
 
 /**
@@ -33,13 +51,18 @@ export function setFault(devKey, eventId, duration = 8) {
   if (!devKey || !eventId) return null;
   const key = `${devKey}::${eventId}`;
   if (_faults.has(key)) return null; // 已激活
-  const root = _roots[devKey];
+  const root = rootOf(devKey);
   if (!root) return null;
   // 为 root 下所有 MeshStandardMaterial 收集(直接覆盖 emissive,故障恢复时 reset 归零)
+  // DT-203:按材质实例去重 —— 同一材质常被多个零件共享,重复入表会让 update 反复写同一
+  // 材质(浪费)且 reset/衰减计数口径失真;去重后 mats 长度 = 真正受影响的材质数。
   const mats = [];
+  const seenMats = new Set();
   root.traverse((child) => {
-    if (child.isMesh && child.material && child.material.emissiveIntensity !== undefined) {
-      mats.push(child.material);
+    const mat = child && child.isMesh ? child.material : null;
+    if (mat && mat.emissiveIntensity !== undefined && !seenMats.has(mat)) {
+      seenMats.add(mat);
+      mats.push(mat);
     }
   });
   if (!mats.length) return null;
