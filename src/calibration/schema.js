@@ -508,7 +508,14 @@ export function validateOperationObservation(observation) {
     }
   }
 
-  requireNonNegativeNumber(observation, 'durationSeconds', errors, { label: '时长(秒)' });
+  // 时长:纳入样本必须非负且为正;排除样本允许记录真实的负跨度(坏数据原样留证,不做静默钳制)
+  if (observation.included === true) {
+    requireNonNegativeNumber(observation, 'durationSeconds', errors, { label: '时长(秒)' });
+  } else if (requireField(observation, 'durationSeconds', errors, { label: '时长(秒)' })) {
+    if (!isFiniteNumber(observation.durationSeconds)) {
+      pushError(errors, ERROR_CODES.TYPE_INVALID, 'durationSeconds', 'durationSeconds 必须是有限数字');
+    }
+  }
   if (isFiniteNumber(observation.durationSeconds) && observation.durationSeconds === 0) {
     // 纳入样本的观测不可能 0 秒;被排除的观测允许 0(例如时间缺失)
     if (observation.included === true) {
