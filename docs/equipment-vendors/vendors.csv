@@ -1,16 +1,19 @@
 ﻿vendor_id,name_cn,name_en,country,categories,website,source_url,source_type,confidence,notes
-V-LANDGLASS,洛阳兰迪玻璃机器股份有限公司,LandGlass,中国,钢化炉;智能工厂,https://www.landglass.cn/,https://www.landglass.cn/Products/Cyclone/cyclone.html,厂商官网,high,金钢Ⅱ/雷霆/LD-A 系列；官网给出型号、装载尺寸、厚度、产能、装机容量。
-V-NORTHGLASS,洛阳北方玻璃技术股份有限公司,NorthGlass,中国,钢化炉;切割;仓储;镀膜,https://www.northglass.com/,https://tempering.northglass.com/uploads/files/20250212/7ea78a95246998ea6443a19e2bc3ab90.pdf,厂商官网/样本 PDF,high,B/A/T 系列；本次仅确认系列定位，未从 PDF 抽取完整型号表，故不填具体参数。
-V-GLASTON,格拉司通,Glaston,芬兰,钢化炉;磨边;中空;夹胶,https://glaston.net/,https://glaston.net/tvitec-launches-glaston-rc350-with-super-size/,厂商官网新闻,high,RC350 最大 12000×3300 mm 来自官网新闻；RC200 详细参数来自二手设备商，降级为 medium。
-V-LISEC,李赛克,LiSEC,奥地利,切割;磨边;中空;夹胶;钢化,https://www.lisec.com/,https://www.lisec.com/solutions/systems-lines/detail/insulating-glass-line-for-flexible-spacers/velocity-plus,厂商官网,high,Velocity Plus / FitLine / SprintCut / VSL-A 均为官网产品页；部分仅给节拍/速度，不给最大尺寸。
-V-BOTTERO,保特罗,Bottero,意大利,切割;磨边;中空;夹胶,https://www.bottero.com/,http://www.bottero.com/taglio/363%20evo/55802,厂商官网,high,363 EVO 切割台、548 LAM 夹胶切割；中国佛山有 SmartLine 生产基地。
-V-FOREL,福瑞,Forel,意大利,中空;夹胶;磨边,https://www.forelspa.com/,https://www.forelspa.com/?p=12459,厂商官网,high,Essential / No Limits / High Tech 中空线；官网给出线长、加工范围、玻璃厚度。
-V-HEGLA,黑格拉,HEGLA,德国,切割;仓储;物流,https://www.hegla.com/,https://www.hegla.com/en/products/cutting-systems-for-float-glass/rapidcut-kt/,厂商官网/样本 PDF,high,Rapidcut KT / FORMLINE F / ProLam LSR；官网给出切割速度、精度、厚度、台面尺寸。
-V-BAVELLONI,巴维罗尼,Bavelloni,意大利,磨边;钻孔;加工中心,https://bavelloni.com/,https://bavelloni.com/en?p=5487,厂商官网/二手设备商,medium,VE 350 11 的 3–40 mm、27 kW、0.5–5 m/min 来自二手设备商页面，非厂商现行样本。
-V-FUSHAN,广东富山科技股份有限公司,Fushan,中国,磨边;清洗;钢化;切割;钻孔,https://www.fushan.cn/,https://www.fushan.cn/en/displayproduct.html?id=3808046625494336,厂商官网,high,FZM9325D 等产品页有描述，但本次抽取未获得完整规格表，故参数留空。
+V-LANDGLASS,洛阳兰迪玻璃机器股份有限公司,LandGlass,中国,钢化炉;智能工厂,https://www.landglass.cn/,https://www.landglass.cn/Products/Cyclone/cyclone.html,厂商官网,high,金钢Ⅱ/雷霆/LD-A 系列；官网给出型号、装载尺寸、厚度、产能、装机容量。第二轮复核：官网表型号顺序为「宽×长」，已统一为长边/短边；补录漏掉的 A2850。
+V-NORTHGLASS,洛阳北方玻璃技术股份有限公司,NorthGlass,中国,钢化炉;切割;仓储;镀膜,https://www.northglass.com/,https://tempering.northglass.com/uploads/files/20250212/7ea78a95246998ea6443a19e2bc3ab90.pdf,厂商官网/样本 PDF,high,第二轮已用 pypdf 解析 2024.04 第八版样本：B/A/T 三系列常用型号表（额定功率 kW + 产能 炉次/h）、宽度代码表、光伏连续炉表均已抽取；切割线参数来自北玻自动化官网。
+V-GLASTON,格拉司通,Glaston,芬兰,钢化炉;磨边;中空;夹胶,https://glaston.net/,https://glaston.net/machine/rc-series/,厂商官网/厂商官网新闻,high,RC 系列产品页只有定性描述（样本需填表下载），RC350 12000×3300 来自官网新闻；FC 系列与 RC200 具体参数仅见于二手设备商，降级为 low/medium。
+V-LISEC,李赛克,LiSEC,奥地利,切割;磨边;中空;夹胶;钢化,https://www.lisec.com/,https://www.lisec.com/news/news/detail/lisec-fitlines-new-generation-for-economical-manufacturing-of-insulating-glass,厂商官网,high,第二轮复核：FitLine 2/5 的节拍与线长在 LiSEC 官网新闻页有同一篇稿，来源由行业媒体升级为厂商官网。
+V-BOTTERO,保特罗,Bottero,意大利,切割;磨边;中空;夹胶,https://www.bottero.com/,https://www.bottero.com/taglio/363%20evo/55802,厂商官网,high,第二轮复核修正 363 EVO：台面高 930±20（原误 ±40）、最大桥速 160（原误 140）、台面分 Regular 3810×2750 / Jumbo 6100×3355、厚度可选至 25 mm。548 LAM 仍为经销商页。
+V-FOREL,福瑞,Forel,意大利,中空;夹胶;磨边,https://www.forelspa.com/,https://www.forelspa.com/?p=12459,厂商官网,high,Essential / No Limits / High Tech 中空线；官网给出线长、加工范围、玻璃厚度。第二轮逐字段复核一致。
+V-HEGLA,黑格拉,HEGLA,德国,切割;仓储;物流,https://www.hegla.com/,https://www.hegla.com/en/products/cutting-systems-for-float-glass/rapidcut-kt/,厂商官网/样本 PDF,high,Rapidcut KT / FORMLINE F / ProLam LSR。第二轮复核：FORMLINE F 样本 PDF 已用 pypdf 解析，精度 ±0.25 mm 的前提是 1000×1000 mm 玻璃，补入备注。
+V-BAVELLONI,巴维罗尼,Bavelloni,意大利,磨边;钻孔;加工中心,https://bavelloni.com/,https://bavelloni.com/en?p=5487,二手设备商页面,low,第二轮复核发现 bavelloni.com 现已跳转到 Biesse 石材机械业务页，原 Bavelloni 玻璃机械产品页不可达；VE 350 11 参数仅存于二手设备商，维持 low，不得用于标定。
+V-FUSHAN,广东富山科技股份有限公司,Fushan,中国,磨边;清洗;钢化;切割;钻孔,https://www.fushan.cn/,https://www.fushan.cn/displayproduct.html?id=3808256676713792,厂商官网,high,官网产品页为前端渲染，curl/WebFetch 均拿不到规格表；仅登记型号 FZM9325D，参数留空。
 V-GOLIVE,广东高力威机械科技有限公司,Golive,中国,磨边;圆角抛光;四边磨,http://www.golive.cn/,http://m.golive.cn/products/mbyjpg.html,厂商官网,high,GSM22/24/30 系列双边磨；参数随规格档变化，表中取 9 m 档上限并注明。
-V-YINRUI,安徽银锐智能科技股份有限公司,Yinrui,中国,切割;上下片;仓储;智能连线,http://www.yrglass.com/,http://yrglass.com/index.html,厂商官网,high,官网列产品系列与 18 m 切割线能力，但未给单机完整规格表。
-V-DECA,济南德佳玻璃机器有限公司,Deca,中国,中空线;切割;磨边;涂胶,http://www.decaglass.com/,https://m.bmlink.com/decaglass/supply-4230498.html,B2B/经销商页面,medium,LBZ1800PF/LBZ2600 参数来自建材网/幕墙网产品页，非厂商官网现行样本。
-V-WEILI,山东威利智能科技有限公司,Weili,中国,中空线;磨边;清洗;钢化,https://www.weiliwgm.com/,https://www.weiliwgm.com/,厂商官网,high,官网列中空线、磨边机、清洗机、钢化炉等产品，但未给单机完整规格表。
-V-SWANK,洛阳世邦玻璃技术有限公司,Swank,中国,钢化炉;磨边;清洗;夹胶,http://www.lyswank.com/,http://www.lyswank.com/,厂商官网,high,HG-TA/TAQ/TABQ/TACQ 钢化炉与 HGDE 双边磨；本次未抽取完整型号表。
-V-LIAODA,佛山市顺德区利奥达机械实业有限公司,Liaoda (LAD),中国,钢化炉;磨边;清洗;切割;钻孔,https://www.ladglassmachine.com/,https://www.ladglassmachine.com/,厂商官网,high,YD-FBH/YD-F/YD-CTL 等；本次未抽取完整型号表。
+V-YINRUI,安徽银锐智能科技股份有限公司,Yinrui,中国,切割;上下片;仓储;智能连线,http://www.yrglass.com/,http://www.yrglass.com/cpshow-64.html,厂商官网,high,第二轮在官网深层页找到 YN 系列完整参数：切割 180 m/min、±0.15 mm、3–19 mm、运输尺寸 2500×2000 至 18000×3300 共 12 档；另有切割一体机 140 m/min、3–12 mm。
+V-DECA,济南德佳玻璃机器有限公司,Deca,中国,中空线;切割;磨边;涂胶,http://www.decaglass.com/,https://m.bmlink.com/decaglass/supply-4230498.html,B2B/经销商页面,medium,LBZ1800PF/LBZ2600 参数来自建材网/幕墙网产品页，非厂商官网现行样本。第二轮复核：LBZ1800PF 页面发布日期为 2012-11-06，属旧款，使用时须注明年代。
+V-WEILI,山东威利智能科技有限公司,Weili,中国,中空线;磨边;清洗;钢化,https://www.weiliwgm.com/,http://www.weiliwgm.com/product-44.html,厂商官网,high,第二轮在官网产品页找到 LBW2000PD/2200PD/2500PD 完整参数（37.5 kW、3–15 mm、中空 15–60 mm、传送 45 m/min）；英文站另有 LBW2000PC~3300PC 氩气填充线参数表。
+V-SWANK,洛阳世邦玻璃技术有限公司,Swank,中国,钢化炉;磨边;清洗;夹胶,http://www.lyswank.com/,http://www.lyswank.com/,厂商官网,high,HG-TA/TAQ/TABQ/TACQ 钢化炉与 HGDE 双边磨。第二轮搜索只命中 B2B 泛型号页（无厂牌对应），不足以登记具体参数，继续留空。
+V-LIAODA,佛山市顺德区利奥达机械实业有限公司,Liaoda (LAD),中国,钢化炉;磨边;清洗;切割;钻孔,https://www.ladglassmachine.com/,https://www.ladglassmachine.com/products_details/44.html,厂商官网,high,第二轮在官网产品详情页找到 YD-FBH 平弯钢化炉 5 个型号完整规格（最大宽度/弧度/最小半径/厚度/功率）；清洗机页给出 12–15 m/min。
+V-HHH,HHH Equipment Resources,HHH Equipment Resources,美国,切割;磨边;钢化;中空,https://hhhglassequipment.com/,https://hhhglassequipment.com/product/glass-cutting-table,厂商官网,high,第二轮新增。官网切割台页给出最大/最小尺寸、厚度、工作高度、速度、精度（英制为主）。
+V-YUANTU,葫芦岛远图（高压釜厂商，全称未在页面核实）,Yuantu,中国,夹胶高压釜,,https://mip.glass.com.cn/supply/supplyinfo-1932461.html,行业媒体产品页,medium,第二轮新增。中玻网产品页给出 DN2000~DN3500 七档完整参数（内径、有效长度、最大玻璃、设计/工作压力温度、装机功率、周期）。厂商官网未核实，故 medium。
+V-GLASSROBOTS,格拉司通（含原 Glassrobots 机型）,Glaston (Glassrobots heritage),芬兰,钢化炉,https://glaston.net/,https://www.ucymachines.com/listings/8431215-used-2019-glaston-fc-series,二手设备商页面,low,第二轮新增。FC Series 2448 的功率拆分（加热 1017 kW + 电机 534 kW）仅见于二手设备商铭牌转录，官网产品页无参数表；Glaston 官网新闻给出 FC 系列 2800×6000 / 6000×3300 的用户案例尺寸。
