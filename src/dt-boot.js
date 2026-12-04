@@ -9,6 +9,7 @@
 //   · 任何异常都吞掉并写入 window.__DT_OPS__.lastError，不阻断主场景。
 import { buildInsightSnapshot } from './twin/operations-insight.js';
 import { createDtOpsPanel } from './ui/dt-ops-panel.js';
+import { createDesRunner } from './factory-twin/des-runner.js';
 
 const CAPACITY = {
   PENDING_CUT: 20,
@@ -49,6 +50,10 @@ const state = {
   waited: new Set(),
   lastError: null,
   tick: 0,
+  des: null,
+  desLastSec: null,
+  desNextOrderSec: 0,
+  desOrderSeq: 0,
 };
 
 function nowUs(clock, glass) {
@@ -149,12 +154,35 @@ function resourcesOf(glass) {
   return out;
 }
 
+function ensureDes(sec) {
+  if (!state.des) {
+    state.des = createDesRunner({
+      seed: 20261204,
+      modelOptions: { durationScale: 0.01, rawStock: 400 },
+    });
+    state.desLastSec = sec;
+  }
+  if (state.desLastSec === null) state.desLastSec = sec;
+  const deltaSec = Math.max(0, Math.min(10, sec - state.desLastSec));
+  if (deltaSec > 0) {
+    try { state.des.advanceBy(Math.round(deltaSec * 1e6)); } catch { /* 影子仿真失败不影响面板 */ }
+    state.desLastSec = sec;
+  }
+  if (sec >= state.desNextOrderSec) {
+    state.desOrderSeq += 1;
+    try { state.des.startOrder(`PO-DES-${state.desOrderSeq}`, 2, { thickness: 5, orderType: '钢化', glassName: '白玻' }); } catch { /* 缺料时下一轮再试 */ }
+    state.desNextOrderSec = sec + 5;
+  }
+}
+
 function refresh() {
   try {
     const glass = window.__GLASS_SIM__;
     const clock = window.__CLOCK__;
     if (!glass || !clock) return null;
     state.tick += 1;
+    const sec = Number.isFinite(clock?.simTime) ? clock.simTime : (Number(glass?.time) || 0);
+    ensureDes(sec);
     sample(glass, clock);
     const snapshot = buildInsightSnapshot(state.events, resourcesOf(glass));
     for (const reason of snapshot.reasonTop || []) {
@@ -163,12 +191,15 @@ function refresh() {
     if (panel) {
       panel.update({
         ...snapshot,
-        source: { mode: 'demo', label: '演示观测' },
+        source: { mode: 'demo', label: '演示观测 / DES 影子' },
       });
     }
     if (window.__DT_OPS__) {
       window.__DT_OPS__.snapshot = snapshot;
       window.__DT_OPS__.tick = state.tick;
+      if (state.des) {
+        window.__DT_OPS__.des = { stats: state.des.stats(), digest: state.des.digest(), pending: state.des.pendingEvents() };
+      }
     }
     return snapshot;
   } catch (e) {

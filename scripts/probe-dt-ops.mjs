@@ -59,16 +59,20 @@ const info = await page.evaluate(() => {
     bottleneckCount: ops?.snapshot?.bottleneckTop?.length || 0,
     reasonCount: ops?.snapshot?.reasonTop?.length || 0,
     lastError: ops?.lastError || null,
+    hasDes: !!(ops && ops.des),
+    desTotal: ops?.des?.stats?.total || 0,
+    desPending: ops?.des?.pending ?? null,
   };
 });
 
 ok(info.panel, '运营面板已挂载');
-ok(info.src === '演示观测', '数据来源标注为演示观测', info.src);
+ok(info.src.includes('演示观测'), '数据来源标注为演示观测', info.src);
 ok(info.srcMode === 'demo', '数据来源 mode=demo');
 ok(info.tick > 0, '采样循环在推进', `tick=${info.tick}`);
 ok(info.hasSnapshot, '洞察快照可读');
 ok(info.bottleneckCount > 0, '至少一个瓶颈资源', `count=${info.bottleneckCount}`);
 ok(info.reasonCount > 0, '至少一条等待原因', `count=${info.reasonCount}`);
+ok(info.hasDes && info.desTotal > 0, 'DES 影子在运行', `total=${info.desTotal}`);
 ok(!info.lastError, '旁路入口无异常', info.lastError || '');
 
 const action = page.locator('#dt-ops-panel .dtops-action').first();
