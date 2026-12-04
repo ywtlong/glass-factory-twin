@@ -51,6 +51,71 @@ export const SIM = {
     FINISHED: 0, // 终态:成品不再自动流转
   },
 
+  // ③-b 节拍口径标注(IMP-04/05/06,2026-12-04):上面 stageDuration 里钢化 85 /
+  //     中空 24 / 夹胶 14 **全是 DEMO 演示压缩值**,本块只"说清口径",一个数值都不改
+  //     (改数值会打破既有 268 条守卫里的时序断言:中空 Σdwell 19.2 + 滑移 4.8 = 24
+  //     严格闭合、夹胶 2 加工站 Σdwell = 14 等)。厂商口径的换算逻辑在
+  //     src/simulation/tempo.js(纯逻辑、node 可测):resolveTemperTempo /
+  //     resolveIgTempo / resolveLamTempo —— 上层按档位(DEMO/VENDOR/MEASURED)取用。
+  tempoBasis: {
+    // 钢化:通过时间(passage)与炉节拍(cycle)是两个口径,不得合并。
+    TEMPERING: {
+      basis: 'DEMO',
+      value: 85,
+      unit: '秒/片(演示)',
+      meaning: '单片在炉内的通过时间(passage),不是连续炉节拍',
+      note: '链长 37.55m ÷ 段速 0.35m/s ≈ 107s,取 85s 保演示节奏;连续炉节拍另见 schedule.line 的 (typLen+gap)/speed ≈ 6.14s/片,两口径不得相加或互相替代。',
+      passThroughS: 85,
+      taktRef: 'schedule.line',
+      vendorRef: 'EQ-LG-A2436',
+      vendorBasis: '兰迪金钢Ⅱ A2436:22-24 炉/h(白玻 5mm、65% 装载);换算秒/片必须显式给出每炉片数 —— 按 3600×2440 装载与 1.8×2.4m 板派生 2 片/炉时 ≈78s/片,1 片/炉时 ≈157s/片。',
+      vendorCaution: '三家炉/h 不可横比:兰迪金钢Ⅱ=5mm 白玻 65% 装载;兰迪 LD-A 是另一炉型(15 炉/h,同为 5mm 白玻 65% 装载);北玻「炉次/h」=6mm 白玻全版单工位、单片≤2㎡。tempo.js 的 comparable() 会拒绝跨口径比较。',
+    },
+    // 中空:节拍随规格变化,大板必然慢;不接受"套一个小规格的固定秒数"。
+    INSULATING: {
+      basis: 'DEMO',
+      value: 24,
+      unit: '秒/件(演示)',
+      meaning: '整线 8 站位姿全程(Σdwell + 站间滑移),非单站节拍',
+      note: 'A2 第 5 轮时序化:Σdwell 19.2s + 滑移 0.6s×8 站 = 24.0s 严格闭合;真实全线 1.5~3 min,此处为演示压缩值。',
+      vendorRef: 'EQ-LISEC-VELOCITY-PLUS',
+      vendorBasis: 'LiSEC Velocity Plus 16 s/周期 是「双中空 900×600 + 热熔胶」小片条件的值;威利 LBW2500PD 传送 45 m/min、清洗 3~10 m/min。',
+      vendorRule: '秒/站 = (板长 + 站间距) ÷ 线速;缺线速或板长时 tempo.js 返回 null + reason,不回退固定秒数,也不得把 16s 套到 1.8×2.4m 大板。',
+    },
+    // 夹胶:本值**仅辊压段**(连续,秒级);高压釜是批次资源,见下方 autoclave。
+    LAMINATING: {
+      basis: 'DEMO',
+      value: 14,
+      unit: '秒/件(演示,仅辊压段)',
+      scope: '仅辊压段(连续,秒级):合片 → 真空辊压',
+      meaning: '辊压段过片节拍,不含高压釜批次时间',
+      note: '原 14s 把"辊压段(秒级)"与"高压釜(4~5h/釜)"两种工艺口径混装在一个数里;本值只保留辊压段,高压釜移到 autoclave(小时级、批次资源)。',
+      vendorRef: 'EQ-YT-AC-DN2650-6000',
+      autoclaveRef: 'autoclave',
+    },
+  },
+
+  // ③-c 夹胶高压釜(批次资源,IMP-06):独立于秒级 stageDuration,不得混入。
+  //     批次口径:日产能 = ⌊24 ÷ 釜时⌋ × 每釜片数,与辊压段 14s/片无关;
+  //     每釜片数取决于板规格与叠层数,由 tempo.js 的 resolveLamTempo 按釜内
+  //     有效尺寸派生(此处留 null = 未在本文件硬填,不是 0)。
+  autoclave: {
+    basis: 'VENDOR',
+    stage: '夹胶高压釜(批次,小时级)',
+    sourceEquipmentId: 'EQ-YT-AC-DN2650-6000',
+    cycleHours: 4.5, // 数据集 cycleTimeH="4-5"(h/釜),取中值;区间见 cycleHoursRange
+    cycleHoursRange: [4, 5],
+    capacityPerCycle: null, // 每釜片数:由釜内 6000×2440 装载 + 板规格 + 叠层数派生,不在此硬填
+    maxGlassMm: { length: 6000, width: 2440 },
+    designPressureMpa: 1.5,
+    operatingPressureMpa: 1.25,
+    designTempC: 150,
+    operatingTempC: 135,
+    installedPowerKw: 120,
+    confidence: 'medium', // 来源为中玻网产品页(行业媒体),不作合同口径
+    note: '釜时 4~5h 与辊压段 14s 是两个量级的物理过程,不可相加成一个秒数;换 DN3500×8000 时釜时 4~6h、每釜容量须重算。',
+  },
+
   // ④ 玻璃品种(名称 + 主题色 + 名义厚度;与 M3 T-033 原片堆场品种分色呼应:
   //    白玻 0xbfd8ea / 超白 0xd8ecf7 / 绿玻 0xa8c8a0 / 灰玻 0x8a95a3)
   glassTypes: [
@@ -536,6 +601,9 @@ export const SIM = {
     // 连续钢化炉节拍参数(片距 ÷ 链速):typLen 典型玻璃行进长、gap 片距(与
     // conveyor 段同语义)、speed 链速 —— 炉节拍 = (typLen+gap)/speed ≈ 6.14s/片
     // (连续产能;区别于通过时间 85s:一片从进炉到出炉的总时长)
+    // 口径(IMP-04):本节是**炉节拍**(cycle),stageDuration.TEMPERING 的 85s 是
+    // **通过时间**(passage),两者口径不同不可合并;厂商口径换算见
+    // tempo.js 的 resolveTemperTempo(VENDOR 档),档位标注见 SIM.tempoBasis。
     line: { typLen: 1.8, gap: 0.35, speed: 0.35 },
     // 演示订单模板(开场依次下发;items 每行 = 一种规格需求,按 2440×3660 套料)
     orders: [
@@ -599,14 +667,88 @@ export const SIM = {
         //   · 钢化炉:TOYOCC TPG3624 550kW / Easttec 630kW / SH-A1018 200kW → 模型 320 ✓(中型连续炉量级);
         //   · 单位电耗对照:钢化工序 2.61~3.2 kWh/m²、全工序钢化 3.63~4.39、中空 0.26~0.286、夹胶 2.789~3.27
         //     (佛山高明/三水/南海节能审查意见);模型全厂满载 ≈ 530kW 设备 + 88kW 基础,钢化占设备功率 60%(全厂能耗大户 ✓)。
-        待切割: 5, // 上片台/翻片机构(轻载)
-        切割: 25,  // CNC 切割机(龙门 + 刀头 + 吸盘)
-        磨边: 32,  // 四边磨边机(4 磨轮组 + 冷却水泵;A4 第 5 轮 60→32 对齐行业上限)
-        清洗: 30,  // 卧式清洗机(毛刷 + 风机)
+        // ══ IMP-07 厂商溯源(2026-12-04)══════════════════════════════════════════════
+        //   上一组对照是"行业报道量级",仍属二手口径;本轮把每个功率值接回**厂商装机容量
+        //   快照**(src/config/vendor-params.generated.js),复算入口
+        //   src/simulation/energy-model.js → equipmentPowerKw(品类)。
+        //   口径三条(不许"顺手修正"):
+        //     · kVA ≠ kW:kVA × 功率因数假设 cosφ=0.8(显式假设,非实测)折算后才可比较;
+        //     · 装机容量 = 铭牌上限 ≠ 实际运行功率,故模型值低于厂商下沿是**合理**的
+        //       (演示取"典型运行功率"而非"铭牌上限"),位置分位 0 不代表模型错;
+        //     · 字段缺失 = 无厂商依据 = null,**不是 0**。
+        //   位置分位 positionInRange ∈ [0,1]:模型值在该品类厂商区间中的位置
+        //   (低于下沿 → 0,高于上沿 → 1;区间退化(单条样本)时 0.5 且 relation 标明方向)。
+        //   数值一律**不改**(改动会打破 test-a4-constants / test-energy 的既有断言),
+        //   只补注释与 provenance 字段。
+        待切割: 5, // 上片台/翻片机构(轻载)[厂商:数据集无上片台装机容量记录 → 无厂商依据,位置 null;值保留为演示标定]
+        切割: 25,  // CNC 切割机(龙门 + 刀头 + 吸盘)[厂商:2 条 24 kVA → 19.2 kW(×0.8),区间 [19.2,19.2] 退化;模型 25 高于上沿 5.8 kW,位置 1.00(含掰片/打码共用母线,量级内)]
+        磨边: 32,  // 四边磨边机(4 磨轮组 + 冷却水泵;A4 第 5 轮 60→32 对齐行业上限)[厂商:磨边机 high 仅高力威 GSM22 107 kW(二手 VE 350 = 27 kW 系 low 置信度,禁止入模)→ 模型 32 低于下沿 75 kW,位置 0.00(铭牌上限 vs 典型运行功率)]
+        清洗: 30,  // 卧式清洗机(毛刷 + 风机)[厂商:清洗机仅 1 条(利奥达风刀式),未公布装机容量 → 无厂商依据,位置 null;值保留为演示标定]
         钢化: 320, // 连续钢化炉(发热丝 + 风机 + 风栅变频风机)—— 全厂能耗大户
+        //   [厂商溯源:钢化炉 41 条记录中 **40 条有装机容量**(21 条 kVA + 19 条 kW;仅 Glaston
+        //    RC350 未公布)。kVA 按 cosφ=0.8 折算后合并统计:min 400 / p25 640 / 中位 875 /
+        //    p75 1280 / max 5000 kW(high 置信度 38 条;2 条 low 不入模)。
+        //    → 模型 320 kW **低于厂商下沿 80 kW**(位置 0.00):演示取"典型连续运行功率",
+        //      铭牌上限含备用容量与同时系数未打折,故低于下沿属预期,不构成"偏离"。
+        //    → 参照:兰迪金钢Ⅱ A2436 = 800 kVA × 0.8 = 640 kW(位置 0.0522,区间内偏下沿);
+        //      北玻 TG-1S60 2000 kW(位置 0.3478)、AD1E80-GGT 5000 kW(上沿)。
         中空: 40,  // 中空线(立洗 + 合片压合 + 打胶机;行业 18~32,演示保留 40 判"偏大(演示)")
+        //   [厂商:中空线 high 置信度中公布装机的 2 条 —— 威利 LBW2500PD 37.5 kW / 威利封胶机 13 kW;
+        //    德佳 LBZ1800PF 25 kW 系 medium(需显式 opt-in,默认不入模)→ 区间 [13, 37.5];
+        //    模型 40 高于上沿 2.5 kW,位置 1.00(整数取整所致,量级内)]
         夹胶: 50,  // 夹胶线(洁净室 + 真空辊压即时功率;釜为批次工艺,装机另计)
+        //   [厂商:夹胶段只公布**高压釜**装机(远图 DN2000/2650/3500 = 55/120/188 kW,均 medium 置信度),
+        //    且釜是批次工艺、与辊压段即时功率**口径不可比** → 无高置信可比依据,位置 null;
+        //    50 kW 保留为演示标定的辊压段即时功率,釜电耗不计入本行(见 energy.intensity 夹胶区间)]
         成品: 0,
+      },
+      // ── 厂商溯源表(IMP-07,2026-12-04)─────────────────────────────────────────
+      //    每个键 = 工位名;数值由 src/simulation/energy-model.js 的 equipmentPowerKw(工位)
+      //    从厂商快照复算,scripts/test-energy-model.mjs 会**逐字段比对**(配置与模型不许漂移)。
+      //    · vendorRange:[min,max] 为厂商装机容量折算到 kW 后的区间;null = 无厂商依据(≠ 0);
+      //    · positionInRange:模型值在区间中的位置(0 下沿/低于下沿,1 上沿/高于上沿);
+      //    · relation:below / inside / above;gapKw:越界距离 kW(区间内为 0);
+      //    · sampleCount:该品类**有装机容量且过置信度门槛**的记录数(不等于该品类总记录数);
+      //    · sourceType:取样记录的主要来源等级;basisNote:一句话判读(为什么高/低是合理的)。
+      provenance: {
+        待切割: {
+          vendorRange: null, positionInRange: null, relation: null, gapKw: null, sampleCount: 0,
+          sourceType: null, basisNote: '数据集无上片台/翻片机构装机容量记录 → 无厂商依据(缺失 ≠ 0)',
+        },
+        切割: {
+          vendorRange: [19.2, 19.2], positionInRange: 1, relation: 'above', gapKw: 5.8, sampleCount: 2,
+          median: 19.2, sourceType: '厂商官网',
+          basisNote: '保特罗 363 EVO / 363 EVO Jumbo 各 24 kVA ×cosφ0.8=19.2 kW;模型 25 kW 高于上沿(含掰片台/激光打码共用母线)',
+        },
+        磨边: {
+          vendorRange: [107, 107], positionInRange: 0, relation: 'below', gapKw: 75, sampleCount: 1,
+          median: 107, sourceType: '厂商官网',
+          basisNote: '高力威 GSM22 107 kW(high);二手 VE 350 27 kW 为 low 置信度禁止入模;模型 32 kW 低于铭牌上限',
+        },
+        清洗: {
+          vendorRange: null, positionInRange: null, relation: null, gapKw: null, sampleCount: 0,
+          sourceType: null, basisNote: '清洗机仅 1 条记录且未公布装机容量 → 无厂商依据(缺失 ≠ 0)',
+        },
+        钢化: {
+          vendorRange: [400, 5000], positionInRange: 0, relation: 'below', gapKw: 80, sampleCount: 38,
+          median: 875, p25: 640, p75: 1280, sourceType: '厂商官网/厂商样本 PDF',
+          basisNote: '41 条记录中 40 条有装机容量(21 kVA / 19 kW,统一 ×cosφ0.8),38 条过 high 门槛;'
+            + '模型 320 kW 低于下沿 80 kW,对应"典型连续运行功率"而非铭牌上限;兰迪 A2436 640 kW 位置 0.0522',
+        },
+        中空: {
+          vendorRange: [13, 37.5], positionInRange: 1, relation: 'above', gapKw: 2.5, sampleCount: 2,
+          median: 25.25, sourceType: '厂商官网',
+          basisNote: '威利 LBW2500PD 37.5 / 封胶机 13 kW(high);德佳 25 kW 为 medium 默认不入模;模型 40 kW 略高于上沿',
+        },
+        夹胶: {
+          vendorRange: null, positionInRange: null, relation: null, gapKw: null, sampleCount: 0,
+          sourceType: '行业媒体产品页(medium)',
+          basisNote: '仅高压釜 55~188 kW 且为 medium、批次工艺口径不可比 → 无高置信可比依据;50 kW 为辊压段即时功率',
+        },
+        成品: {
+          vendorRange: null, positionInRange: null, relation: null, gapKw: null, sampleCount: 0,
+          sourceType: null, basisNote: '成品区无工艺设备(输送/理片),不参与能耗模型',
+        },
       },
     },
     // ③ 可用性(A):**由实际生产连续性驱动**(A4/真实性改进 2026-09-29)——
@@ -782,7 +924,15 @@ export const SIM = {
       //     ÷ 425 m²/h = 2.82 kWh/m²,同量级互证);
       //   · 模型钢化炉装机 320 kW(SIM.kpi.energy.equip['钢化'],A4 第 5 轮已标定)
       //     → 真实产能 = 320 ÷ 2.65 ≈ 120.8 m²/h(钢化是全线必经工序,即全厂产能上限)。
-      temperKwhPerM2: 2.65, // 钢化工序铭牌单位电耗中值(2.5~2.8)
+      // IMP-07/08(2026-12-04)补:上式的"铭牌 2.5~2.8"是**二手汇总**口径(多家系列名并列,
+      //   未逐条回到 PDF 页码),来源等级 = B(厂商样本转述)。本轮在厂商快照里找到**可直接
+      //   复算**的独立证据(装机 kW ÷ 公布 m²/h),用于交叉校验而非替换:
+      //     · 北玻 GX1G26-60:5800 kW ÷ 1640 m²/h = 3.54(÷1500 = 3.87)kWh/m²;
+      //     · 北玻 GX1G26-42:4300 kW ÷ 1100 m²/h = 3.91(÷1000 = 4.30)kWh/m²。
+      //   两炉为光伏 2.5/3.2 mm 连续生产,**含全线电耗**,故高于 2.65 的"纯钢化铭牌值";
+      //   二者口径不同(单机上下限 vs 全线均值),不互相否证 —— 但可作为 industryRange
+      //   [3.63,4.39] 的**厂商侧独立佐证**(3.54~4.30 与之重叠)。
+      temperKwhPerM2: 2.65, // 钢化工序铭牌单位电耗中值(2.5~2.8);来源等级 B(厂商样本转述)
       // 演示时间压缩比 = 演示实测产出速率 ÷ 真实产出速率
       //   · 演示实测 2,199 m²/h(1 h 长跑探针:平均功率 474 kW,完工 510 件);
       //   · 真实 120.8 m²/h(上式)→ 压缩比 ≈ 18.2,即**演示 1 秒 ≈ 真实 18 秒**。
@@ -793,6 +943,31 @@ export const SIM = {
       industryRange: [3.63, 4.39],
       // 演示口径(折算前)的期望区间,用于守卫"演示节奏不被悄悄改变"
       demoRange: [0.13, 0.32],
+      // ── 口径溯源(IMP-08,2026-12-04)──────────────────────────────────────────
+      //    为什么两个口径必须同时存在:单位电耗是**比值型指标**(分子按时间积分、分母按片数计),
+      //    演示把投料节奏压缩近 20 倍 → 演示口径 0.22 与行业 3.63~4.39 差一个数量级是**口径
+      //    失真**而非模型错;只有"演示口径 × demoTimeScale"才可与行业对标。因此:
+      //      · demo 口径留在 demoRange 内 = 演示节奏未被悄悄改变(反向守卫);
+      //      · real 口径落在 industryRange 内 = 与行业真值可比(正向对标);
+      //      · 两条都由 src/simulation/energy-model.js → energyPerM2() 同时返回,
+      //        统一入口避免"面板自己乘一个系数"这类不可复算的旁路。
+      basis: {
+        // 真实产能的派生式(**独立派生**,不由能耗反推,防循环论证):
+        //   equip['钢化'] 320 kW ÷ temperKwhPerM2 2.65 = 120.8 m²/h(钢化为全线必经工序 → 全厂上限)
+        realCapacityM2PerH: 120.8,
+        realCapacityFormula: "SIM.kpi.energy.equip['钢化'] ÷ temperKwhPerM2",
+        // 演示时间压缩比来源:1 h 长跑探针(平均功率 474 kW、完工 510 件 → 2199 m²/h)÷ 120.8
+        //   ≈ 18.2;该系数**只**用于把演示口径折算到真实口径,不改累计耗电语义。
+        demoTimeScaleSource: '1h 长跑探针 2199 m²/h ÷ 真实 120.8 m²/h ≈ 18.2',
+        industryRangeSource: '佛山高明/三水/南海节能审查意见(全工序钢化成品)',
+        // 厂商侧可复算证据(北玻光伏连续炉:装机 kW ÷ 公布 m²/h),与 industryRange 重叠
+        vendorCrossCheck: [
+          { equipmentId: 'EQ-NG-GX1G26-60', kw: 5800, m2PerH: [1640, 1500], kwhPerM2: [3.537, 3.867] },
+          { equipmentId: 'EQ-NG-GX1G26-42', kw: 4300, m2PerH: [1100, 1000], kwhPerM2: [3.909, 4.3] },
+        ],
+        sourceGrade: 'B(厂商样本转述 + 节能审查意见;未见现场实测电表数据)',
+        note: '有 MEASURED 实测数据前,本节所有数值均为"演示标定/二手汇总",不得表述为实测值',
+      },
     },
   },
 

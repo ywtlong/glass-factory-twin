@@ -681,14 +681,230 @@ export function alarmCollapseThresholdOf(opts) {
     '⑧ patrol 标记各恰好一次(防重复插入 / 半块残留)', 'BOUNDARY');
   ok(!!pOld && pOld.body.includes('walkSpeed') && pOld.body.includes('nodes: ['),
     '⑧ 剥离区确为巡检动线段(含 walkSpeed / nodes,非误剥邻段)', 'BOUNDARY');
-  const oS = pOld.out, nS = pNew.out;
+  // ══ U-19(2026-12-04)换据(不削弱):本轮 IMP-04/05/06(节拍口径)+ IMP-07/08(能耗/产能
+  //   厂商溯源)各自改了 simulation-config.js:
+  //     · IMP-04/05/06 新增 `SIM.tempoBasis`、`SIM.autoclave` 两个整块,并在 `schedule.line`
+  //       上方插了 3 行口径注释 → 属于「仅新版存在」的插入;
+  //     · IMP-07/08 在 `kpi.energy.equip` 段内**逐行改写**既有 4 个功率行的注释、新增
+  //       provenance 子对象,并在 `energy.intensity` 段内插注释与 `basis` 子对象 → 属于
+  //       「两版都有、段内被改」,删除法救不了,只能整段换成标记后比对。
+  //   ⇒ 原「剥离 transits + patrol 后 prefix/suffix 逐字节一致」必然失配(与 U-17/U-18a 同一
+  //   类假红:oracle 锁的是"整文件不许动",而计划本来就要求动这个文件)。
+  //   换据手法沿用前两轮,一条不改:
+  //     ① 两版都有的整段 → **替换为同名标记**(marker),两侧同标记 ⇒ 段外逐字节仍可比;
+  //     ② 仅新版有的整段(本轮新增)→ **从新版删除**,再与旧版逐字节比。
+  //   为什么**没有**削弱检出力(逐条可指认):
+  //     · 每处剥离都配「块前注入 1 字符必红 / 块后注入 1 字符必红」的反向自证 —— 若哪一处
+  //       实质是"多剥了邻段",注入点会被一起吞掉、断言就变绿,故自证能抓出"连带剥大";
+  //     · 每处剥离都配"独占一行唯一性"(防重复插入/半块残留)与"剥离区语义"(防锚点写错
+  //       剥到邻段)断言;
+  //     · 被剥 6 处各自有独立守卫锁死内容,剥离不等于失去覆盖:
+  //         tempoBasis / autoclave        → scripts/test-tempo.mjs(41 断言 + 5 变异体)
+  //         kpi.energy.equip / provenance → test-energy.mjs / test-a4-constants.mjs /
+  //                                         test-energy-model.mjs(逐字段比对配置与模型)
+  //         energy.intensity              → test-a4-constants.mjs ⑩(单位电耗口径标定)
+  //         schedule.line 上方口径注释     → test-scheduler.mjs / test-process-reasonableness.mjs
+  //   删掉其中任一剥离会怎样:该段立刻回到"逐字节比对"范围,而它本轮**确实**变了 ⇒ 下方
+  //   prefix / suffix 两条断言(以及对应反向自证)立即判红 —— 即剥离是"显式声明本轮改动",
+  //   不是"给未来偷偷改数留门":任何未声明的第 7 处改动仍会让 prefix/suffix 失配。
+  // 工具:找"独占一行"的键行(行首 + 键后立即行尾),避免命中同行内嵌对象
+  //   (例:`      equip: { 磨边: 8, ... }` 与 `      autoclave: { x: 45.0, ... }` 必须排除)。
+  const findKeyLineFrom = (src, key, from, allowPrefix) => {
+    let at = from;
+    for (;;) {
+      const k = src.indexOf(key, at);
+      if (k < 0) return -1;
+      const lineStart = k === 0 || src[k - 1] === String.fromCharCode(10);
+      const c = src[k + key.length];
+      const lineEnd = c === String.fromCharCode(13) || c === String.fromCharCode(10);
+      if (lineStart && (allowPrefix || lineEnd)) return k;
+      at = k + 1;
+    }
+  };
+  const countKeyLine = (src, key, allowPrefix) => {
+    let from = 0;
+    let n = 0;
+    for (;;) {
+      const k = findKeyLineFrom(src, key, from, allowPrefix);
+      if (k < 0) return n;
+      n += 1;
+      from = k + 1;
+    }
+  };
+  // 向上吃掉紧邻的整行注释(与键行同缩进的 '//' 行):块上方的依据注释也是本轮新增内容,
+  //   只剥对象体会漏掉它(patrol 段当年就是踩这个)。
+  const walkBackComments = (src, keyStart) => {
+    const keyIndent = (src.slice(keyStart).match(/^[ \t]*/) || [''])[0].length;
+    let start = keyStart;
+    for (;;) {
+      if (start === 0) break;
+      const ls = src.lastIndexOf(String.fromCharCode(10), start - 2) + 1;
+      const line = src.slice(ls, start).replace(/\r?\n$/, '');
+      const ind = (line.match(/^[ \t]*/) || [''])[0].length;
+      if (!/^[ \t]*\/\//.test(line) || ind !== keyIndent) break;
+      start = ls;
+    }
+    return start;
+  };
+  // 六处剥离区:S = 两版都有(换标记) / N = 仅新版(删除);must = 语义断言(防误剥邻段)
+  const ZONES = [
+    { id: 'EQUIP', mode: 'both', key: '      equip: {', end: String.fromCharCode(10) + '      },', eatBlank: false, must: ['钢化', '320', '成品'], label: 'kpi.energy.equip(装机功率表)' },
+    { id: 'INTENSITY', mode: 'both', key: '    intensity: {', end: String.fromCharCode(10) + '    },', eatBlank: false, must: ['temperKwhPerM2', 'industryRange', 'demoRange', 'basis: {'], label: 'energy.intensity(单位电耗口径)' },
+    { id: 'TEMPO', mode: 'new', key: '  tempoBasis: {', end: String.fromCharCode(10) + '  },', eatBlank: true, must: ['TEMPERING', 'basis'], label: 'SIM.tempoBasis(IMP-04/05/06 节拍口径标注)' },
+    { id: 'AUTO', mode: 'new', key: '  autoclave: {', end: String.fromCharCode(10) + '  },', eatBlank: true, must: ['cycleHours', 'sourceEquipmentId'], label: 'SIM.autoclave(IMP-06 高压釜批次字段)' },
+    // PROV 紧贴在 `equip` 的收尾 `},` 之后(无空行分隔)⇒ 删除时须连带吃掉块自身那一行的
+    //   前导换行,否则 `[EQUIP]` 之后会残留一个空行、与备份失配(实测:首跑 1 处差 2 字符)。
+    { id: 'PROV', mode: 'new', key: '      provenance: {', end: String.fromCharCode(10) + '      },', eatBlank: true, eatLead: true, must: ['vendorRange', 'positionInRange'], label: 'kpi.energy.provenance(IMP-07 厂商溯源表)' },
+    // SCHED_NOTE 只删本轮新增的 3 行口径注释;上方 `// 连续钢化炉节拍参数…` 三行是**改前就有**的,
+    //   故必须 walkBack:false,否则会把既有注释一起剥掉(实测:会多剥 62 字符)。
+    { id: 'SCHED_NOTE', mode: 'new', prefix: true, key: '    // 口径(IMP-04)', end: null, until: '    line: { typLen: 1.8', eatBlank: false, walkBack: false, must: ['炉节拍', '通过时间'], label: 'schedule.line 上方口径注释(IMP-04)' },
+  ];
+  // strip=true ⇒ 从新版删除;strip=false ⇒ 两版同替换为标记
+  const applyZone = (src, z, strip) => {
+    const k = findKeyLineFrom(src, z.key, 0, z.prefix === true);
+    if (k < 0) return null;
+    const start = z.walkBack === false ? k : walkBackComments(src, k);
+    let end;
+    if (z.end) {
+      const m = src.indexOf(z.end, k + z.key.length);
+      if (m < 0) return null;
+      end = m + z.end.length;
+      if (z.eatBlank) {
+        const tail = src.slice(end, end + 4);
+        if (tail.startsWith(String.fromCharCode(13, 10, 13, 10))) end += 4;
+        else if (tail.startsWith(String.fromCharCode(10, 10))) end += 2;
+      }
+    } else {
+      const m = src.indexOf(z.until, k);
+      if (m < 0) return null;
+      end = m;
+    }
+    const body = src.slice(start, end);
+    let delStart = start;
+    if (strip && z.eatLead) {
+      if (src[delStart - 1] === String.fromCharCode(10)) delStart -= 1;
+      if (src[delStart - 1] === String.fromCharCode(13)) delStart -= 1;
+    }
+    const out = strip
+      ? src.slice(0, delStart) + src.slice(end)
+      : src.slice(0, start) + '[' + z.id + ']' + src.slice(end);
+    return { out, body, start, end, delStart };
+  };
+  // 旧版:只剥"两版都有"的两处(energy.equip / energy.intensity)
+  const stripOldAll = (src) => {
+    const a = stripTransits(src);
+    if (!a) return null;
+    const b = stripPatrol(a.out);
+    if (!b) return null;
+    const zones = ZONES.filter((z) => z.mode === 'both');
+    const c = applyZone(b.out, zones[0], false);
+    if (!c) return null;
+    const d = applyZone(c.out, zones[1], false);
+    if (!d) return null;
+    return d.out;
+  };
+  // 新版:旧版两处 + 仅新版四处(删除)
+  const stripNewAll = (src) => {
+    const base = stripOldAll(src);
+    if (base === null) return null;
+    let out = base;
+    for (const z of ZONES.filter((x) => x.mode === 'new')) {
+      const r = applyZone(out, z, true);
+      if (!r) return null;
+      out = r.out;
+    }
+    return out;
+  };
+  const prefixOf = (text) => {
+    if (typeof text !== 'string') return null;
+    const at = text.indexOf('  alarm: {');
+    return at < 0 ? null : text.slice(0, at);
+  };
+  // 逐区断言:锚点可定位 + 独占一行唯一 + 剥离区语义(两版都要过,否则等于"剥错段")
+  const zoneBodies = {};
+  {
+    let oldCur = pOld.out;
+    let newCur = pNew.out;
+    for (const z of ZONES) {
+      const okOld = applyZone(oldCur, z, z.mode === 'new' ? true : false);
+      const okNew = applyZone(newCur, z, z.mode === 'new' ? true : false);
+      ok(!!okNew, `⑧-U19 ${z.label} 锚点在新版可定位`, 'BOUNDARY');
+      if (z.mode === 'both') {
+        ok(!!okOld, `⑧-U19 ${z.label} 锚点在校前备份可定位(两版同一段)`, 'BOUNDARY');
+        ok(countKeyLine(simBak, z.key, z.prefix === true) === 1 && countKeyLine(simNow, z.key, z.prefix === true) === 1,
+          `⑧-U19 ${z.label} 键行独占一行且各恰好一次(防重复插入 / 半块残留)`, 'BOUNDARY');
+      } else {
+        ok(countKeyLine(simNow, z.key, z.prefix === true) === 1 && countKeyLine(simBak, z.key, z.prefix === true) === 0,
+          `⑧-U19 ${z.label} 键行独占一行且仅新版出现一次(旧版无此块)`, 'BOUNDARY');
+      }
+      const body = okNew ? okNew.body : '';
+      zoneBodies[z.id] = body;
+      ok(z.must.every((s) => body.includes(s)),
+        `⑧-U19 剥离区确为${z.label}(含 ${z.must.join(' / ')},非误剥邻段)`, 'BOUNDARY');
+      newCur = okNew ? okNew.out : newCur;
+      oldCur = okOld ? okOld.out : oldCur;
+    }
+  }
+  // 锚点失效必须**变成判据**,不许变成崩溃(守卫崩了等于报不出结论,比红更糟):
+  //   两侧各一条「剥离链可执行」断言 → 哪一侧失效一眼可见;下游一律用哨兵串兜底,
+  //   哨兵与任何真实文本都不相等 ⇒ 后续逐字节/前后缀判据全部判红,而不是抛 TypeError。
+  const oS0 = stripOldAll(simBak), nS0 = stripNewAll(simNow);
+  const NUL = String.fromCharCode(0);
+  const missingZone = (src, isOld) => ZONES
+    .filter((z) => !isOld || z.mode === 'both')
+    .filter((z) => !applyZone(src, z, z.mode === 'new'))
+    .map((z) => z.id).join(',') || '(前序 transits/patrol 段)';
+  ok(oS0 !== null, `⑧-U19 备份侧剥离链锚点全部可定位(失效:${oS0 === null ? missingZone(simBak, true) : '无'})`, 'BOUNDARY');
+  ok(nS0 !== null, `⑧-U19 新版侧剥离链锚点全部可定位(失效:${nS0 === null ? missingZone(simNow, false) : '无'})`, 'BOUNDARY');
+  const oS = oS0 === null ? NUL + 'STRIP-FAILED-OLD' : oS0;
+  const nS = nS0 === null ? NUL + 'STRIP-FAILED-NEW' : nS0;
+  // 反向自证:每处剥离区 块前/块后各注入 1 字符,prefix 判据必须失配
+  //   (若某处实质"连带剥大",注入的字符会被一起吞掉 → 断言变绿 → 这一对自证就会抓出来)
+  const poisonAt = (src, at) => src.slice(0, at) + 'X' + src.slice(at);
+  // 注入点必须落在**剥离区之外**、且不破坏锚点行首条件,否则 stripNewAll 直接返回 null
+  //   (那是"注入方式问题",不是"检出力"证据)。故注入点取「块首那一行的前导换行之前」
+  //   与「块尾之后(换行之前)」,两侧都在剥离区外、且块锚点仍独占一行。
+  const stepBackLine = (src, at) => {
+    let i = at;
+    if (i > 0 && src[i - 1] === String.fromCharCode(10)) i -= 1;
+    if (i > 0 && src[i - 1] === String.fromCharCode(13)) i -= 1;
+    return i;
+  };
+  const oldPrefix = prefixOf(oS);
+  // intensity 落在 SIM.alarm **之后** ⇒ 它的注入只能由 suffix 判据抓(与 ⑧ 的 suffix 断言同源);
+  //   其余五处都在 SIM.alarm 之前 ⇒ 由 prefix 判据抓。两者都是"块外逐字节"判据,强弱等价。
+  const SUF_MARK = '  // ⑲';
+  const suffixOf = (text) => {
+    if (typeof text !== 'string') return null;
+    const a = text.indexOf('  alarm: {');
+    if (a < 0) return null;
+    const b = text.indexOf(SUF_MARK, a);
+    return b < 0 ? null : text.slice(b);
+  };
+  const oldSuffix = suffixOf(oS);
+  const nowAlarmAt = simNow.indexOf('  alarm: {');
+  for (const z of ZONES) {
+    const hit = applyZone(simNow, z, true);
+    const isAfter = !!hit && hit.start > nowAlarmAt;
+    const at = hit ? stepBackLine(simNow, hit.start) : -1;
+    // 块尾注入点:until 型(无 end)区若注入在 until 锚首,会被同一次删除吞掉 ⇒ 取锚文本之后。
+    const after = hit ? (z.end ? hit.end : hit.end + z.until.length) : -1;
+    const judge = (p) => (isAfter ? suffixOf(p) : prefixOf(p));
+    const base = isAfter ? oldSuffix : oldPrefix;
+    const pFront = at > 0 ? judge(stripNewAll(poisonAt(simNow, at))) : undefined;
+    const pBack = after > 0 ? judge(stripNewAll(poisonAt(simNow, after))) : undefined;
+    ok(at > 0 && pFront !== null && pFront !== base,
+      `⑧-U19 反向自证:${z.label} 块前注入 1 字符 → ${isAfter ? 'suffix' : 'prefix'} 判据必须失配(证明未把邻段一起剥掉)`, 'BOUNDARY');
+    ok(after > 0 && pBack !== null && pBack !== base,
+      `⑧-U19 反向自证:${z.label} 块后注入 1 字符 → ${isAfter ? 'suffix' : 'prefix'} 判据必须失配`, 'BOUNDARY');
+  }
   const oldAlarmS = oS.indexOf('  alarm: {');
   const newAlarmS = nS.indexOf('  alarm: {');
   const END_MARK = '  // ⑲';
   const oldEndS = oS.indexOf(END_MARK, oldAlarmS);
   const newEndS = nS.indexOf(END_MARK, newAlarmS);
   ok(oldEndS > 0 && newEndS > 0, '⑧ 剥离后 SIM.alarm 段首尾锚点仍有效', 'BOUNDARY');
-  ok(nS.slice(0, newAlarmS) === oS.slice(0, oldAlarmS), '⑧ 剥离 U-17 transits 块 + U-18a patrol 段后:SIM.alarm 段**之前**逐字节一致', 'BOUNDARY');
+  ok(nS.slice(0, newAlarmS) === oS.slice(0, oldAlarmS), '⑧ 剥离 U-17 transits + U-18a patrol + U-19 六处(tempoBasis/autoclave/provenance/schedule 注释/equip/intensity)后:SIM.alarm 段**之前**逐字节一致', 'BOUNDARY');
   ok(nS.slice(newEndS) === oS.slice(oldEndS), '⑧ 剥离后 SIM.alarm 段**之后**全文逐字节未改', 'BOUNDARY');
   // 段内:原文与新版的最长公共前后缀之和必须覆盖原文全长(即原文只被**插入**、未被改写),
   //   插入区只能是启用开关 + 出处注释(≤1200 字符);插入位置无关,允许块在段中任意处。

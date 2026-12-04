@@ -357,3 +357,54 @@ export const describeSourceLevel = (mode) => {
   const level = LEVEL_BY_ID.get(mode.trim().toUpperCase());
   return level === null || level === undefined ? null : level.label;
 };
+
+// ---------------------------------------------------------------------------
+// IMP-03 追加：参数口径（basis）与数据来源等级（SOURCE_LEVELS）的显式映射
+// ---------------------------------------------------------------------------
+// 分工（务必分清，两者正交，不要合并）：
+//   · src/config/param-basis.js 的 basis 回答"这个数从哪来"：DEMO / VENDOR / MEASURED；
+//   · 本文件的 SOURCE_LEVELS 回答"这个数有多可信"：DEMO / FITTED / MEASURED / LIVE。
+//   VENDOR 是"厂商样本推算"，属拟合性质但不是现场拟合，所以映射到 FITTED，
+//   但**不等于** FITTED——不要因为映射相同就把两者当成一回事，也不要因此往
+//   SOURCE_LEVELS 里新增一个 VENDOR 等级（那会篡改"可信度"的语义与 rank 序）。
+// 映射表本身在 param-basis.js 里（basisToSourceLevelMap），此处只做"取等级元数据"，
+// 保证只有一处事实源。
+import { basisLabel, basisToSourceLevelMap } from '../config/param-basis.js';
+
+// 口径 → 等级元数据（{id, rank, label, badge, baseConfidence, tone, description}）。
+// 无法识别的口径返回 null，让调用方走 fail-closed，而不是默认成某个等级。
+export const basisToSourceLevel = (basis) => {
+  if (typeof basis !== 'string') return null;
+  const key = basis.trim().toUpperCase();
+  const levelId = basisToSourceLevelMap[key];
+  if (!levelId) return null;
+  const level = LEVEL_BY_ID.get(levelId);
+  return level === null || level === undefined ? null : level;
+};
+
+// 便捷版：只要中文等级名（如 VENDOR → "拟合数据"），供图例复用。
+export const describeBasisAsSourceLevel = (basis) => {
+  const level = basisToSourceLevel(basis);
+  return level === null ? null : level.label;
+};
+
+// 把"标签结果 + 口径"合起来回答"这条数据对外能不能说"：
+// 先看等级（labelDataSource 的 external.allowed），再叠加口径约束——
+// DEMO 口径永远不可对外；VENDOR 口径必须同时标注"厂商样本"与换算基数。
+export const resolveBasisDisclosure = (label, basis) => {
+  const level = basisToSourceLevel(basis);
+  if (level === null) {
+    return { level: null, allowed: false, disclosure: '口径无法识别，按不可对外处理' };
+  }
+  const labelAllowed = label && label.external ? label.external.allowed === true : false;
+  const basisAllows = level.id !== 'DEMO';
+  const allowed = labelAllowed && basisAllows;
+  const parts = [];
+  if (label && label.disclosure) parts.push(label.disclosure);
+  // 口径标签取 param-basis 的中文名（如「厂商样本口径」），等级名另列，避免两者混称。
+  parts.push(`参数口径：${basisLabel(basis) || '无法识别'}（数据来源等级：${level.label}）`);
+  if (!allowed) {
+    parts.push(basisAllows ? '可信度不足，不得对外展示' : '演示口径不得对外展示');
+  }
+  return { level, allowed, disclosure: parts.join('，') };
+};
