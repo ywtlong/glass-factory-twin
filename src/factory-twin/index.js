@@ -33,3 +33,19 @@ export {
   resourcesFromIds,
   createResourceManager,
 } from './resources.js';
+
+export {
+  EVENT_SCHEMA_VERSION,
+  DEFAULT_MAX_EVENTS,
+  EVENT_QUANTITY_UNITS,
+  DEFAULT_VOLATILE_FIELDS,
+  EVENT_FIELDS,
+  EVENT_LOG_ERRORS,
+  canonicalJson,
+  canonicalEvent,
+  hashHex128,
+  eventDigest,
+  validateEvent,
+  createEventLog,
+  eventLogFromJSON,
+} from './event-log.js';
