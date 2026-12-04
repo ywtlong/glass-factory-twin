@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-04 23:30 · U-20 第 3 批：浮动面板布局收口（压 dock / 溢视口 / 自动摘要）
+
+> **当前指针（2026-12-04 23:30 更新）**：上一批接线完成后四个浮动面板首次同时在真机上出现，`probe-panel-layout` 三视口一次抓到**两处真实布局缺陷**：① `dt-ops-panel` 的 `bottom` 写死 72px，而 `#bottomdock` 顶边在 1440×810 实测 634、面板底边 738 ⇒ **压住 dock 104px**（z-index 24 > dock 4，dock 按钮点不到），三视口同病；② 1280×720 下 `cap-panel` 顶部 **y=−4 溢出视口上沿**。根因不是数值微调：720p 垂直空间**根本放不下**四个面板（dt-ops 底边 126 + 高 310 ⇒ cap 需 bottom≈456，而展开要 278px ⇒ top 为负）。**修法** = 承认容量约束：`bottom` 统一改 `calc(var(--dock-h,160px) + 16px)`（与 `#leftrail/#rightrail` 同一套算法，dock 高度由 `layout-shell.js` 实测写入）；小视口把产能面板**收成摘要条**（`.cap-compact`：头部含两档口径标签 + 一行瓶颈真值，正文/页脚/口径条一起让位）。**收起判据用实测固定带高度** `headH + footH + BODY_MIN_H`，不写常数 —— 改文案后阈值自动跟着走。
+
+> **这一天我在同一个判据上错了三次，三次都是「判据口径」而不是代码**：① 纯常数 `avail < MIN_RENDER_H + 60` 把 204 判为「装得下」，可展开要 278px、根节点 `overflow:hidden` ⇒ 页脚 106px 被**静默截断**，而布局探针只看「不溢视口/不重叠」照样全绿；② 改用「实测展开高度」后却在 **compact 态**下测量（`.cap-compact` 把 body/foot/scope 全 `display:none`）⇒ 量到摘要条 68px，把阈值写塌成 68 ⇒ 1440×810 反而被错收，这是典型**自指**；③ `resize` 只重画 canvas 不重算 bottom/收起态 ⇒ 窗口拉高后面板卡在摘要态。**最终判据形态**：页脚 `flex:0 0 auto` 常驻 + 只有 `.cap-body` 内部滚动，于是「内容略高」只多一条滚动条（披露与结论都在），只有「头部+常驻页脚+一行数据」都放不下才收成摘要条。
+
+> **验证**：`test:all` **284/284**（新增 `test-cap-compact` 27 断言 + `test-cap-compact-mutants` **7 变异体 7/7 全杀 + 逐字节还原**）；六个真机探针全绿 **42+25+56+47+36+27 = 233**（`probe-panel-layout` 三视口 42/0、新增 `probe-cap-compact` 两界 25/0、`probe-capacity-live` 56/0、`probe-selection-live` 47/0、`probe-drift-live` 36/0、`probe-ig-tempo-live` 27/0）；build 1,459,400 B `index-CBpiIuD4.js`；截图取证 1440×810 完整展开 / 1280×720 摘要条。**未做（不得冒充完成）**：线上重新发布、MEASURED 实采、5 人盲评 / 真人任务 / 真实扫描资产；`FINAL-REPORT.md` 仍 **fail**（4 类阻断）。
+
 ## 2026-12-04 22:40 · U-20 第 2 批：三个孤岛接线 + MEASURED 采集骨架（4 agent 并行）
 
 > **当前指针（2026-12-04 22:40 更新）**：上一个 commit 之后仍有 5 个模块在 `src/` 内零产品侧引用（`capacity`/`selection`/`selection-panel`/`vendor-drift` 全 0）。本轮 4 个 agent 并行把三个孤岛全部接到旁路入口，并补齐 MEASURED 采集骨架。**结果（独立复跑，非 agent 自述）**：`test:all` **282/282**、四新守卫 `test-selection-wired` **63/0** + `test-drift-wired` **98/0** + `test-capacity-wired` **86/0** + `test-measured-intake` **111/0**（合计 **358** 条新断言）、四真机探针 **47/32/49/27 = 155/0**、build **263 模块** `index-CBpa2uGf.js` 1,455,917 B。孤岛现状：`capacity` 0→1、`selection` 0→1、`selection-panel` 0→1、`vendor-drift` 0→2。**两个必须记住的教训**：① 三个 agent 分别往 `index.html` 加入口行，`cap-boot` 被重复引入（:26/:34），已收敛并在三条守卫各加唯一性断言；② 我用 `git checkout index.html` 清理临时改动，把未提交的真实修改一并还原了 —— 已手工恢复并核验 5 个入口各 1 次，**临时清理一律走副本，禁止对已修改的工作区文件用 checkout**。**性能未回归**：交替 3 次采样，对照（上轮 dist）中位 **20.9s** vs 当前 **14.7s**，区间完全重叠（15~23s）；单次测到的 39s 是本机软件渲染噪声（0.5~0.6 fps），据此把 `probe-ig-tempo-live` 的就绪超时 90s→180s（**放宽的是等待上限，判据强度不变**）。**登记未修**：`equipment-profile` 仍 0 引用，且 `capacity.js` 把同一套产能换算**又实现了一遍并丢掉前提**（`EQ-LG-A2436` 实测：profile 侧保留 `白玻5mm/65%装载` + Low-E 备选，capacity 侧只剩 `{22,24}`）⇒ 登记 **F-27**（P2，优先级低于 F-26）。**未做**：线上重新发布、MEASURED 实采（`MEASURED_DATASET` 仍为空数组，守卫锁死）、5 人盲评/真人任务/真实扫描资产；`FINAL-REPORT.md` 仍 fail。
