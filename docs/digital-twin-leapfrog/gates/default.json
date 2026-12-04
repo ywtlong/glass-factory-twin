@@ -59,12 +59,17 @@
     },
     {
       "id": "G8-artifact",
-      "command": "git",
-      "args": ["status", "--porcelain=v1", "--", "dist"],
-      "timeoutMs": 60000,
+      "command": "node",
+      "args": ["scripts/dt-artifact-manifest.mjs"],
+      "timeoutMs": 120000,
       "required": false,
-      "artifactGlobs": ["docs/digital-twin-leapfrog/evidence/*/artifacts/manifest.json"],
-      "notes": "制品闸门占位：DT-007 实现 dist 全文件哈希与 HTML 引用校验后，把 command 换成 node scripts/dt-artifact-manifest.mjs 并转 required=true。"
+      "skip": true,
+      "skipReason": "需要先 npm run build 产出 dist；无 dist 时脚本退出码 2，属前置条件缺失而非制品缺陷，故默认跳过。",
+      "artifactGlobs": [
+        "dist-manifest.json",
+        "docs/digital-twin-leapfrog/evidence/*/artifacts/manifest.json"
+      ],
+      "notes": "制品闸门：DT-007 已实现 dist 全文件哈希与 HTML 引用校验（缺引用退出码 1）。发布前置条件具备后可去掉 skip 并转 required=true。"
     },
     {
       "id": "G9-live",
