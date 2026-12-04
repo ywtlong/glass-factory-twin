@@ -1,0 +1,12 @@
+# 公网预览完整链接分享码(scripts/verify-live.mjs 默认读取)
+#
+# 来源:2026-11-12 09:37 重新发布返回的 shareLink
+#   https://glass-factory-twin-23864.app.workbuddy.host/?sharecode=FE36IIUCED
+# 原因:平台自 2026-11-12 起对裸域名全路径返回 403「链接不完整」,
+#   须携带 sharecode;该码经 __wb_rsc cookie 授权后续相对资源请求。
+#
+# 维护:每次重新发布若返回新的 sharecode,请同步更新下一行;
+#   也可不改本文件,改用环境变量 LIVE_SHARECODE 或 LIVE_URL 覆盖。
+# 本文件只存公开分享码,不含任何凭据。
+
+FE36IIUCED
