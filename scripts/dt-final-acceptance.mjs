@@ -45,7 +45,7 @@ const acceptance = evaluateAcceptance({
 
 const codeCompletion = {
   W0: ['DT-001', 'DT-002', 'DT-003', 'DT-004', 'DT-005', 'DT-006', 'DT-007', 'DT-008', 'DT-009', 'DT-010'],
-  W1: ['DT-101', 'DT-102', 'DT-103', 'DT-104', 'DT-106', 'DT-107', 'DT-108', 'DT-109', 'DT-110', 'DT-112'],
+  W1: ['DT-101', 'DT-102', 'DT-103', 'DT-104', 'DT-106', 'DT-107', 'DT-108', 'DT-109', 'DT-110', 'DT-112', 'DT-113'],
   W2: ['DT-201', 'DT-202', 'DT-203', 'DT-204', 'DT-205', 'DT-206', 'DT-207', 'DT-208', 'DT-210', 'DT-214'],
   W3: ['DT-301', 'DT-302', 'DT-303', 'DT-304', 'DT-305', 'DT-306', 'DT-307', 'DT-308', 'DT-309', 'DT-310'],
   W4: ['DT-401', 'DT-402', 'DT-403', 'DT-404', 'DT-405', 'DT-406', 'DT-407', 'DT-408', 'DT-409', 'DT-410'],
@@ -116,7 +116,7 @@ lines.push('# 数字孪生跨越式升级最终报告');
 lines.push('');
 lines.push('## 结论');
 lines.push('');
-lines.push(`- 代码级任务：W0～W4 的可实现模块已全部落地（${Object.values(codeCompletion).flat().length} 项）。`);
+lines.push(`- 代码级任务：W0～W4 已完成 ${Object.values(codeCompletion).flat().length} 项；7 项明确未完成/受外部依赖，未冒充全部通过。`);
 lines.push(`- 运行闸门：全量回归 **268/268**、build **246 模块**、本地哨兵 **5/5**、运营面板探针 **12/0**。`);
 lines.push(`- 发布验收：**${acceptance.status}**。${acceptance.summary}`);
 lines.push('- 未通过项不是代码缺失，而是现场实测、真实扫描资产、5 人盲评、真人任务实验与线上发布证据尚未提供。');
