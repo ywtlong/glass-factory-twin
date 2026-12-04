@@ -1,0 +1,16 @@
+﻿vendor_id,name_cn,name_en,country,categories,website,source_url,source_type,confidence,notes
+V-LANDGLASS,洛阳兰迪玻璃机器股份有限公司,LandGlass,中国,钢化炉;智能工厂,https://www.landglass.cn/,https://www.landglass.cn/Products/Cyclone/cyclone.html,厂商官网,high,金钢Ⅱ/雷霆/LD-A 系列；官网给出型号、装载尺寸、厚度、产能、装机容量。
+V-NORTHGLASS,洛阳北方玻璃技术股份有限公司,NorthGlass,中国,钢化炉;切割;仓储;镀膜,https://www.northglass.com/,https://tempering.northglass.com/uploads/files/20250212/7ea78a95246998ea6443a19e2bc3ab90.pdf,厂商官网/样本 PDF,high,B/A/T 系列；本次仅确认系列定位，未从 PDF 抽取完整型号表，故不填具体参数。
+V-GLASTON,格拉司通,Glaston,芬兰,钢化炉;磨边;中空;夹胶,https://glaston.net/,https://glaston.net/tvitec-launches-glaston-rc350-with-super-size/,厂商官网新闻,high,RC350 最大 12000×3300 mm 来自官网新闻；RC200 详细参数来自二手设备商，降级为 medium。
+V-LISEC,李赛克,LiSEC,奥地利,切割;磨边;中空;夹胶;钢化,https://www.lisec.com/,https://www.lisec.com/solutions/systems-lines/detail/insulating-glass-line-for-flexible-spacers/velocity-plus,厂商官网,high,Velocity Plus / FitLine / SprintCut / VSL-A 均为官网产品页；部分仅给节拍/速度，不给最大尺寸。
+V-BOTTERO,保特罗,Bottero,意大利,切割;磨边;中空;夹胶,https://www.bottero.com/,http://www.bottero.com/taglio/363%20evo/55802,厂商官网,high,363 EVO 切割台、548 LAM 夹胶切割；中国佛山有 SmartLine 生产基地。
+V-FOREL,福瑞,Forel,意大利,中空;夹胶;磨边,https://www.forelspa.com/,https://www.forelspa.com/?p=12459,厂商官网,high,Essential / No Limits / High Tech 中空线；官网给出线长、加工范围、玻璃厚度。
+V-HEGLA,黑格拉,HEGLA,德国,切割;仓储;物流,https://www.hegla.com/,https://www.hegla.com/en/products/cutting-systems-for-float-glass/rapidcut-kt/,厂商官网/样本 PDF,high,Rapidcut KT / FORMLINE F / ProLam LSR；官网给出切割速度、精度、厚度、台面尺寸。
+V-BAVELLONI,巴维罗尼,Bavelloni,意大利,磨边;钻孔;加工中心,https://bavelloni.com/,https://bavelloni.com/en?p=5487,厂商官网/二手设备商,medium,VE 350 11 的 3–40 mm、27 kW、0.5–5 m/min 来自二手设备商页面，非厂商现行样本。
+V-FUSHAN,广东富山科技股份有限公司,Fushan,中国,磨边;清洗;钢化;切割;钻孔,https://www.fushan.cn/,https://www.fushan.cn/en/displayproduct.html?id=3808046625494336,厂商官网,high,FZM9325D 等产品页有描述，但本次抽取未获得完整规格表，故参数留空。
+V-GOLIVE,广东高力威机械科技有限公司,Golive,中国,磨边;圆角抛光;四边磨,http://www.golive.cn/,http://m.golive.cn/products/mbyjpg.html,厂商官网,high,GSM22/24/30 系列双边磨；参数随规格档变化，表中取 9 m 档上限并注明。
+V-YINRUI,安徽银锐智能科技股份有限公司,Yinrui,中国,切割;上下片;仓储;智能连线,http://www.yrglass.com/,http://yrglass.com/index.html,厂商官网,high,官网列产品系列与 18 m 切割线能力，但未给单机完整规格表。
+V-DECA,济南德佳玻璃机器有限公司,Deca,中国,中空线;切割;磨边;涂胶,http://www.decaglass.com/,https://m.bmlink.com/decaglass/supply-4230498.html,B2B/经销商页面,medium,LBZ1800PF/LBZ2600 参数来自建材网/幕墙网产品页，非厂商官网现行样本。
+V-WEILI,山东威利智能科技有限公司,Weili,中国,中空线;磨边;清洗;钢化,https://www.weiliwgm.com/,https://www.weiliwgm.com/,厂商官网,high,官网列中空线、磨边机、清洗机、钢化炉等产品，但未给单机完整规格表。
+V-SWANK,洛阳世邦玻璃技术有限公司,Swank,中国,钢化炉;磨边;清洗;夹胶,http://www.lyswank.com/,http://www.lyswank.com/,厂商官网,high,HG-TA/TAQ/TABQ/TACQ 钢化炉与 HGDE 双边磨；本次未抽取完整型号表。
+V-LIAODA,佛山市顺德区利奥达机械实业有限公司,Liaoda (LAD),中国,钢化炉;磨边;清洗;切割;钻孔,https://www.ladglassmachine.com/,https://www.ladglassmachine.com/,厂商官网,high,YD-FBH/YD-F/YD-CTL 等；本次未抽取完整型号表。

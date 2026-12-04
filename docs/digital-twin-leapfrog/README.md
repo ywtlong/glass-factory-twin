@@ -305,13 +305,23 @@ export const feature = {
 | `05-接口契约与数据Schema.md` | FactoryModel、AssetManifest、Event、Calibration、Snapshot |
 | `06-WBS与验收矩阵.md` | 可拆分任务、依赖、owner、验收、优先级 |
 
-## 11. 版本记录
+## 11. 外部设备参数参照
+
+设备型号、装载尺寸、厚度、产能、装机容量等外部参照见 `docs/equipment-vendors/`：
+
+- `README.md`：厂商总览、参数口径、可信度分级与使用边界。
+- `vendors.csv` / `equipment.csv`：15 家厂商、30 条设备记录。
+- `build_dataset.py`：可复现生成器。
+
+原则：只采用厂商官网/样本或明确标注的公开来源；未知字段留空，不用经验值补全。`confidence=low` 的二手设备页数据不得用于模型标定。
+
+## 12. 版本记录
 
 | 版本 | 日期 | 修改内容 |
 |---|---|---|
 | v1.0 | 2026-12-04 | 基于代码接入点分析形成详细实施包首版 |
 
-## 12. 术语表
+## 13. 术语表
 
 | 术语 | 说明 |
 |---|---|
