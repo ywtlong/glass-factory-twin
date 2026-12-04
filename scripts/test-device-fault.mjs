@@ -16,6 +16,7 @@ function makeMockRoot(hasMat = true) {
   const emissive = { copy: () => {}, setHex: () => {} };
   const mat = hasMat ? { emissive, emissiveIntensity: 0, color: { copy: () => {} } } : null;
   return {
+    mat,
     traverse: hasMat ? (cb) => { cb({ isMesh: true, material: mat }); } : () => {},
   };
 }
@@ -83,6 +84,8 @@ for (let i = 0; i < 20; i++) {
   if (s.count === 0) { cleared = true; break; }
 }
 assert(cleared, '衰减后故障归零');
+assert(mockRoots.furnace.mat.emissiveIntensity === 0, '归零后材质 emissiveIntensity 回到 0');
+assert(mockRoots.edging.mat.emissiveIntensity === 0, '第二个设备材质同样归零');
 
 // 测试8: reset 清空所有
 setFault('furnace', 'test-r1');

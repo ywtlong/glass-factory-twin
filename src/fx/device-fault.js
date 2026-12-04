@@ -19,6 +19,9 @@ let _roots = {};
 //   { mat, color, intensity, active, decay, at }
 let _faults = new Map();
 
+// 归零色常量：故障恢复与 reset 共用，避免每次 new Color。
+const BLACK = new THREE.Color(0x000000);
+
 /**
  * 注入设备 3D 根组(由 main.js 在设备创建后调用一次)
  * @param {Object} rootsMap - { [devKey]: THREE.Group | Equipment | 包装对象 }
@@ -111,6 +114,12 @@ export function update(t, delta = 0.016) {
       // 恢复中:指数衰减
       f.intensity = Math.max(0, f.intensity - f.decay * delta);
       if (f.intensity < 0.01) {
+        // 归零收尾:必须把最后一帧的 emissive 也写回 0,否则材质会停在
+        // 最后一次 update 的红色微光上(故障已从表里删除,reset 也扫不到)。
+        for (const mat of f.mats) {
+          if (mat.emissive && mat.emissive.copy) mat.emissive.copy(BLACK);
+          mat.emissiveIntensity = 0;
+        }
         f.intensity = 0;
         _faults.delete(key);
         continue;
@@ -128,10 +137,9 @@ export function update(t, delta = 0.016) {
  * 全局重置(随时钟 reset):清除所有故障,回退材质
  */
 export function reset() {
-  const black = new THREE.Color(0x000000);
   for (const [, f] of _faults) {
     for (const mat of f.mats) {
-      if (mat.emissive && mat.emissive.copy) mat.emissive.copy(black);
+      if (mat.emissive && mat.emissive.copy) mat.emissive.copy(BLACK);
       mat.emissiveIntensity = 0;
     }
   }
