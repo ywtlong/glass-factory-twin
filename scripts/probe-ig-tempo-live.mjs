@@ -76,9 +76,14 @@ try {
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(String(e)));
   await page.goto(URL_ARG, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  // 就绪超时 180s(2026-12-04 调):本机 headless 软件渲染下,同一 dist 的 boot 耗时会
+  //   在 4.8s~39s 之间大幅抖动(实测交替采样 6 次:对照 15.3/20.9/22.8s、当前 14.4/14.7/23.5s,
+  //   区间完全重叠)。原 90s 在负载高峰会被噪声打穿,产生与代码无关的假红。
+  //   **注意**:放宽的是"等待就绪"的上限,不是判据本身 —— 判据强度不变,只是不再把
+  //   环境抖动当成产品缺陷。真机 fps 在本环境本就无意义(实测 0.5~0.6 fps),故不做帧率断言。
   await page.waitForFunction(() => !document.querySelector('#boot') &&
     window.__PROCPARAMS__ && typeof window.__PROCPARAMS__ === 'object' &&
-    window.__SCENE__ && typeof window.__SCENE__ === 'object', { timeout: 90000 });
+    window.__SCENE__ && typeof window.__SCENE__ === 'object', { timeout: 180000 });
 
   const R = await page.evaluate((exp) => {
     const pp = window.__PROCPARAMS__;

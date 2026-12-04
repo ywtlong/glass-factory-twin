@@ -22,5 +22,18 @@
   <script type="module" src="/src/main.js"></script>
   <!-- DT 旁路入口：运营洞察面板与演示观测；不修改 main.js -->
   <script type="module" src="/src/dt-boot.js"></script>
+  <!--
+    U-20 链路末端贯通（2026-12-04 第 2 批）：下列旁路入口各自独立，互不依赖。
+    每个入口只做一件事：把此前「有模块、无消费」的纯逻辑接到可观察的产品面上。
+    纪律：这些文件**不得** import main.js，也不得修改 main.js —— 主链路只读 window 钩子。
+    **每个入口只能出现一次**：三条并行开发时 cap-boot 曾被重复引入(:26/:34)，
+    同 URL 的 module 会被浏览器去重执行、功能无碍，但属冗余；此处收敛为单一入口，
+    并由 test-capacity-wired / test-selection-wired / test-drift-wired 各自断言唯一性。
+    **不得设为 defer/async**：它们都在模块顶层等待 window 钩子后挂载，靠 main.js 之后
+    的自然执行顺序；改成 defer 会让"等待就绪"退化为"轮询超时"。
+  -->
+  <script type="module" src="/src/sel-boot.js"></script>    <!-- @SLOT-SELECTION 选型对比(selection.js + selection-panel.js) -->
+  <script type="module" src="/src/drift-boot.js"></script>  <!-- @SLOT-DRIFT 厂商漂移监测(vendor-drift.js) -->
+  <script type="module" src="/src/cap-boot.js"></script>    <!-- @SLOT-CAPACITY 产能与能耗(capacity.js + energy-model.js) -->
 </body>
 </html>

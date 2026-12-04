@@ -188,18 +188,35 @@ export function createBaseline({ vendorParams, measuredSamples, bandOverrides } 
     }
   }
 
+  const measuredSampleCount = Array.isArray(measuredSamples) ? measuredSamples.length : 0;
+  // 2026-12-04 补：此前无实测样本时只是 measuredSampleCount=0，调用方极易把它读成
+  //   "基线建好了、只是还没比对"，从而把空集当成默认通过（假绿）。这里给出显式状态位，
+  //   让"没有实测可比的基线"成为可判定的机器状态，而不是靠调用方自觉去看计数。
+  const hasMeasuredSamples = measuredSampleCount > 0;
+  const warnings = [];
+  if (entries.length === 0) {
+    warnings.push('基线没有任何可漂移字段：厂商快照里缺少数值参数');
+  }
+  if (!hasMeasuredSamples) {
+    warnings.push('未提供现场实测样本：基线只有厂商推算值（FITTED），无从比对漂移，不得据此判定参数可信');
+  }
+
   return {
     schemaVersion: VENDOR_DRIFT_SCHEMA_VERSION,
     sourceSha256: typeof vendorParams.sourceSha256 === 'string' ? vendorParams.sourceSha256 : null,
     vendorSchemaVersion: vendorParams.schemaVersion ?? null,
     retrievedAt: vendorParams.retrievedAt ?? null,
     entries,
-    measuredSampleCount: Array.isArray(measuredSamples) ? measuredSamples.length : 0,
+    measuredSampleCount,
+    hasMeasuredSamples,
+    // 'NO_MEASURED'：没有实测样本，基线**不可用于判定**；
+    // 'READY'：有实测样本且基线含可比字段，可进入 driftOf/verdict。
+    // 'NO_FIELDS'：连厂商数值字段都没有，基线为空。
+    dataState: entries.length === 0 ? 'NO_FIELDS' : (hasMeasuredSamples ? 'READY' : 'NO_MEASURED'),
+    comparable: entries.length > 0 && hasMeasuredSamples,
     // 有多少行还在用默认带宽：这个数越大，"ok"的说服力越弱，必须如实报出来。
     defaultBandCount: missingBandKeys.length,
-    warnings: entries.length === 0
-      ? ['基线没有任何可漂移字段：厂商快照里缺少数值参数']
-      : [],
+    warnings,
   };
 }
 
@@ -355,12 +372,24 @@ export function aggregateDrift(drifts) {
   };
 }
 
+// 结论机器码：中文文案会改，机器码不会。界面/报告只认 code，文案仅供参考展示。
+// NO_DATA 与 ALL_INSUFFICIENT 必须分开：前者是"还没采集"，后者是"采集了但一条都比不了"，
+// 两者都不可判通过，但处置动作完全不同（去采集 / 去查字段对不上）。
+export const DRIFT_VERDICT_CODES = Object.freeze({
+  NO_DATA: 'DRIFT_NO_DATA',
+  ALL_INSUFFICIENT: 'DRIFT_ALL_INSUFFICIENT',
+  CRITICAL: 'DRIFT_CRITICAL',
+  WARN: 'DRIFT_WARN',
+  PASS: 'DRIFT_PASS',
+});
+
 // 一句话结论。空集合与全 insufficient 都必须判"不足以定论"，不通过。
 export function verdict(drifts) {
   const list = Array.isArray(drifts) ? drifts.filter((d) => isPlainObject(d)) : [];
   if (list.length === 0) {
     return {
       status: DRIFT_VERDICT_STATUS.INSUFFICIENT,
+      code: DRIFT_VERDICT_CODES.NO_DATA,
       pass: false,
       reason: '没有可比对的漂移样本（实测集为空），不足以判定参数是否漂移',
       counts: { ok: 0, warn: 0, critical: 0, insufficient: 0 },
@@ -371,6 +400,7 @@ export function verdict(drifts) {
   if (agg.critical > 0) {
     return {
       status: DRIFT_VERDICT_STATUS.FAIL,
+      code: DRIFT_VERDICT_CODES.CRITICAL,
       pass: false,
       reason: `${agg.critical} 条参数严重超带宽（最大相对偏离 ${pct(agg.maxRelDelta ? agg.maxRelDelta.relDelta : 0)}），需重新标定`,
       counts,
@@ -379,6 +409,7 @@ export function verdict(drifts) {
   if (agg.warn > 0) {
     return {
       status: DRIFT_VERDICT_STATUS.FAIL,
+      code: DRIFT_VERDICT_CODES.WARN,
       pass: false,
       reason: `${agg.warn} 条参数超出允许带宽（最大相对偏离 ${pct(agg.maxRelDelta ? agg.maxRelDelta.relDelta : 0)}），需复核`,
       counts,
@@ -387,6 +418,7 @@ export function verdict(drifts) {
   if (agg.ok === 0) {
     return {
       status: DRIFT_VERDICT_STATUS.INSUFFICIENT,
+      code: DRIFT_VERDICT_CODES.ALL_INSUFFICIENT,
       pass: false,
       reason: `${agg.insufficient} 条样本全部无法比对，不足以判定`,
       counts,
@@ -394,6 +426,7 @@ export function verdict(drifts) {
   }
   return {
     status: DRIFT_VERDICT_STATUS.PASS,
+    code: DRIFT_VERDICT_CODES.PASS,
     pass: true,
     reason: `${agg.ok} 条参数均在允许带宽内（最大相对偏离 ${pct(agg.maxRelDelta ? agg.maxRelDelta.relDelta : 0)}）`,
     counts,

@@ -1,0 +1,41 @@
+﻿equipmentId,field,value,unit,observedAt,sourceUrl,sourceSystem,sampleCount,category,operator,note
+# ============================================================================
+# MEASURED 现场实测采集模板（只有表头 + 注释，没有任何数据行）
+# 校验器：src/calibration/measured-intake.js 的 parseMeasuredCsv / validateMeasuredRecord
+# 守卫：  node scripts/test-measured-intake.mjs
+# ============================================================================
+# 【为什么这张表是空的】
+# 现场实测值必须来自 MES/PLC 导出、现场计时、电表读数、铭牌或技术协议，公开资料推不出来
+# （见 docs/equipment-vendors/README.md 第 8 节）。没有现场数据之前，任何示例行都会把
+# 「未采集」变成「看起来采集了」，所以本文档只留表头。填表前请先读完 docs/measured-intake.md。
+#
+# 【行列含义】
+# equipmentId  设备编号，必须能在 src/config/vendor-params.generated.js 里找到同名记录
+#              （如 EQ-LG-A2436），否则漂移比对会判 insufficient。
+# field        字段名，必须是下列之一（大小写敏感，英文键名）：
+#              装载尺寸  maxLengthMm / maxWidthMm / minLengthMm / minWidthMm
+#              单片厚度  thicknessMinMm / thicknessMaxMm        （不是中空/夹胶总厚度）
+#              装机功率  installedPowerKw（有功）/ installedPowerKva（视在，二者不可互换）
+#              线体      lineSpeedMMin / lineLengthM / weightKg / accuracyMm
+#              压力温度  designPressureMpa / operatingPressureMpa / designTempC / operatingTempC
+#              节拍      cycleTimeH（小时）/ cycleSecondsPerPiece（秒每片，二选一，不要都填）
+#              换料基数  sheetCountPerCycle（每炉片数，用于把秒折成小时）
+# value        数值。缺测请整行不要写，禁止填 0 或空值占位（0 会被读成「测得 0」）。
+# unit         单位，必须与字段规定一致：mm / kW / kVA / m/min / m / kg / MPa / ℃ / h / s/片 / 片
+#              单位不符（如把 mm 写成 cm）会被拒绝，这是刻意的防错设计。
+# observedAt   采集时间，ISO-8601 且必须带时区，例：2026-12-04T09:30:00+08:00
+# sourceUrl    来源引用，必须带协议，允许：http / https / mes / plc / opc / file / manual
+#              例：mes://LINE-A/export/20261204-0930.csv、manual://shift-A/timing-sheet-07
+#              裸文件名或「现场口头」不算来源，会被拒绝。
+# sourceSystem 采集系统或方式，例：MES / PLC-S7-1500 / 人工计时 / 电能表
+# sampleCount  样本量，正整数。单次点测不足以代表工况，缺样本量会被拒绝。
+# category     设备品类（可选），留空时漂移汇总归入「未分类」
+# operator     采集人或负责人（可选；manual:// 来源必填，否则无法回访复现）
+# note         备注（可选），写清测量方法、换算基数、异常情况
+#
+# 【填完怎么用】
+# 1. node scripts/test-measured-intake.mjs  —— 先确认校验器本身是绿的（与数据无关）
+# 2. 用 intakeFromCsv(文本) 或 parseMeasuredCsv + validateMeasuredRecord 自查，status 必须是
+#    ACCEPTED 才叫「这批采集可用」；EMPTY / INCOMPLETE / PARTIAL / REJECTED 都不算通过。
+# 3. 只有 MEASURED_DATASET 真正有数据、且带采集时间与样本量时，才允许把口径切成 MEASURED。
+#    在拿到数据之前，resolveBasis('MEASURED') 必须继续降级到 VENDOR 并披露「现场实测数据尚未采集」。

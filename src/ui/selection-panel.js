@@ -52,6 +52,17 @@ export const SELECTION_PANEL_SPEC = Object.freeze({
   emptyText: '当前品类没有满足条件的机型',
 });
 
+// 来源披露：面板**必须**标清数据来源口径（厂商样本 ≠ 现场实测）。
+// 调用方（src/sel-boot.js）会传入现算的 sourceDisclosure；这里保留一份兜底，
+// 使"忘了传"也仍然显示披露，而不是悄悄渲染成一张没有出处的表（fail-closed）。
+export const SOURCE_DISCLOSURE_FALLBACK = Object.freeze({
+  badge: '厂商样本',
+  label: '数据来源：厂商样本（VENDOR 口径）· 非现场实测',
+  detail:
+    '机型参数取自厂商公开样本快照（vendor-params.generated.js）；现场实测数据集尚未采集，'
+    + '表中数字不得当作现场实测值，也不得作为对外实测结论。',
+});
+
 // HTML 转义：机型/来源等文案最终来自外部数据集，一律转义。
 export function escHtml(value) {
   return String(value == null ? '' : value)
@@ -173,6 +184,20 @@ function excludedRowHtml(item) {
   );
 }
 
+// 来源披露块：无论有没有实时数据都先写清"这批数字从哪来"。
+export function sourceDisclosureHtml(disclosure) {
+  const fallback = SOURCE_DISCLOSURE_FALLBACK;
+  const item = disclosure && typeof disclosure === 'object' ? disclosure : null;
+  const badge = item && item.badge ? item.badge : fallback.badge;
+  const label = item && item.label ? item.label : fallback.label;
+  const detail = item && item.detail ? item.detail : fallback.detail;
+  return (
+    '<div class="sp-source"><span class="sp-source-badge">' + escHtml(badge) + '</span>' +
+    '<span class="sp-source-label">' + escHtml(label) + '</span></div>' +
+    '<div class="sp-source-detail">' + escHtml(detail) + '</div>'
+  );
+}
+
 // 纯字符串渲染：给定 compareEquipment() 的结果，输出面板内层 HTML。
 // 无 DOM、无副作用，便于在 node 里做结构审计（列数、宽度和、禁用 id 等）。
 export function panelHtml(model) {
@@ -239,7 +264,7 @@ export function panelHtml(model) {
     );
   }
 
-  return head + '<div class="sp-body">' + categoryNotice + warnText + bodyParts.join('') + '</div>';
+  return head + '<div class="sp-body">' + sourceDisclosureHtml(data.sourceDisclosure) + categoryNotice + warnText + bodyParts.join('') + '</div>';
 }
 
 // 样式：只作用于 #selectionpanel；无 !important；宽度全部百分比，靠 table-layout:fixed 收口。
@@ -261,6 +286,12 @@ export function panelCss() {
     id + ' .sp-title{color:var(--scada-text-bright,#eef4fa);font-weight:600;white-space:nowrap;}\n' +
     id + ' .sp-sub{color:var(--scada-text-dim,#8b98a8);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}\n' +
     id + ' .sp-body{padding:8px 10px 10px;overflow-y:auto;overflow-x:hidden;min-width:0;}\n' +
+    // 来源披露块：徽标 + 一句话口径 + 明细；明细允许换行（不横向撑宽容器）
+    id + ' .sp-source{display:flex;align-items:center;gap:6px;min-width:0;margin-bottom:4px;}\n' +
+    id + ' .sp-source-badge{flex:none;padding:0 4px;font-size:10px;line-height:15px;' +
+    'border-radius:var(--scada-radius-sm,3px);color:var(--scada-gold,#d8b45a);border:1px solid var(--scada-gold,#d8b45a);}\n' +
+    id + ' .sp-source-label{color:var(--scada-gold,#d8b45a);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}\n' +
+    id + ' .sp-source-detail{color:var(--scada-text-faint,#6d7a8a);line-height:1.5;margin-bottom:8px;overflow-wrap:anywhere;}\n' +
     id + ' .sp-warn{color:var(--scada-text-dim,#8b98a8);line-height:1.5;margin-bottom:8px;}\n' +
     id + ' .sp-warnline{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}\n' +
     id + ' .sp-warn-unknown{color:var(--scada-red,#e06a6a);margin-bottom:8px;}\n' +

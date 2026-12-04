@@ -10,6 +10,10 @@
 
 ---
 
+## 2026-12-04 22:40 · U-20 第 2 批：三个孤岛接线 + MEASURED 采集骨架（4 agent 并行）
+
+> **当前指针（2026-12-04 22:40 更新）**：上一个 commit 之后仍有 5 个模块在 `src/` 内零产品侧引用（`capacity`/`selection`/`selection-panel`/`vendor-drift` 全 0）。本轮 4 个 agent 并行把三个孤岛全部接到旁路入口，并补齐 MEASURED 采集骨架。**结果（独立复跑，非 agent 自述）**：`test:all` **282/282**、四新守卫 `test-selection-wired` **63/0** + `test-drift-wired` **98/0** + `test-capacity-wired` **86/0** + `test-measured-intake` **111/0**（合计 **358** 条新断言）、四真机探针 **47/32/49/27 = 155/0**、build **263 模块** `index-CBpa2uGf.js` 1,455,917 B。孤岛现状：`capacity` 0→1、`selection` 0→1、`selection-panel` 0→1、`vendor-drift` 0→2。**两个必须记住的教训**：① 三个 agent 分别往 `index.html` 加入口行，`cap-boot` 被重复引入（:26/:34），已收敛并在三条守卫各加唯一性断言；② 我用 `git checkout index.html` 清理临时改动，把未提交的真实修改一并还原了 —— 已手工恢复并核验 5 个入口各 1 次，**临时清理一律走副本，禁止对已修改的工作区文件用 checkout**。**性能未回归**：交替 3 次采样，对照（上轮 dist）中位 **20.9s** vs 当前 **14.7s**，区间完全重叠（15~23s）；单次测到的 39s 是本机软件渲染噪声（0.5~0.6 fps），据此把 `probe-ig-tempo-live` 的就绪超时 90s→180s（**放宽的是等待上限，判据强度不变**）。**登记未修**：`equipment-profile` 仍 0 引用，且 `capacity.js` 把同一套产能换算**又实现了一遍并丢掉前提**（`EQ-LG-A2436` 实测：profile 侧保留 `白玻5mm/65%装载` + Low-E 备选，capacity 侧只剩 `{22,24}`）⇒ 登记 **F-27**（P2，优先级低于 F-26）。**未做**：线上重新发布、MEASURED 实采（`MEASURED_DATASET` 仍为空数组，守卫锁死）、5 人盲评/真人任务/真实扫描资产；`FINAL-REPORT.md` 仍 fail。
+
 ## 2026-12-04 18:20 · U-20 链路末端贯通（tempo → process-params → glass-sim → main.js）
 
 > **当前指针（2026-12-04 18:20 更新）**：上一轮建成的 9 个溯源模块（`tempo`/`capacity`/`equipment-profile`/`selection`/`vendor-drift`/`selection-panel`）在 `src/` 内**零产品侧引用**，`main.js` 189 条 import 无一条命中 —— 与"equipment.json 零消费"是同一类缺陷，只是层次往下挪了一层。本轮把末端接上：① `process-params.forState()` 扩展 `INSULATING`/`LAMINATING`（默认关闭，向后兼容）；② **修掉一个隐藏在接线里的真缺陷**：`igDurationOf` 只读 `piece.panelLengthM`，而全库无任何产品代码写该字段 ⇒ 即使开开关，所有玻璃都吃默认 1.8 m，"按规格推算"完全没生效（现改为 `piece 长边 > piece.panelLengthM > 配置默认`）；③ `main.js` 打开厂商口径（第 8 批配对表 `U20-PROCTEMPO`，剥离后与 11-16 基线 **337,052 B 逐字节一致**）。`test:all` **278/278**、新守卫 `test-ig-lam-tempo` **67/0**（含两界反证：注入改前缺陷 → 59/8）、真机探针 `probe-ig-tempo-live` **27/0**、build **250 模块** `index-CzczeaVj.js` 1,317,321 B。决策与代价：`U20_IG_LINE_SPEED_MMIN = 6` 为**演示级**取值（注释已标明非厂商实测，待 MEASURED 替换）。未做：线上重新发布、MEASURED 采集、`FINAL-REPORT.md` 仍 fail。
