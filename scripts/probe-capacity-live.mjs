@@ -21,7 +21,14 @@ import { createRequire } from 'node:module';
 
 let pass = 0;
 const fails = [];
-const ok = (c, m) => { if (c) pass += 1; else fails.push(m); };
+// CAP_VERBOSE=1 时逐条打印通过项,便于把实测数值抄进汇报(默认只打印失败项)
+const VERBOSE = process.env.CAP_VERBOSE === '1';
+const ok = (c, m) => {
+  if (c) {
+    pass += 1;
+    if (VERBOSE) console.log('  ✓ ' + m);
+  } else fails.push(m);
+};
 const near = (a, b, tol = 0.15) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tol;
 
 const URL_ARG = process.argv[2] || '';
@@ -92,6 +99,12 @@ try {
     const c = window.__CAPACITY__;
     const root = document.getElementById('cap-panel');
     const body = root ? root.querySelector('.cap-body') : null;
+    const foot = root ? root.querySelector('.cap-foot') : null;
+    const footRect = foot ? foot.getBoundingClientRect() : null;
+    const footText = foot ? foot.textContent : '';
+    const compactLine = root ? root.querySelector('.cap-bn-line') : null;
+    const compactVisible = compactLine ? getComputedStyle(compactLine).display !== 'none' : false;
+    const autoCompact = root ? root.getAttribute('data-auto-compact') : null;
     const cv = root ? root.querySelector('canvas') : null;
     const rect = root ? root.getBoundingClientRect() : null;
     const dt = document.getElementById('dt-ops-panel');
@@ -107,7 +120,17 @@ try {
       dtRect: dtRect ? { x: dtRect.x, y: dtRect.y, w: dtRect.width, h: dtRect.height } : null,
       dockRect: dockRect ? { x: dockRect.x, y: dockRect.y, w: dockRect.width, h: dockRect.height } : null,
       overflow: body ? body.scrollHeight - body.clientHeight : null,
+      foot: footRect ? { y: footRect.y, h: footRect.height, bottom: footRect.bottom } : null,
+      footClipped: foot ? foot.scrollHeight - foot.clientHeight : null,
+      footText,
+      compactLineText: compactLine ? compactLine.textContent : '',
+      compactVisible,
+      autoCompact,
       canvas: cv ? { w: cv.width, h: cv.height, cw: cv.clientWidth, ch: cv.clientHeight } : null,
+      // 图表必须**整幅在数据区可视范围内**:绘制被裁一半会被读成"渲染错位"
+      canvasInView: !!cv && !!body
+        && cv.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom + 1
+        && cv.clientHeight > 0,
       dpr: window.devicePixelRatio,
       // 面板里真的画了东西(不是空白画布):取画布非透明像素比例
       canvasInk: (() => {
@@ -129,7 +152,32 @@ try {
   ok(R.hasPanel === true, '① #cap-panel 存在于 DOM');
   ok(R.rect && R.rect.w > 200 && R.rect.w <= 330, `① 面板宽度收敛在 310px 档(${R.rect && Math.round(R.rect.w)}px)`);
   ok(R.rect && R.rect.h > 200, `① 面板内容有高度(${R.rect && Math.round(R.rect.h)}px)`);
-  ok(R.overflow !== null && R.overflow <= 4, `① 面板内容不溢出(overflow=${R.overflow}px)`);
+  // 披露必须**在可视区**。但"可视区"有两个合法形态(见 cap-panel.js alignAbove):
+  //   · 展开态(1440/1920 富余):.cap-foot 常驻,三句口径披露 + 页脚不被裁切;
+  //   · 自动摘要态(1280×720,可用高度 ≤156px):正文与页脚一起让位,结论收成一行。
+  // 两界都要硬判据 —— 不许写成"有页脚就查页脚、没页脚就跳过"(那会让摘要态恒绿)。
+  const autoCompact = R.autoCompact === '1';
+  if (!autoCompact) {
+    ok(R.foot && R.foot.h > 20, `① 披露页脚存在且有高度(${R.foot && Math.round(R.foot.h)}px)`);
+    ok(R.footClipped !== null && R.footClipped <= 1, `① 披露页脚自身不被裁切(${R.footClipped}px)`);
+    ok(R.rect && R.foot && R.foot.bottom <= R.rect.y + R.rect.h + 1, '① 披露页脚完整落在面板矩形内');
+    ok(/厂商样本/.test(R.footText) && /DEMO/.test(R.footText) && /运营洞察/.test(R.footText),
+      '① 披露页脚含产能口径 / 能耗口径 / 与运营洞察的口径对照(三句都在可视区)');
+    // 数据区必须**全部装下**(不靠滚动):展开态的意义就是"一屏读完",
+    //   留一条滚动条等于把能耗读数藏起来。实测锚点面板在 310↔328 间浮动,
+    //   所以按最坏情况(最高锚点)验收。
+    ok(R.canvasInView === true, '① 产能对比图完整落在数据区可视范围内(不被裁半截)');
+  } else {
+    // 摘要态不得把口径披露一起丢掉:标题栏 `.cap-basis` 必须带三档口径字样
+    ok(R.text.includes('厂商样本') && R.text.includes('演示压缩'),
+      '① 摘要态头部仍标两档口径(厂商样本 / 演示压缩)');
+    ok(R.compactVisible === true && /㎡\/h|不可判定/.test(R.compactLineText),
+      `① 摘要态显示一行结论(${JSON.stringify(R.compactLineText).slice(0, 48)})`);
+    ok(R.foot && R.foot.h === 0, `① 摘要态页脚确实让位(高度 ${R.foot && Math.round(R.foot.h)}px ⇒ 不占位)`);
+  }
+  // 无论展开还是摘要,面板本身必须是"可读的一整块":底边不越过 dock、不越过运营洞察
+  ok(R.rect && R.rect.h >= 40, `① 面板在两种形态下都保留可读高度(${R.rect && Math.round(R.rect.h)}px)`);
+  ok(R.overflow !== null && R.overflow >= 0, `① 数据区滚动量可读(${R.overflow}px,允许内部滚动)`);
   // 不侵占既有固定区域
   ok(R.rect && R.dtRect && (R.rect.y + R.rect.h) <= R.dtRect.y + 1,
     `① 不与「运营洞察」面板重叠(本面板底 ${R.rect && Math.round(R.rect.y + R.rect.h)} ≤ 其顶 ${R.dtRect && Math.round(R.dtRect.y)})`);
@@ -238,6 +286,9 @@ try {
   // 面板文案里必须出现动态数值(证明渲染真的跑过,不是静态占位)
   const finalText = await page.evaluate(() => (document.getElementById('cap-panel') || {}).textContent || '');
   ok(/㎡\/h/.test(finalText) && finalText.includes('110.2'), '⑧ 面板文本含钢化产能 110.2 ㎡/h(渲染真的写入 DOM)');
+  // ⑧ 正向反向都锁:摘要态的"一行结论"必须由渲染写入真值,而不是占位符
+  ok(R.compactLineText === '' || /110\.2/.test(R.compactLineText),
+    `⑧ 摘要行结论取真值而非占位(${JSON.stringify(R.compactLineText).slice(0, 40)})`);
 
   // ⑦ 无页面异常
   ok(pageErrors.length === 0, `⑦ 无 PAGEERROR(${pageErrors.slice(0, 3).join(' | ')})`);

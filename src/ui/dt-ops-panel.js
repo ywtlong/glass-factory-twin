@@ -12,7 +12,12 @@ const PANEL_ID = 'dt-ops-panel';
 const STYLE_ID = 'dt-ops-panel-style';
 
 const CSS = `
-#${PANEL_ID}{position:fixed;left:16px;bottom:72px;width:318px;max-width:calc(100vw - 32px);z-index:24;
+/* 2026-12-04 修:bottom 原写死 72px,而 #bottomdock 顶边在 1440×810 实测为 634,
+   本面板底边 738 ⇒ 重叠 104px,把 dock 按钮盖住(z-index 24 > dock 4)。三视口同病。
+   改为与 #leftrail/#rightrail 同一套算法:--dock-h 由 layout-shell.js 按内容实测写入
+   :root,dock 自身 bottom:8px ⇒ bottom = dock 高度 + 16px,bottom 边恒在 dock 顶边上方。
+   **CSS 里不得写 // 注释**(会被当作规则的一部分吞掉整条声明,本轮 drift-panel 已踩)。 */
+#${PANEL_ID}{position:fixed;left:16px;bottom:calc(var(--dock-h,160px) + 16px);width:318px;max-width:calc(100vw - 32px);z-index:24;
   background:color-mix(in srgb,var(--scada-panel,#111820) 94%,transparent);
   border:1px solid var(--scada-line,#2a3a48);border-radius:10px;color:var(--scada-text,#dce7f2);
   font:12px/1.5 "Microsoft YaHei","PingFang SC",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35);overflow:hidden}
