@@ -10,6 +10,10 @@
 
 ---
 
+## 2026-12-04 10:05 · U-20 W0 基线包（DT-001 分类 / DT-002 闸门 / DT-003 worktree）
+
+> **当前指针（2026-12-04 10:05 更新）**：U-20 严格按 `docs/digital-twin-leapfrog/06-WBS与验收矩阵.md` 执行；DT-001/002/003 已完成，下一唯一任务 = **DT-004 任务契约模板**。DT-001：`dt-baseline-snapshot` 分类 **1,844** 条（A125/B581/C1036/D102，U0、哈希失败0、缺失0），证据 `docs/digital-twin-leapfrog/evidence/baseline-2026-12-04/`。DT-002：build **236 模块** `index-JcQDiqF9.js` 1,211,054 B、`test:all` **233/233**、`test:live` **5/5**；基线提交 `01fc02a`（420 文件，排除截图/备份/attic/证据）。DT-003：6 个 worktree 已建，foundation 独立构建 236 模块通过。边界：零 `src/` 行为改动、零 `main.js` 改动、零几何。
+
 ## 2026-12-04 07:15 · ⑨-4 顶部条所有权治理（`#keyhintbar` × 上下文 × 纯净帧；M2 P1-1 收口）
 
 > **当前指针(2026-12-04 07:15 更新)**:本轮唯一任务 = **⑨-4**（P1；价值三问:镜头可见 = 提示条永久消失/顶栏重叠在演示直观看得见 / 来源正当 = M2 2026-11-27 P1-1 / 净复杂度 = 改为类所有权后**删掉**两套缓存）。遗留复核:描述与代码一致（`applyContext` 用 `data-ctxHidden+prevDisplay`、`screen-mark` 用 `displayCache`,同写内联 `display`），无文档漂移。
