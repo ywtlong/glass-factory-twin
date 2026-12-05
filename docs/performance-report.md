@@ -483,3 +483,8 @@
 - 剩余 2,119 件静态件多为**单件异形几何**(937 个单件桶),再压需要「按材质跨设备合并 + 三角形区间→设备映射」;
 - 发光件 1,183 件是最大剩余块(状态灯/指示灯),要压必须把"逐材质动画"改成"逐实例属性",属行为改造;
 - `three-mesh-bvh`(拾取 9.9 ms → 亚毫秒)、阴影小件免投影、自适应像素比仍待评估。
+
+## 2026-12-05 19:02:26 · 无头软渲染 fps 采样(采样 10s)
+- 基线档窗口 fps=0 avg=undefined min=undefined max=undefined
+- 静态基线 mesh=0 / IM=undefined / instances=undefined / drawCalls=undefined
+

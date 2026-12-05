@@ -125,7 +125,7 @@ export function createDtOpsPanel({ doc = globalThis.document, onAction = () => {
   root.appendChild(body);
   doc.body.appendChild(root);
 
-  function renderRows(container, rows, emptyText) {
+  function renderRows(container, rows, emptyText, tagKey) {
     container.textContent = '';
     if (!rows || rows.length === 0) {
       container.appendChild(el(doc, 'div', 'dtops-empty', emptyText));
@@ -133,6 +133,9 @@ export function createDtOpsPanel({ doc = globalThis.document, onAction = () => {
     }
     for (const r of rows) {
       const row = el(doc, 'div', 'dtops-row');
+      // DT-113：把原因码/资源 ID 标记在 DOM 上，使「面板显示的原因」可被探针
+      // 与 DES 的 waitReasons 逐码比对（否则只能比中文文案，无法证明同源）。
+      if (tagKey && r[tagKey] !== undefined && r[tagKey] !== null) row.setAttribute(`data-${tagKey}`, String(r[tagKey]));
       row.appendChild(el(doc, 'span', 'dtops-name', r.name));
       row.appendChild(el(doc, 'span', 'dtops-val', r.value));
       container.appendChild(row);
@@ -147,13 +150,15 @@ export function createDtOpsPanel({ doc = globalThis.document, onAction = () => {
     const bottlenecks = (snapshot.bottleneckTop || []).slice(0, 3).map((b) => ({
       name: b.label || b.resourceId,
       value: `${Math.round((b.utilization || 0) * 100)}% · 等 ${Math.round((b.waitSec || 0) / 60)}m`,
+      resourceId: b.resourceId,
     }));
-    renderRows(bottleneckList, bottlenecks, snapshot.empty ? '当前窗口无等待事件' : '暂无瓶颈数据');
+    renderRows(bottleneckList, bottlenecks, snapshot.empty ? '当前窗口无等待事件' : '暂无瓶颈数据', 'resource');
     const reasons = (snapshot.reasonTop || []).slice(0, 3).map((r) => ({
       name: r.label || r.reasonCode,
       value: `${r.count} 次`,
+      reason: r.reasonCode || r.code,
     }));
-    renderRows(reasonList, reasons, '暂无等待原因');
+    renderRows(reasonList, reasons, '暂无等待原因', 'reason');
     if (snapshot.suggestions && snapshot.suggestions.length) {
       result.textContent = snapshot.suggestions[0];
       result.dataset.show = '1';

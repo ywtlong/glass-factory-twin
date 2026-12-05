@@ -10,6 +10,22 @@
 
 ---
 
+## 2026-12-06 00:30 · DT-113 DES 浏览器探针（W1 验收缺口收口）
+
+> **当前指针（2026-12-06 00:30 更新）**：BACKLOG U-20「后续序」名义次项是 DT-108，但复核发现 **DT-108/109/110 代码早已在 `0530879` 落地**（`steel-line-des` 105/0、`des-shadow` 85/0、`des-resources` 68/0 全绿），唯 **DT-113「DES 浏览器探针」验收（帧错误 0、事件持续推进）从未执行** —— 与"有模块、无消费"同类。本轮取 DT-113（USER 区免价值三问），**不冒充 DT-108 为新完成**。
+
+> **同轮抓到三个真缺陷（都不是探针写错，是产品本身的病）**：① **`window.__DT_OPS__.des` 只暴露 `stats/digest/pending` 三个原始字段**，面板「前三等待原因」仍由 `sample()` 从旧状态机合成、`reasonCode` 全写死 `CAPACITY` ⇒ DES 的"资源约束/缓冲/故障可解释"根本没到用户眼前；② **DES 在真机 T+1.35 s 就跑空停转**：`durationScale=0.01` 压的是**工序节拍**（钢化 85 s→0.85 s），不是仿真时钟，而投料按"每 5 仿真秒 2 片"⇒ 17 倍产能的料两秒内跑光，此后 `eventCount` 停在 107 不动、面板照样每秒刷新 —— **墙钟在跑、生产真相没跑**（本轮最隐蔽的一类假活）；③ 无任何钩子可**确定性地**推进仿真，headless 0.4 fps 下任何"等墙钟"的判据都在量浏览器有多慢。
+
+> **实现（2 源码 + 1 探针 = 3 模块 ≤10）**：`dt-boot.js` 增 `desReasonTop()`（唯一事实源 = `stats().waitReasons`，只排序+中文化）并把 `snapshot.reasonTop` 切到 DES 口径（旧口径留 `legacyReasonTop` 对照，**空集合不降级**）；投料改为按 **DES 自身 `nowUs`** 每 3 s 投 2 片；`ensureDes()` 改以 **eventCount 增长**判"在跑"；钩子补 `reasonTop/invariants/eventSeries/instance/observed/advanceTo`。`dt-ops-panel.js` 的 `renderRows` 支持 `data-<key>` 标记（原因码/资源 ID 上 DOM），**否则只能比中文文案、无法证明同源**。`REASON_LABELS` 补全 7 个 DES 原因码中文，防英文码外露。
+
+> **判据**：新增 `test-*` 无（探针不入 `test:all`）；**真机探针 `probe-des-live` 本地 31/0、线上 31/0**。**反向自证三组**（纪律 G"删掉它还有断言红吗"）：改前构建 **4✓/1✗ 退出码 1**（缺 `advanceTo`）；变异体 **M1**（面板原因栏退回旧状态机）→ **2 红**（`面板渲染 1 行 CAPACITY`、`同源缺失 CAPACITY`）；变异体 **M2**（`observed` 恒 true）→ **1 红**。**M2 第一次存活**（判据只镜像 `advanced`，无分辨力）⇒ 改成"推到同一仿真时刻后 `observed` 必须 false"才杀死 —— 这条改进本身就是本轮的教训。
+
+> **闸门**：`test:all` **285/285**、退出码 0；build **263 模块** `index-DymhSbnW.js` **1,461,508 B** / sha `82aace5a…`；发布 verified（sharecode 未轮换）；`test:live` **5/5**；线上主包与 dist **逐字节一致**（`cmp` 0）；**M3 mesh 5158（IM 970 / 实例 10,526 / 唯一几何 2,025 / drawCalls 5,095~5,101）三采样一致 ⇒ 零几何改动，与基线 5158 同值**。备份 `_bak-pdca-20261206-0003/` + MANIFEST。
+
+> **坑（新，已入 MEMORY.md）**：① **`durationScale` 压节拍 ≠ 压时钟**，投料节奏必须按被压后的仿真时钟算，否则 DES 会"提前跑完然后空转"，而面板、tick、digest 全都正常；② **`reset()` 会清空 `waitReasons`**，夹具收尾后必须真实推进一段，否则后续"原因非空"判据被夹具自身搞成恒空；③ **回退做反向自证时用 `cp` 覆盖工作区文件会把本轮改动一起抹掉**（本轮实际发生，靠 `/tmp` 副本恢复）—— 反向自证应切 `dist` 或临时目录,不要动工作区源码。
+
+> **未做（不得冒充）**：DT-111 中空/夹胶 DES、DT-114 默认 des 切换（kill switch/回退未评审）、DT-209/211~213 真实资产、MEASURED 实采、5 人盲评 / 真人任务实验；`evidence/final-2026-12-04/FINAL-REPORT.md` 仍 **fail**（4 类阻断）。
+
 ## 2026-12-05 21:00 · DT-105 生产确定性治理（U-20 后续序首项）
 
 > **当前指针（2026-12-05 21:00 更新）**：按 BACKLOG U-20「后续序（不提前执行）」首项取 **DT-105**（生产路径 `Math.random` 清零），USER 区免价值三问。**遗留复核以代码为准**：`src/simulation/glass-sim.js` 去注释后仍有 **4 处** `Math.random`（`_rand` / `_randType` / `_randOrderType` / `_spreadDemo` 相位），而 `anomaly-engine` / `qc-chain` / `production-data` 早已是 mulberry32 种子流 —— 即**状态机是唯一未治理的生产事实源**，DES 影子对照拿它当基线，基线自己不复现，"同种子 digest 一致"这条验收永远不可能过。**实现（2 源码模块 + 1 守卫 + 1 探针）**：① `simulation-config.js` `SIM.spawn` 增 `seed: 20260819`（单一事实源，CRLF 文件走脚本注入，CRLF 增量 = 新增 4 行、裸 LF 不变）；② `glass-sim.js` 引入 mulberry32 子流 + `_random()` 唯一出口 + `reseed()`，**随机调用顺序逐处保持原样**（改的是随机源，不是分布）、`reset()` 内 `reseed()`。**同轮抓到并修掉两个真不确定源**：③ `_kitSeq` 计数器原不随重置归零 ⇒ 重置一次齐套组号 K1→K8 整体后移（规格/状态/相位全对、只有 kitId 漂移，最隐蔽的一类）；④ `_spreadDemo` 第 0 片目标即 `PENDING_CUT`，`place()` 走"同状态提前返回"**不重置 stateT** ⇒ 上一轮残留相位跨轮泄漏（真机热重置实测 1 片不同）—— 现显式归零。
