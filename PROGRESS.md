@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-05 21:00 · DT-105 生产确定性治理（U-20 后续序首项）
+
+> **当前指针（2026-12-05 21:00 更新）**：按 BACKLOG U-20「后续序（不提前执行）」首项取 **DT-105**（生产路径 `Math.random` 清零），USER 区免价值三问。**遗留复核以代码为准**：`src/simulation/glass-sim.js` 去注释后仍有 **4 处** `Math.random`（`_rand` / `_randType` / `_randOrderType` / `_spreadDemo` 相位），而 `anomaly-engine` / `qc-chain` / `production-data` 早已是 mulberry32 种子流 —— 即**状态机是唯一未治理的生产事实源**，DES 影子对照拿它当基线，基线自己不复现，"同种子 digest 一致"这条验收永远不可能过。**实现（2 源码模块 + 1 守卫 + 1 探针）**：① `simulation-config.js` `SIM.spawn` 增 `seed: 20260819`（单一事实源，CRLF 文件走脚本注入，CRLF 增量 = 新增 4 行、裸 LF 不变）；② `glass-sim.js` 引入 mulberry32 子流 + `_random()` 唯一出口 + `reseed()`，**随机调用顺序逐处保持原样**（改的是随机源，不是分布）、`reset()` 内 `reseed()`。**同轮抓到并修掉两个真不确定源**：③ `_kitSeq` 计数器原不随重置归零 ⇒ 重置一次齐套组号 K1→K8 整体后移（规格/状态/相位全对、只有 kitId 漂移，最隐蔽的一类）；④ `_spreadDemo` 第 0 片目标即 `PENDING_CUT`，`place()` 走"同状态提前返回"**不重置 stateT** ⇒ 上一轮残留相位跨轮泄漏（真机热重置实测 1 片不同）—— 现显式归零。
+
+> **判据**：新增 `test-dt105-deterministic` **22/0**（Ⅰ 源码零 `Math.random` + **拿改前备份数出 4 次作反向自证**；Ⅱ 同 seed 两实例 18 片逐位指纹零差；Ⅲ seed+1 必须 18/18 全不同、防"常数冒充确定性"；Ⅳ reset 重放 + kitId 归零专项；Ⅴ 变异体 M1 转发 `Math.random` → 18/18 漂移、M2 常数源 → ③ 必红）。**换据 1 处不削弱**：`test-alarm-delay` ⑧「SIM.alarm 段之前逐字节一致」按设计报警（我确实在 SIM.spawn 段内加了 4 行）⇒ 补 `SPAWN_SEED` 剥离区，218 → **224/0**（六条反向自证全部重新成立）。**真机探针** `probe-dt105-determinism` 本地/线上各 **13/0**。
+
+> **真机取证两次踩在同一类坑上**：首发版本拿"跑了 1.2 s 的快照"比"重置后的快照"→ 4 片状态不同，**那是采样时点差不是不确定性**；第二版加了 200 ms 等待，等待期间 `update()` 仍在推进（LAMINATING↔INSULATING 分支随订单类型裁剪），仍读出 1 片差异 ⇒ 正解 = 同一 `evaluate` 内 `setPaused(true)` 后连做三次 reset→采样，页面实例与同配置新实例也纳入对照，差异方才归零。**闸门**：build **263 模块** `index-BiOfWauU.js` 1,459,930 B / sha `a609c8a8…` → `test:all` **285/285**（284 + 新增）→ 发布 `verified:true`（sharecode 未轮换）→ `test:live` 5/5 → 三方 cmp 0（dist = 暂存 = 线上）；M3 mesh **5158**（IM 970 + 非 IM 4188，纯逻辑改动零几何，与基线 5156/970 同带）。**未做（不得冒充）**：动效层（`fx/particles`、`edge-anim`、`cutting-machine` 等 `src/` 内余 55 处）按 §13.1「UI 动效随机性可以保留」有意不动；DES 默认切换 DT-114、中空夹胶 DES DT-111、真实资产 DT-209/211~213、MEASURED 实采、5 人盲评 / 真人任务 / 线上验收 `FINAL-REPORT.md` 仍 **fail**。
+
 ## 2026-12-04 23:30 · U-20 第 3 批：浮动面板布局收口（压 dock / 溢视口 / 自动摘要）
 
 > **当前指针（2026-12-04 23:30 更新）**：上一批接线完成后四个浮动面板首次同时在真机上出现，`probe-panel-layout` 三视口一次抓到**两处真实布局缺陷**：① `dt-ops-panel` 的 `bottom` 写死 72px，而 `#bottomdock` 顶边在 1440×810 实测 634、面板底边 738 ⇒ **压住 dock 104px**（z-index 24 > dock 4，dock 按钮点不到），三视口同病；② 1280×720 下 `cap-panel` 顶部 **y=−4 溢出视口上沿**。根因不是数值微调：720p 垂直空间**根本放不下**四个面板（dt-ops 底边 126 + 高 310 ⇒ cap 需 bottom≈456，而展开要 278px ⇒ top 为负）。**修法** = 承认容量约束：`bottom` 统一改 `calc(var(--dock-h,160px) + 16px)`（与 `#leftrail/#rightrail` 同一套算法，dock 高度由 `layout-shell.js` 实测写入）；小视口把产能面板**收成摘要条**（`.cap-compact`：头部含两档口径标签 + 一行瓶颈真值，正文/页脚/口径条一起让位）。**收起判据用实测固定带高度** `headH + footH + BODY_MIN_H`，不写常数 —— 改文案后阈值自动跟着走。

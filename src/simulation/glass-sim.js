@@ -15,6 +15,43 @@ import { SIM } from '../config/simulation-config.js';
 export const GLASS_STATE = SIM.states;
 
 // ------------------------------------------------------------
+// DT-105 生产确定性治理:状态机随机源改为**种子化独立子流**
+// ------------------------------------------------------------
+// 依据(docs/digital-twin-leapfrog/02-语义内核与资源约束仿真详细设计.md §13.1):
+//   · 所有生产随机性使用独立 seed 流;
+//   · 禁止 Math.random() 进入生产事实。
+// 为什么必须做:改造前 `_randSize/_randType/_randOrderType/_spreadDemo` 全走
+//   `Math.random()` ⇒ 同一次启动的两个会话会得到不同的玻璃规格/品种/订单分支/
+//   初始阶段相位,"同种子 digest 一致"这条验收(06-WBS 验收矩阵「确定性」行)
+//   在产品路径上根本无法成立;而 legacy 视图正是 DES 影子对照的基线,
+//   基线自己不复现,任何 A/B 差异都无法归因。
+// 实现约束:
+//   ① 用一个 mulberry32 实例串行消费 —— 与既有 anomaly-engine / qc-chain /
+//      production-data 的写法同构,不引入新依赖;
+//   ② 随机调用顺序**逐处保持原样**(尺寸 → 品种 → 订单类型 → 铺开相位),
+//      使本次改动只改变"随机源",不改变数据分布;
+//   ③ reseed() 供 reset() 调用 ⇒ 全局重置后序列**从同一起点重放**,
+//      这是"同输入同输出"的可复现前提;
+//   ④ 动效层(fx/particles、edge-anim 等)的随机性**有意保留** ——
+//      按 §13.1「UI 动效随机性可以保留」,它们不进事件日志、不参与对拍。
+const DEFAULT_SEED = (() => {
+  const v = SIM && SIM.spawn ? SIM.spawn.seed : undefined;
+  return Number.isInteger(v) ? v : 20260819;
+})();
+
+// 种子化 PRNG(mulberry32):32 位状态、周期 2^32、无外部依赖
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function rng() {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ------------------------------------------------------------
 // 单片玻璃(片级追踪的最小单元)
 // ------------------------------------------------------------
 export class GlassPiece {
@@ -61,6 +98,22 @@ export class GlassFlow {
     this._spawnT = 0;         // 补片计时
     this.lastFinished = null; // 最近完工玻璃 ID(看板/演示用)
     this.procParams = null;   // U-05 工艺参数表(createProcessParams 注入;null = 固定时长)
+    // DT-105:确定性随机源 —— 每次构造都从同一 seed 起点开始,
+    // 使「新建 GlassFlow().reset()」在两个会话里产出逐位一致的数据集。
+    this.seed = Number.isInteger(cfg && cfg.spawn && cfg.spawn.seed) ? cfg.spawn.seed : DEFAULT_SEED;
+    this._rng = mulberry32(this.seed);
+  }
+
+  // 重播种:把随机序列拨回起点(DT-105)。reset() 调用它 ⇒ 重置后可复现。
+  reseed(seed) {
+    if (Number.isInteger(seed)) this.seed = seed;
+    this._rng = mulberry32(this.seed);
+    return this.seed;
+  }
+
+  // 随机源唯一出口:全部生产随机性都从这里取(禁止再直接 Math.random)
+  _random() {
+    return this._rng();
   }
 
   // U-05 工艺参数驱动:阶段时长按玻璃工艺参数动态计算(厚度/品种)。
@@ -82,7 +135,7 @@ export class GlassFlow {
   }
 
   _rand(a, b) {
-    return a + Math.random() * (b - a);
+    return a + this._random() * (b - a);
   }
 
   _randSize() {
@@ -95,12 +148,12 @@ export class GlassFlow {
 
   _randType() {
     const ts = this.cfg.glassTypes;
-    return ts[(Math.random() * ts.length) | 0];
+    return ts[(this._random() * ts.length) | 0];
   }
 
   _randOrderType() {
     const os = this.cfg.orderTypes;
-    return os[(Math.random() * os.length) | 0];
+    return os[(this._random() * os.length) | 0];
   }
 
   // 创建一片指定规格的玻璃(T-044 调度按订单切割任务下发;spec 支持
@@ -446,12 +499,22 @@ export class GlassFlow {
       const stages = [...base, branch]; // 6 个可达工位,按订单类型裁剪
       this.place(id, stages[i % stages.length]);
       // 错开阶段计时,避免整批同步迁移(视觉同步跳动)
+      // DT-105:新片初态本就是 PENDING_CUT,`place()` 走 `p.state === target` 提前返回、
+      //   **不重置 stateT**;若某片带着上一轮的残留相位(热重置时 update() 已推进过它),
+      //   第 0 号的相位就会跨轮泄漏(真机两次重置实测 1 片 stateT 不同)。
+      //   这里显式归零,使铺开的起点只取决于 seed,而不取决于"重置前跑了多久"。
+      p.stateT = 0;
       const dur = this.cfg.stageDuration[p.state] || 1;
-      p.stateT = Math.random() * dur * 0.7;
+      p.stateT = this._random() * dur * 0.7;
     });
   }
 
   // 重置(T-045 时钟系统"重置"用):清空全部在制玻璃,恢复初始批次
+  // DT-105:先 reseed ⇒ 重置后同 seed 重放同一序列(同输入 → 同输出)。
+  //   同轮由守卫 test-dt105-deterministic ④ 抓到:**kitId 计数器原未随重置归零**,
+  //   重置一次就整体后移(K1x → K8/K9...),于是"重置后再跑"与"冷启动"
+  //   齐套组号不一致 —— 片规格/状态/相位全一致而 kitId 漂移,
+  //   属"看起来可复现、对拍时却通不过"的隐性不确定源,本轮一并归零。
   reset() {
     this.pieces.clear();
     this.order.length = 0;
@@ -459,6 +522,8 @@ export class GlassFlow {
     this.time = 0;
     this._spawnT = 0;
     this.lastFinished = null;
+    this._kitSeq = 0;
+    this.reseed();
     const ids = this.createOrder(this.cfg.spawn.seedCount);
     this._spreadDemo(ids);
     return ids;

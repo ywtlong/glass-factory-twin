@@ -757,6 +757,11 @@ export function alarmCollapseThresholdOf(opts) {
     { id: 'PROV', mode: 'new', key: '      provenance: {', end: String.fromCharCode(10) + '      },', eatBlank: true, eatLead: true, must: ['vendorRange', 'positionInRange'], label: 'kpi.energy.provenance(IMP-07 厂商溯源表)' },
     // SCHED_NOTE 只删本轮新增的 3 行口径注释;上方 `// 连续钢化炉节拍参数…` 三行是**改前就有**的,
     //   故必须 walkBack:false,否则会把既有注释一起剥掉(实测:会多剥 62 字符)。
+    // DT-105(2026-12-05):状态机种子字段新增在 SIM.spawn 段内 —— 该段位于 SIM.alarm
+    //   **之前**,不声明就是一处未声明的段外改动,prefix 判据必须报警。块 = 3 行依据注释
+    //   + 1 行 seed(walkBack 吃掉紧邻同缩进注释);until 取"块尾之后的第一行"
+    //   (即 `  },` 收尾 spawn 段),保证 seedCount/interval/cap 一行都不动。
+    { id: 'SPAWN_SEED', mode: 'new', key: '    seed: 20260819,', end: null, until: '  },', walkBack: true, must: ['seed: 20260819'], label: 'SIM.spawn.seed(DT-105 确定性种子)' },
     { id: 'SCHED_NOTE', mode: 'new', prefix: true, key: '    // 口径(IMP-04)', end: null, until: '    line: { typLen: 1.8', eatBlank: false, walkBack: false, must: ['炉节拍', '通过时间'], label: 'schedule.line 上方口径注释(IMP-04)' },
   ];
   // strip=true ⇒ 从新版删除;strip=false ⇒ 两版同替换为标记
