@@ -53,7 +53,7 @@ let all = walk(panel.root);
 const textOf = () => walk(panel.root).map((x) => x.textContent || '').join(' ');
 
 panel.update({
-  source: { mode: 'demo', label: '演示观测' },
+  source: { level: 'DEMO', mode: 'demo', label: '演示观测' },
   bottleneckTop: [
     { resourceId: 'furnace', label: '钢化炉', utilization: 0.92, waitSec: 720 },
     { resourceId: 'cutting', label: '切割机', utilization: 0.81, waitSec: 300 },
@@ -72,11 +72,25 @@ ok(text.includes('下游满'), '渲染等待原因');
 ok(text.includes('建议增加批次'), '渲染建议');
 
 const src = all.find((x) => x.className === 'dtops-src');
-ok(src && src.textContent === '演示观测', '数据来源标签为演示观测');
-ok(src && src.dataset.mode === 'demo', '演示来源 mode=demo');
+// DT-405 换据：来源徽章的判据从"文案字面 == 演示观测"改为"等级 + 色档 + 文案取自 label 结果"。
+// 原判据锁死了一个写死文案，恰好让"4 档被压成 demo/measured 二值"这个缺陷藏在字面量后面。
+ok(src && src.dataset.level === 'DEMO' && src.dataset.mode === 'demo', '演示来源等级 DEMO / mode=demo', `${src.dataset.level}/${src.dataset.mode}`);
+ok(src && src.dataset.unknown === '0', '演示来源不是回退态');
 
-panel.update({ source: { mode: 'measured', label: '实测回放' }, bottleneckTop: [], reasonTop: [], suggestions: [] });
-ok(src.textContent === '实测回放' && src.dataset.mode === 'measured', '实测来源标签切换');
+panel.update({ source: { level: 'MEASURED', mode: 'measured', label: '实测数据 / DES 影子' }, bottleneckTop: [], reasonTop: [], suggestions: [] });
+ok(src.textContent === '实测数据 / DES 影子' && src.dataset.mode === 'measured', '实测来源标签切换');
+ok(src.dataset.level === 'MEASURED', '实测来源等级为 MEASURED（不落回 demo）', src.dataset.level);
+// DT-405 核心判据：拟合档必须与演示档可辨认 —— 改前 FITTED 被压成 demo，客户分不出"拟合"和"编的"。
+panel.update({ source: { level: 'FITTED', mode: 'fitted', label: '拟合数据' }, bottleneckTop: [], reasonTop: [], suggestions: [] });
+ok(src.dataset.level === 'FITTED' && src.dataset.mode === 'demo', '拟合来源保留 FITTED 等级（不再被压成 demo）', src.dataset.level);
+panel.update({ source: { level: 'LIVE', mode: 'live', label: '实时数据' }, bottleneckTop: [], reasonTop: [], suggestions: [] });
+ok(src.dataset.level === 'LIVE' && src.dataset.mode === 'measured', '实时来源等级 LIVE / mode=measured');
+// 纪律 D：缺来源不得默认成演示，否则"没数据"看起来"有来源"。
+panel.update({ bottleneckTop: [], reasonTop: [], suggestions: [] });
+ok(src.dataset.level === 'UNKNOWN' && src.dataset.unknown === '1' && src.textContent === '来源待求值', '缺来源标 UNKNOWN 而非默认演示');
+// 未知等级字符串也不许猜成 demo。
+panel.update({ source: { level: 'SOMETHING', mode: 'x', label: '来源不可识别' }, bottleneckTop: [], reasonTop: [], suggestions: [] });
+ok(src.dataset.level === 'UNKNOWN' && src.dataset.unknown === '1', '未知等级不猜测、标 UNKNOWN');
 all = walk(panel.root);
 const empty = textOf();
 ok(empty.includes('暂无瓶颈数据') || empty.includes('当前窗口无等待事件'), '空数据有占位文案');
@@ -95,7 +109,9 @@ actionBtns[1].click();
 ok(actions.join(',') === 'add-furnace,changeover-fast', '按钮回调 id 正确');
 
 panel.showActionResult('估算：吞吐 +18%');
-const result = walk(panel.root).find((x) => x.className === 'dtops-result dtops-action-result');
+// DT-405：折叠标记会追加到 className 上，精确等值匹配会失效 ⇒ 改按类名集合判。
+const hasCls = (x, cls) => String(x.className || '').split(/\s+/).includes(cls);
+const result = walk(panel.root).find((x) => hasCls(x, 'dtops-result') && hasCls(x, 'dtops-action-result'));
 ok(result && result.textContent.includes('+18%') && result.dataset.show === '1', '情景结果可见');
 
 panel.destroy();

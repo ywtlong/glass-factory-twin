@@ -13,9 +13,33 @@ dist-verify9/
 .vite/
 _depb.js
 
+# 轮次备份与一次性产物（2026-12-08 收敛整理补）
+# 备份目录按纪律"只备份不提交"；临时脚本一律入 scripts/_attic/ 而非留在 scripts/。
+_bak-*/
+tmp-*/
+scripts/_tmp*.mjs
+scripts/_tmp*.py
+scripts/_dbg-*.mjs
+scripts/_fix-*.mjs
+scripts/_reverse-*.mjs
+scripts/_attic-move-*.mjs
+docs-tmp-*.png
+docs-tmp-*.json
+
+# 根目录一次性脚本与变异体运行时存档（2026-12-08 公开前整理补）
+# 变异体脚本会改源码再还原，.mutant-archive-* 是它运行时临时存的产品副本，
+# 不是源码；根目录的 _tmp_*.mjs / _tmp_*.py 同属一次性探针。
+_tmp*.mjs
+_tmp*.py
+.mutant-archive-*/
+
 # 代理/agent 工作态（非项目源码）
 .workbuddy/
 
 # 系统/编辑器
 .DS_Store
 *.log
+
+# 导出产物（npm run export:glb 可随时重新生成，单文件 33MB）
+# 2026-12-08 公开前整理：产品侧零引用，不入库
+exports/

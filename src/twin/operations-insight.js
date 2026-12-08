@@ -274,6 +274,12 @@ const normalizeResource = (resource, index) => {
   const label = `资源 ${resourceId}`;
   return {
     resourceId,
+    // 调用方声明的人类可读名（dt-boot 的 LABELS：TEMPERING → 钢化炉）。
+    // 首版这里把 label 丢了，rankBottlenecks 的输出只有 resourceId ⇒ 面板
+    // `b.label || b.resourceId` 兜底成英文码，客户看到「LAMINATING 100%」
+    // （2026-12-07 真机截图实证）。这里只做**透传**：不参与排序、不参与校验，
+    // 缺省时仍是 null，交由面板决定怎么显示（不得静默编造中文名）。
+    label: typeof resource.label === 'string' && resource.label.length > 0 ? resource.label : null,
     kind: resource.kind ? String(resource.kind) : null,
     capacity: readCapacity(resource, label),
     utilization: readUtilization(resource, label),
@@ -330,6 +336,8 @@ export const rankBottlenecks = (resources, events) => {
     }
     return {
       resourceId: base.resourceId,
+      // 与 normalizeResource 同源透传（不在这里另起一套映射，否则又变成两份事实源）
+      label: base.label === undefined ? null : base.label,
       kind: base.kind,
       capacity: base.capacity,
       utilization: base.utilization,
@@ -386,8 +394,13 @@ const buildSuggestions = (snapshot) => {
 
   const top = bottlenecks[0];
   if (top) {
+    // DT-405 同轮修：这里原先直接用 top.resourceId，于是 DT-404 那个
+    // "normalizeResource 丢 label"缺陷只修了列表行，**建议文案仍是英文资源码** ——
+    // 面板底部那句「首要瓶颈为 LAMINATING」就是它。同一份数据的两处消费必须同源，
+    // 否则"修了一半"看起来像修好了（列表是中文、文案是英文，最容易被当成两个模型）。
+    const topName = top.label || top.resourceId;
     lines.push(
-      `首要瓶颈为 ${top.resourceId}：利用率 ${pct(top.utilization)}、队列 ${top.queueLength}、`
+      `首要瓶颈为 ${topName}：利用率 ${pct(top.utilization)}、队列 ${top.queueLength}、`
       + `累计等待 ${top.waitSec}s。优先扩容或把负载分流到同类资源。`,
     );
   } else {

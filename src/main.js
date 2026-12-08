@@ -4,6 +4,8 @@
 // 设备动画驱动约定(T-035 起,现已全覆盖):每台设备均为 Equipment 实例,主循环只调 eq.update(delta),
 //   动画由设备模块自管(setIdle);遗留设备经 wrapEq 适配器包装(复用其 joints 引用),后续里程碑可原生继承 Equipment。
 import * as THREE from 'three';
+import { collectPickCandidates, pickWithBvh } from './core/pick-bvh.js'; // DT206-PICK 拾取候选粗筛+精确命中(纯逻辑,node 可测)
+import { createRaycasterAdapter, pickCandidatesCached } from './core/pick-bvh-runtime.js'; // DT206-PICK 射线适配器 + 候选集帧龄缓存
 import { createScene } from './core/scene.js';
 
 // 初始化期错误捕获(调试钩子,仅出错时写 body.dataset.bootErr,供自动化无头诊断;对演示画面不可见)
@@ -3385,12 +3387,17 @@ window.__DEVICE_SELECT__ = selectDevice; // 调试钩子(自动化验证面板�
 // 点击空白处 → 收起面板(演示交互:点设备看参数、点空白退出);
 // T-069 设备聚焦:选中设备同时飞近(DEVICEFOCUS.enabled 时);再点同设备 → 取消选中+停聚焦(toggle)。
 const pickRay = new THREE.Raycaster();
+// DT206(2026-12-07):三处拾取(点击/单点辨识/悬停)从此不再全场景逐三角。
+//   改前真机基线(probe-pick-latency, meshes 5,158 / tri 246,436):p50 9.4ms / p95 10.4ms。
+const pickRayAdapter = createRaycasterAdapter(pickRay); // DT206-PICK
+const pickCandidates = () => pickCandidatesCached(() => collectPickCandidates(scene.children)); // DT206-PICK
+const pickScene = () => pickWithBvh({ raycaster: pickRayAdapter, objects: pickCandidates(), ray: pickRay.ray, findDevKey }); // DT206-PICK
 const pickNdc = new THREE.Vector2();
 renderer.domElement.addEventListener('pointerdown', (e) => {
   pickNdc.x = (e.clientX / innerWidth) * 2 - 1;
   pickNdc.y = -(e.clientY / innerHeight) * 2 + 1;
   pickRay.setFromCamera(pickNdc, camera);
-  const hits = pickRay.intersectObjects(scene.children, true);
+  const hits = pickScene().candidates; // DT206-PICK（原 pickRay.intersectObjects(scene.children, true)）
   let key = null;
   for (const h of hits) {
     key = findDevKey(h.object, h);
@@ -3410,7 +3417,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   pickNdc.x = (e.clientX / innerWidth) * 2 - 1;
   pickNdc.y = -(e.clientY / innerHeight) * 2 + 1;
   pickRay.setFromCamera(pickNdc, camera);
-  const hits = pickRay.intersectObjects(scene.children, true);
+  const hits = pickScene().candidates; // DT206-PICK
   let key = null, ambKey = null, firstObj = null;
   for (const h of hits) {
     if (!key) key = findDevKey(h.object, h);
@@ -4799,7 +4806,7 @@ function animate() {
     pickNdc.y = -(lastPointer.y / innerHeight) * 2 + 1;
     pickRay.setFromCamera(pickNdc, camera);
     const _tRay0 = performance.now(); // 性能取证(2026-12-03):悬停 raycast 单次耗时,探针读 __HOVER_MS__
-    const hits = pickRay.intersectObjects(scene.children, true);
+    const hits = pickScene().candidates; // DT206-PICK
     const _rayMs = +(performance.now() - _tRay0).toFixed(2);
     if (!window.__HOVER_MS__) window.__HOVER_MS__ = [];
     if (window.__HOVER_MS__.length < 200) window.__HOVER_MS__.push(_rayMs);

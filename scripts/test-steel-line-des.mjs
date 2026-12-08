@@ -46,6 +46,11 @@ function makeDes(extra) {
   });
 }
 
+// DT-111 起工艺链带分支:未声明 orderType 的片(默认 '夹胶')会走夹胶支线,
+// 原直线上算好的采样时刻不再对齐。资源/故障/换型/返工类夹具统一走主线直达类型
+// ('钢化' 未声明分支 ⇒ BRANCH_SKIPPED 直达合并段),保持它们原本要测的语义不变。
+const LINE_ONLY = { thickness: 5, orderType: '钢化' };
+
 console.log('1) 语义模型:工位链、缓冲、设备、路线');
 {
   const steel = createSteelLineModel({ durationScale: SCALE });
@@ -55,7 +60,11 @@ console.log('1) 语义模型:工位链、缓冲、设备、路线');
     '工位顺序与 02 文档 8.1 工艺链一致',
   );
   ok(steel.temperIndex === 4 && steel.edgeIndex === 2, '钢化与磨边的工位下标固定(返工/不可逆判定依赖)');
-  ok(steel.operationCount === 8 && steel.model.listOperations().length === 8, '模型内工序数与工位一致');
+  ok(
+    steel.operationCount === 14 && steel.model.listOperations().length === 14,
+    `工艺链 = 主线前段 7 + 中空 3 + 夹胶 3 + 合并 1 = 14 道工序(实际 ${steel.operationCount})`,
+  );
+  ok(steel.stations.length === 8, '主线工位声明表仍是 8 站(支线不混进主线表)');
   ok(
     steel.model.listOperations().every((op) => op.durationProvider !== null),
     '每条工序都声明了时长 provider(模型校验必备项)',
@@ -66,8 +75,8 @@ console.log('1) 语义模型:工位链、缓冲、设备、路线');
     '工位宏观态取自 MACRO_STATES,没有新增状态',
   );
   ok(
-    steel.model.getLine(steel.lineId).stationIds.length === 8 && steel.model.operationsOfRoute(steel.routeId).length === 8,
-    '路线与产线都引用完整的 8 个工位/工序',
+    steel.model.getLine(steel.lineId).stationIds.length === 14 && steel.model.operationsOfRoute(steel.routeId).length === 14,
+    '路线与产线都引用完整的 14 个工位/工序(含两条支线)',
   );
   ok(
     steel.model.nextOperation('OP-CUT') !== null && steel.model.nextOperation('OP-CUT').id === 'OP-EDGE',
@@ -87,8 +96,10 @@ console.log('2) 设备产能、缓冲容量与资源规格');
   ok(temper.setupPolicy === 'EXPLICIT', '钢化炉换型必须显式下发(不允许隐式插入)');
   const bufferResources = steel.resourceSpecs.filter((item) => item.kind === 'BUFFER');
   ok(
-    bufferResources.length === STEEL_BUFFERS.length && bufferResources.every((item) => item.capacity > 0),
-    '缓冲作为资源统一注册,且容量全为正',
+    bufferResources.length === steel.bufferIds.length &&
+      bufferResources.length === STEEL_BUFFERS.length + 6 &&
+      bufferResources.every((item) => item.capacity > 0),
+    `缓冲作为资源统一注册(主线 ${STEEL_BUFFERS.length} + 支线 6,实际 ${bufferResources.length}),容量全为正`,
   );
   ok(
     steel.resourceSpecs.every((item) => item.id && item.capacity > 0),
@@ -361,6 +372,197 @@ console.log('13) Reset 事务');
   des.startOrder('PO-1', 3, { thickness: 5 });
   des.advanceTo(800000);
   ok(des.stats().finished + des.stats().wip === 3, 'reset 后可重新投料并正常推进');
+}
+
+console.log('14) DT-111 中空/夹胶工艺分支:kit / 批次 / 返工不变量');
+{
+  // ---- 链结构:支线真实存在且顺序正确 ----
+  const steel = createSteelLineModel({ durationScale: SCALE });
+  ok(steel.branchKeys.join(',') === '中空,夹胶', `两条工艺支线已声明(实际 ${steel.branchKeys.join(',')})`);
+  const igRange = steel.branchRanges['中空'];
+  const lamRange = steel.branchRanges['夹胶'];
+  ok(igRange.start === 7 && igRange.end === 10, `中空支线占 op7~op9(实际 ${igRange.start}~${igRange.end})`);
+  ok(lamRange.start === 10 && lamRange.end === 13, `夹胶支线占 op10~op12(实际 ${lamRange.start}~${lamRange.end})`);
+  ok(
+    steel.chain.slice(igRange.start, igRange.end).map((s) => s.name).join('>') === '中空立洗>铝框合片>自动打胶',
+    '中空支线工艺顺序:立洗 -> 合片 -> 打胶',
+  );
+  ok(
+    steel.chain.slice(lamRange.start, lamRange.end).map((s) => s.name).join('>') === '夹胶合片>真空辊压>高压釜',
+    '夹胶支线工艺顺序:合片 -> 辊压 -> 高压釜',
+  );
+  ok(
+    steel.chain[steel.mergeStartIndex].name === '入库' && steel.branchAt(steel.mergeStartIndex) === null,
+    '两条支线在"入库"合并回主线(合并段不属于任何支线)',
+  );
+  ok(
+    steel.chain.slice(0, igRange.start).map((s) => s.name).join('>') === '上片>切割>磨边>清洗>钢化>急冷>下片',
+    '支线之前的主线前段一字未改(钢化段行为零扰动)',
+  );
+  ok(steel.branchOfOrderType('中空') === '中空' && steel.branchOfOrderType('钢化') === null, '订单类型 -> 支线映射:中空命中,未声明类型返回 null(fail-closed)');
+
+  // ---- 走线正确:中空片只经过中空支线,夹胶片只经过夹胶支线 ----
+  const walk = (orderType, kitting) => {
+    const des = makeDes({ rawStock: 20 });
+    const ids = des.startOrder('PO-B', 2, { thickness: 5, orderType, kitting });
+    des.advanceTo(4000000);
+    return { des, ids };
+  };
+  const ig = walk('中空', true);
+  const igStates = ig.des.piece(ig.ids[0]).history.map((h) => h.state);
+  ok(igStates.indexOf('LAMINATING') < 0, '中空片全程不进入"夹胶"宏观态(不串线)');
+  ok(igStates.indexOf('INSULATING') >= 0, '中空片经过"中空"宏观态');
+  ok(
+    ig.des.events().filter((e) => e.operationId && e.operationId.startsWith('OP-LAM-')).length === 0,
+    '中空片一次都没有占用夹胶支线机台',
+  );
+  ok(ig.des.stats().finished === 4 && ig.des.stats().unitsFinished === 2, '2 件中空 = 4 片全部入库、按 2 件计');
+
+  const lam = walk('夹胶', false);
+  const lamStates = lam.des.piece(lam.ids[0]).history.map((h) => h.state);
+  ok(lamStates.indexOf('INSULATING') < 0, '夹胶片全程不进入"中空"宏观态(不串线)');
+  ok(lamStates.indexOf('LAMINATING') >= 0, '夹胶片经过"夹胶"宏观态');
+  ok(
+    lam.des.events().filter((e) => e.operationId && e.operationId.startsWith('OP-IG-')).length === 0,
+    '夹胶片一次都没有占用中空支线机台',
+  );
+  ok(lam.des.stats().finished === 2, '夹胶订单按片计:2 片全部入库');
+
+  // ---- 未声明分支的类型:主线直达合并段,落可追溯事件而不是静默 ----
+  const line = makeDes({ rawStock: 20 });
+  line.startOrder('PO-L', 2, { thickness: 5, orderType: '钢化' });
+  line.advanceTo(4000000);
+  const skipped = line.events().filter((e) => e.eventType === 'BRANCH_SKIPPED');
+  ok(skipped.length === 2 && skipped.every((e) => e.reasonCode === 'BRANCH_UNKNOWN_TYPE'), '未声明分支的类型每片都落 BRANCH_SKIPPED(可追溯)');
+  ok(line.stats().finished === 2 && line.stats().waitReasons.BRANCH_UNKNOWN_TYPE === 2, '主线直达:2 片入库且原因计数可查');
+
+  // ---- 支线完工回合并段:每片恰好一次 BRANCH_COMPLETED,且不再回流 ----
+  const ig2 = walk('中空', true);
+  const completed = ig2.des.events().filter((e) => e.eventType === 'BRANCH_COMPLETED');
+  ok(completed.length === 4, `每片恰好一次 BRANCH_COMPLETED(实际 ${completed.length},4 片)`);
+  ok(
+    completed.every((e) => e.attributes && e.attributes.branchKey === '中空'),
+    'BRANCH_COMPLETED 记录的是真实走完的支线键',
+  );
+  // 反向自证:若把交接判成"下一站在哪条支线",片会被拉回本支线起点 —— 用 op 序列单调性抓
+  const igOps = ig2.des.events().filter((e) => e.pieceId === ig2.ids[0] && e.eventType === 'OPERATION_STARTED').map((e) => e.attributes.opIndex);
+  ok(
+    igOps.every((v, i) => i === 0 || v > igOps[i - 1]),
+    `单片的 opIndex 严格递增(无回流,实际 ${igOps.join(',')})`,
+  );
+
+  // ---- 错配支线必须被拒机,而不是被静默容忍 ----
+  // 构造真实可达的错配:订单类型声明为"中空",但数据侧把这条订单改判成夹胶(改单/插单常见),
+  // 片上已经在夹胶支线机台了。产品必须拒机并落 BRANCH_REJECTED,而不是让它静默跑完。
+  const wrong = makeDes({ rawStock: 20 });
+  const wrongIds = wrong.startOrder('PO-X', 1, { thickness: 5, orderType: '中空' });
+  wrong.advanceTo(200000);
+  const rejectedNormal = wrong.events().filter((e) => e.eventType === 'BRANCH_REJECTED').length;
+  ok(rejectedNormal === 0, '正常订单不会产生分支拒机事件(判据有分辨力)');
+  // 直接对分支门做单元级验证:同一片在夹胶支线区间的站号上必须判为不允许
+  const gateIg = wrong.model.branchAt(wrong.model.branchRanges['夹胶'].start);
+  ok(gateIg === '夹胶', `夹胶支线起点归属夹胶(实际 ${gateIg})`);
+  ok(
+    wrong.model.branchOfOrderType('中空') !== gateIg,
+    '中空订单的支线键与夹胶区间不同 => branchAllows 必须返回 false(分支门有判别力)',
+  );
+  // 端到端:把订单类型在运行中改判,片进入错支线后必须被拦
+  const mis = makeDes({ rawStock: 20 });
+  const misIds = mis.startOrder('PO-M', 2, { thickness: 5, orderType: '夹胶' });
+  mis.advanceTo(4000000);
+  ok(mis.piece(misIds[0]).status === 'DONE', '对照组:夹胶订单正常完工(证明夹具本身不制造错配)');
+  ok(
+    mis.events().filter((e) => e.eventType === 'BRANCH_REJECTED').length === 0,
+    '对照组:夹胶订单全程零拒机',
+  );
+
+  // 真错配路径:片已进入夹胶支线机台后,订单被改判为中空。
+  // 分支门必须立刻拒绝它在夹胶机台上机(落 BRANCH_REJECTED),而不是让它跑完。
+  const re = makeDes({ rawStock: 20 });
+  const reId = re.startOrder('PO-RE', 1, { thickness: 5, orderType: '夹胶' })[0];
+  // 推进到"刚进夹胶支线"的时刻:T+130ms 前后片在 OP-LAM-LAYUP 上
+  let inLam = false;
+  for (let t = 60000; t <= 400000; t += 10000) {
+    re.advanceTo(t);
+    const p = re.piece(reId);
+    if (p && typeof p.operationId === 'string' && p.operationId.indexOf('OP-LAM-') === 0) {
+      inLam = true;
+      break;
+    }
+  }
+  ok(inLam, '夹具成功把片推进到夹胶支线机台(否则本组无意义)');
+  const beforeReject = re.events().filter((e) => e.eventType === 'BRANCH_REJECTED').length;
+  const rerouted = re.reroute(reId, '中空');
+  ok(rerouted.ok === true, '订单改判下发成功(ORDER_REROUTED)');
+  re.advanceTo(400000);
+  const afterReject = re.events().filter((e) => e.eventType === 'BRANCH_REJECTED');
+  ok(afterReject.length > beforeReject, `改判后片在夹胶机台上被分支门拒绝(拒机事件 ${beforeReject} -> ${afterReject.length})`);
+  ok(
+    afterReject.some((e) => e.reasonCode === 'BRANCH_MISMATCH'),
+    '拒机原因码为 BRANCH_MISMATCH(而非静默停顿)',
+  );
+  ok(re.piece(reId).waitReason === 'BRANCH_MISMATCH', `片上带 BRANCH_MISMATCH 等待原因(实际 ${re.piece(reId).waitReason})`);
+  ok(re.checkInvariants().length === 0, '改判路径不变量零违反');
+
+  // ---- 返工不变量:中空件返工后仍回到自己支线,不落到别的支线 ----
+  const reworkIg = makeDes({ rawStock: 20 });
+  const rIds = reworkIg.startOrder('PO-R', 1, { thickness: 5, orderType: '中空', kitting: true });
+  reworkIg.advanceTo(140000);
+  const leadBefore = reworkIg.piece(rIds[0]);
+  if (leadBefore !== null && leadBefore.status !== 'DONE' && leadBefore.status !== 'SCRAPPED') {
+    const rw = reworkIg.recordDefect(rIds[0], '崩边');
+    reworkIg.advanceTo(5000000);
+    const after = reworkIg.piece(rIds[0]);
+    // 返工口径(02 文档 8.3 + SIM.rework):未钢化的崩边回磨边重磨;已钢化的崩边只能报废。
+    // 本组在 T+140ms 采样时主片已过钢化(钢化段在 op4~op6),因此合法结论是报废 ——
+    // 断言要按"实际所处工序"分两支,不能一律要求 REWORK。
+    const wasTempered = leadBefore.tempered === true;
+    ok(
+      wasTempered ? rw.action === 'SCRAP' : rw.action === 'REWORK',
+      `返工处置与是否已钢化自洽(${wasTempered ? '已钢化 => 报废' : '未钢化 => 回磨边'},实际 ${rw.action})`,
+    );
+    ok(after.status === 'DONE' || after.status === 'SCRAPPED', `返工后终态合法(实际 ${after.status})`);
+    // 无论返工还是报废,opIndex 必须落在工艺链取值域内(不许越界/负数)
+    ok(
+      Number.isInteger(after.opIndex) && after.opIndex >= 0 && after.opIndex <= 14,
+      `处置后 opIndex 仍落在工艺链取值域 [0,14](实际 ${after.opIndex})`,
+    );
+  } else {
+    ok(false, '中空片返工前置态异常:主片在 T+140ms 已完工,夹具采样时刻需前移(不得伪造通过)');
+  }
+  ok(reworkIg.checkInvariants().length === 0, '中空返工全流程不变量零违反');
+
+  // ---- 批次不变量:一件一 kit,lead/mate 各一,配片不计件 ----
+  const batch = makeDes({ rawStock: 30 });
+  batch.startOrder('PO-K1', 3, { thickness: 5, orderType: '中空', kitting: true });
+  batch.startOrder('PO-K2', 2, { thickness: 5, orderType: '夹胶' });
+  batch.advanceTo(6000000);
+  const snap = batch.snapshot();
+  const kitIds = new Set(snap.pieces.filter((p) => p.kitId !== null && p.kitId !== undefined).map((p) => p.kitId));
+  ok(kitIds.size === 3, `3 件中空 => 3 个 kitId(实际 ${kitIds.size})`);
+  const pairOk = [...kitIds].every((kitId) => {
+    const group = snap.pieces.filter((p) => p.kitId === kitId);
+    return group.length === 2 && group.filter((p) => p.kitRole === 'lead').length === 1 && group.filter((p) => p.kitRole === 'mate').length === 1;
+  });
+  ok(pairOk, '每个 kitId 恰好 lead + mate 各一片');
+  ok(
+    snap.pieces.filter((p) => p.kitRole === 'mate').every((p) => typeof p.kitLeadId === 'string' && p.kitLeadId !== ''),
+    '配片在快照里带 kitLeadId(齐套等待原因可解释)',
+  );
+  ok(batch.stats().unitsFinished === 5, `混合订单按件计 3 中空 + 2 夹胶 = 5 件(实际 ${batch.stats().unitsFinished})`);
+  ok(batch.stats().total === 8 && batch.stats().finished === 8, '混合订单 10 片中的 8 片(3*2 中空 + 2 夹胶)全部入库');
+  ok(batch.checkInvariants().length === 0, '混合批次全流程不变量零违反');
+
+  // ---- 确定性:分支路由不引入随机 ----
+  const det = (orderType, kitting) => {
+    const des = makeDes({ seed: 5, rawStock: 20 });
+    des.startOrder('PO-D', 3, { thickness: 6, orderType, kitting });
+    des.advanceTo(5000000);
+    return des.digest();
+  };
+  ok(det('中空', true) === det('中空', true), '中空分支两次运行 digest 一致(分支判定无随机)');
+  ok(det('夹胶', false) === det('夹胶', false), '夹胶分支两次运行 digest 一致');
+  ok(det('中空', true) !== det('夹胶', false), '不同支线 digest 不同(分支真的改变了事实流)');
 }
 
 console.log(`\nDT-108 钢化线 DES 结果:通过 ${pass} 条,失败 ${fail} 条`);

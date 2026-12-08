@@ -1,0 +1,33 @@
+﻿序号,源状态,目标状态,承载方式,严重程度,说明
+1,PENDING_CUT,CUTTING,region,low,"区域锚落位(同工区,合理)"
+2,CUTTING,EDGING,bridge,ok,
+3,EDGING,WASHING,chain,ok,
+4,WASHING,TEMPERING,chain,ok,
+5,TEMPERING,INSULATING,transfer,ok,沿世界模型 L 形转运过道(辊道承载)
+6,TEMPERING,LAMINATING,transfer,ok,沿世界模型 L 形转运过道(辊道承载)
+7,INSULATING,FINISHED,agv,ok,"AGV 单玻璃绑定:成品由 AGV 沿成品转运路径(南主干道)连续承运至成品区,R3 承载 + R4 连续满足"
+8,LAMINATING,FINISHED,agv,ok,"AGV 单玻璃绑定:成品由 AGV 沿成品转运路径(南主干道)连续承运至成品区,R3 承载 + R4 连续满足"
+
+【统计】
+合法迁移总数,8
+合格,7
+轻微,1
+中等,0
+高(悬空),0
+
+【违规项】
+无
+
+【规范工艺图节点】
+PENDING_CUT,原片上片台待切,load
+CUTTING,CNC 切割,cut
+EDGING,四边磨边,edge
+WASHING,清洗干燥,wash
+TEMPERING,钢化,temper
+INSULATING,中空合成,ig
+LAMINATING,夹胶合成,lam
+FINISHED,成品入库,finish
+
+【按订单类型导出的规范路线】
+夹胶,PENDING_CUT → CUTTING → EDGING → WASHING → TEMPERING → LAMINATING → FINISHED
+中空,PENDING_CUT → CUTTING → EDGING → WASHING → TEMPERING → INSULATING → FINISHED

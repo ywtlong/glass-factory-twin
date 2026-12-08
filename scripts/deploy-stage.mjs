@@ -72,6 +72,15 @@ const copyTree = (relBase) => {
 };
 copyTree('assets');
 
+// DT-206（2026-12-07）：把 `dist/__src/` 一并上线。
+//   它不是产品运行依赖（index.html 不引用），而是**真机探针的数据源**：
+//   probe-pick-latency 必须量到产品真实执行的那份 pick-bvh.js，线上取证时
+//   也只有把这些源文件放上去，才能对**线上产物**做双口径对比（否则线上探针
+//   直接判红 "Failed to fetch dynamically imported module"）。
+//   体积约 30KB，不参与渲染、不影响首屏。
+fs.rmSync(path.join(outDir, '__src'), { recursive: true, force: true });
+copyTree('__src');
+
 // O-04:同步 dist 根目录下的其它静态资源(favicon.svg 等)。
 //   此前脚本只复制 index.html + assets/*.js,导致新增的 favicon.svg 未上线,
 //   浏览器仍会请求 /favicon.ico → 线上控制台 404 复现。

@@ -1,0 +1,66 @@
+name: Deploy to GitHub Pages
+
+# dist/ 被 .gitignore 排除，所以页面由 Actions 构建后发布。
+# 触发：推 main/master 分支，或手动触发。
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同一时间只跑一个部署；不取消进行中的部署（避免半成品页面）
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify build output
+        # 判据：产物必须存在且含入口页，否则后续上传步骤会静默产出空站点
+        run: |
+          if [ ! -f dist/index.html ]; then
+            echo "::error::dist/index.html 不存在，构建失败"
+            exit 1
+          fi
+          if [ ! -d dist/assets ]; then
+            echo "::error::dist/assets 不存在，构建产物不完整"
+            exit 1
+          fi
+          echo "构建产物大小: $(du -sh dist | cut -f1)"
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -295,8 +295,21 @@ export function labelDataSource(input = {}) {
   }
 
   // 披露文案：无论等级如何都给出可直接渲染的一句话，避免界面自己拼措辞导致口径不一致。
+  // ⚠️ 「（由 X 降级）」**不得**在这里 push —— 那一句只对"降级"成立，对"回退"不成立。
+  // M2 2026-12-07 R5：原实现此处先按 `effectiveId !== mode` push（未知来源回退到 DEMO 时
+  // effectiveId 与 mode 都是 DEMO 所以不触发，但异常兜底路径绕过了这一层，
+  // 面板上出现「来源不可识别（由 DEMO 降级）」——两句互斥的话并排）。
+  // 现在统一由下面的 isFallback 分支决定说哪一句，两处只留一处。
   const discloseParts = [`数据来源：${level.label}`];
-  if (effectiveId !== mode) {
+  // DT-405：区分"降级"与"回退"。同一句"（由 X 降级）"会掩盖两者：
+  //   · 降级 LIVE→FITTED = 数据过期，来源本身没错，只是当期不可信；
+  //   · 回退 任何→DEMO = 来源都认不出来（fail-closed），比过期严重一层。
+  // 客户看到"由演示数据降级"会当成系统故障；看到"来源标识不可识别"才知道是数据管道没接好。
+  // 混用文案等于把两类问题说成同一类。
+  const isFallback = degradation.some((item) => item.code === DEGRADATION_CODES.MODE_UNKNOWN);
+  if (isFallback) {
+    discloseParts.push('（来源标识不可识别，已按演示数据回退）');
+  } else if (effectiveId !== mode) {
     discloseParts.push(`（由 ${LEVEL_BY_ID.get(mode).label} 降级）`);
   }
   if (staleInfo.ageSec !== null) {
@@ -336,6 +349,13 @@ export function labelDataSource(input = {}) {
     ttlSec: staleInfo.ttlSec,
     degraded: effectiveId !== mode,
     degradationReasons: degradation.map((item) => item.code),
+    // DT-405：degraded 保持原口径「最终等级与声明等级不同」——不能把"来源认不出来"
+    // 也算成降级，否则超时降级(MEASURED 打折)与回退(DEMO)混在同一个布尔里。
+    // 回退与降级的分辨交给 degradedKind：FALLBACK 认不出来 / DEMOTE 降级 / NONE 无。
+    degraded: effectiveId !== mode,
+    degradedKind: degradation.some((item) => item.code === DEGRADATION_CODES.MODE_UNKNOWN)
+      ? 'FALLBACK'
+      : (effectiveId !== mode ? 'DEMOTE' : 'NONE'),
     degradation,
     disclosure: discloseParts.join('，'),
     external: {

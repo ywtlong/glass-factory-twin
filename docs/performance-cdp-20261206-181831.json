@@ -1,0 +1,51 @@
+{
+  "stamp": "20261206-181831",
+  "host": "http://127.0.0.1:5288/",
+  "secs": 10,
+  "renderer": "headless + SwiftShader(软渲染)",
+  "fps": {
+    "avg": 0.5,
+    "gapP50": 1455.8,
+    "gapP95": 4413.6,
+    "gapMax": 4413.6,
+    "frames": 6,
+    "spanMs": 10107
+  },
+  "perf": {
+    "mesh": 5199,
+    "instanced": 970,
+    "instances": 10526,
+    "materialInstances": 1661,
+    "drawCalls": 5114,
+    "triangles": 504902,
+    "frame": 42,
+    "topGroups": [
+      "成品区:333",
+      "CCTV 视频监控系统层:281",
+      "智能立体仓库(AS/RS):175",
+      "workers:144",
+      "钢化炉加热段:138"
+    ]
+  },
+  "perfBefore": {
+    "mesh": 5199,
+    "instanced": 970,
+    "instances": 10526,
+    "materialInstances": 1661,
+    "drawCalls": 5242,
+    "triangles": 505352,
+    "frame": 36,
+    "topGroups": [
+      "成品区:333",
+      "CCTV 视频监控系统层:281",
+      "智能立体仓库(AS/RS):175",
+      "workers:144",
+      "钢化炉加热段:138"
+    ]
+  },
+  "assertions": {
+    "pass": 8,
+    "fail": 0
+  },
+  "caveat": "headless 软渲染绝对值不代表真机达标,仅同环境回归对比用"
+}

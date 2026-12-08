@@ -488,3 +488,34 @@
 - 基线档窗口 fps=0 avg=undefined min=undefined max=undefined
 - 静态基线 mesh=0 / IM=undefined / instances=undefined / drawCalls=undefined
 
+> **上面这条记录本身就是缺陷证据(2026-12-06 复核)**：`fps=0` 且四个字段 `undefined`，
+> 说明当时那次"10s 采样"其实什么都没测到。根因见下节。
+
+## 2026-12-06 · CDP 直连 fps 实测（采样方式 = requestAnimationFrame 逐帧）
+
+### 一、旧探针的两个真缺陷（`scripts/measure-fps.mjs`，保留不删，作对照）
+
+| # | 缺陷 | 具体表现 | 后果 |
+| --- | --- | --- | --- |
+| ① | 字段层级/名混用 | 读 `sc.instanced`（对）却从 `scene` 取 `drawCalls`（真实字段是 `drawCallEstimate`，渲染统计在 `renderer` 子对象） | 打印 `undefined` 仍被判"可读"，静态基线整段失真 |
+| ② | 采样器秒退 | `measure()` 里 `sampleFps()` 返回值**不含 `elapsedMs`**，判据 `span = last.elapsedMs - e0` 恒为 `undefined` → `span >= 1000` 永假 → `while` 第一轮就 break | "采样 10s"实为一次瞬时快照，`fps=0` |
+
+缺陷 ② 正是上面 12-05 那条 `0 / undefined` 记录的来源 —— **探针打印了数字，但那数字不代表它声称量到的东西**。
+
+### 二、新探针：`scripts/measure-fps-cdp.mjs`（正式采集工具）
+
+- **采样方式**：页面内注入采样器，`requestAnimationFrame` 逐帧记录 `performance.now()` 时间戳，
+  按墙钟走满 SECS 秒（默认 10s）后停止，**回传原始时间戳**而不预聚合。
+- **统计口径单一事实源**：均值 / 帧间隔分位数 / 两路互校全部由 `src/core/fps-stats.js` 计算 ——
+  与守卫 `test-performance-baseline` **共用同一份实现**，杜绝"探针一套算法、测试另一套"。
+- **直连 CDP**：脚本自行拉起 headless Chrome 并连 `--remote-debugging-port`，不依赖 agent-browser 守护
+  （后者在部分环境 `Chrome exited early without writing DevToolsActivePort`）。
+- **判据（可证伪）**：采样帧数 ≥ 2（空集合不得默认通过）、采样跨度 ≥ 目标时长 × 90%（防秒退冒充）、
+  均值 fps > 0、drawCalls 取自 `renderer.info`、`__FPS__.totalFrames` 增量与采样帧数两路互校。
+
+### 三、口径声明（不要拿这些数字当"真机达标"）
+
+headless + SwiftShader 软渲染的 fps 远低于真机 Chrome / Edge。本探针的首要价值是
+**同一环境下的版本间回归对比**（同机、同窗口、同场景），而非绝对 fps 达标判定。
+真机达标数值须在真实浏览器实测后补入本节。
+

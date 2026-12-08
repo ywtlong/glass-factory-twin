@@ -15,6 +15,19 @@
 //   5. 平均单件等待 = 平均队列 / 本工位产能（片/(片/秒) = 秒）。
 //   6. 提前期 = Σ(节拍秒 / 并联机台) + Σ 平均等待；WIP 按 Little 定律 = 吞吐 × 提前期。
 // 全部为确定性算术，不使用随机数，因此"同一输入同一结果"天然成立。
+//
+// DT-408 缓冲口径决策（2026-12-07，原 DT-404 遗留「setBuffer 对读数零影响」已闭环）：
+//   A. 缓冲住在**上游出口 / 本工位入口**，所以它限制的是"本工位能取到多少料"，
+//      不是"本工位产出的东西能堆多少"。原实现把它用在下游（拿"本工位的排队积压"
+//      去比"本工位的缓冲"），于是缓冲永远比的是错的那个堆，任何数值都不影响读数。
+//   B. 缓冲**不影响吞吐**：被缓冲挡住的料在上游等，设备负荷一点没变
+//      （真实产线里成品缓冲满只会把线停下来，不会让设备变快）。
+//   C. 缓冲**不降低等待**，只会抬高等待：可存队列 = 本工位积压 + 上游被挡回来的积压，
+//      所以"缓冲越大等待越长"是物理方向，不是缺陷。给更大的缓冲能减等待是排队论的常见
+//      误解 —— 那说的是**服务能力**（机台/节拍），缓冲只决定料"在哪等"。
+//   D. 缓冲 = 0 是物理特例：上游只能在本工位空闲的那一秒把料递进来，站内没有队列
+//      ⇒ 等待 ≈ 单台加工时长 ÷ 并联机台数（实现上与"无排队"同口径）。
+//   E. null 与 0 严格区分（null = 不限，0 = 不能排队），绝不互相静默代替。
 
 export const WHATIF_SCHEMA_VERSION = '1.0';
 
@@ -39,6 +52,18 @@ const KNOWN_OPS = new Set(CHANGE_OPS);
 
 const SEC_PER_HOUR = 3600;
 const EPS = 1e-9;
+
+// DT-408 队列口径：用确定性的**平均队列长度**而不是"时域内单调增长到期末"，
+// 否则等待会随时域线性膨胀（时域从 1h 拉到 8h，同一个瓶颈的等待就变 8 倍），
+// 而真实产线早就进入稳态：队列稳定在 每片加工时间 × (服务强度 / (1 − 服务强度))。
+//   · 服务强度 ρ < 1 ⇒ 队列是空/满交替的 M/M/1 型，平均队长 = ρ²/(1−ρ)（自带"站不满几乎不等"）；
+//   · ρ ≥ 1 ⇒ 队列无界，随时域单调增长 ⇒ 平均队长 = 时域内线性均值 = (流入−产能)×时域/2。
+// 两种口径都在"期末积压"的同一坐标系里，可由 queueRate 反推，便于审计。
+const QUEUE_MODEL = Object.freeze({
+  STEADY: 'STEADY_DEMAND',
+  OVERLOAD: 'OVERLOAD',
+  NO_QUEUE: 'NO_QUEUE',
+});
 
 // 可行性问题码。blocker 表示该方案物理上跑不通（需求超出产能、无工位），
 // warning 表示方案能跑但存在隐患（缓冲不够、变更被拒），不阻断但必须如实展示。
@@ -246,12 +271,52 @@ function computeScenario(state) {
     const utilization = station.capacityPerHour > 0 ? load / station.capacityPerHour : 0;
     const queueRate = Math.max(0, inflow - station.capacityPerHour);
     const queuePieces = queueRate * horizonHours;
-    // 有限缓冲时队列只能堆到缓冲容量，多出来的部分在现实中会变成上游阻塞。
-    const storedPieces = station.buffer === null ? queuePieces : Math.min(queuePieces, station.buffer);
-    // 平均队列取期末的一半（线性增长），再换成平均单件等待秒数。
-    const waitSec = station.capacityPerHour > 0
-      ? (storedPieces / 2) / station.capacityPerHour * SEC_PER_HOUR
+    const processSec = station.cycleSec / station.machines;
+
+    // ---- DT-408 缓冲：改判"上游能递进来多少"（口径 A/B/C/D）----
+    // 本工位自身的积压（流入 > 产能）凡是超过缓冲容量的部分，都转成"上游被挡回来"：
+    // 这些料**不在本工位等**，本工位的平均等待因此变短。反过来，缓冲越大，能被
+    // 挡回去的越少 ⇒ 在本工位等的越多 ⇒ 等待越长（口径 C，物理方向如此）。
+    //
+    // ❗ 分段要严格按**本工位是否过载**判，不能直接拿 blockedRate 当分子（2026-12-07 自查纠错）：
+    //    首版 `Math.min(queueRate - buffer/h, 0) + upstreamBlockedRate` 不分段，于是**未过载的
+    //    下游站**也继承了上游的 138 片/h "堵塞"，诊断层据此把"清洗上游不堵"误判成"堵"。
+    //    正确口径：本工位自己过载 ⇒ 只有超出缓冲的那部分被挡回；本工位不过载（ρ ≤ 1）
+    //    ⇒ 来一片做一片，积压留在**上游**，本工位自己一点不堵（诊断才对得上物理）。
+    const bufferCapsRate = station.buffer === null ? Infinity : station.buffer / horizonHours;
+    const ownBlockedRate = station.buffer !== null && queueRate > bufferCapsRate
+      ? queueRate - bufferCapsRate
       : 0;
+    const blockedRate = ownBlockedRate;
+    const serviceIntensity = station.capacityPerHour > 0 ? queueRate / station.capacityPerHour : 0;
+    let waitSec;
+    let queueModel;
+    if (station.buffer !== null && station.buffer <= 0) {
+      // 站内不能排队：料只能在本工位空闲的那一秒递进来，平均在站内待半台加工时长。
+      waitSec = processSec / 2;
+      queueModel = QUEUE_MODEL.NO_QUEUE;
+    } else if (queueRate > EPS) {
+      // 过载（ρ ≥ 1）：队列无界增长，平均长度 = 时域内线性均值 = 期末积压的一半。
+      // 缓冲只截走"站外"的那一部分 ⇒ 站内排队从 0 涨到 min(期末积压, 缓冲)。
+      // 每片占用 = 单台加工时长 processSec（已按并联机台折算），所以
+      // 等待秒数 = 平均站内片数 × processSec。**不要再除一次产能** —— 那会把
+      // "片/(片/小时)" 里已经含的机台数除第二遍（三条手算对照见守卫 [2]/[3] 段）。
+      const storedEnd = station.buffer === null ? queuePieces : Math.min(queuePieces, station.buffer);
+      waitSec = (storedEnd / 2) * processSec;
+      queueModel = QUEUE_MODEL.OVERLOAD;
+    } else if (serviceIntensity > EPS) {
+      // 稳态（0 < ρ < 1）：确定性 M/D/1 型平均队长 = ρ² / (2(1−ρ))，
+      // 用"每片加工时间"折算成片数；乘 ρ 换算成等待秒数。ρ → 0 时等待 ~ 平方趋零，
+      // 这就是"站很空的时候几乎不用等"的来源，也是缓冲类情景在瓶颈上游必然零差量的原因。
+      const queuePiecesSteady = serviceIntensity * serviceIntensity / (2 * (1 - serviceIntensity));
+      waitSec = queuePiecesSteady * processSec;
+      queueModel = QUEUE_MODEL.STEADY;
+    } else {
+      // 没有任何排队：工件到了就被处理，站内等待记为 0（与"无积压不等待"同口径）。
+      // 不把它记成半台加工时长 —— 那会把加工时间算到等待里，让提前期凭空多出一倍节拍。
+      waitSec = 0;
+      queueModel = QUEUE_MODEL.NO_QUEUE;
+    }
     rows.push({
       stationId: station.stationId,
       label: station.label,
@@ -264,9 +329,11 @@ function computeScenario(state) {
       inflowPerHour: inflow,
       utilization,
       queuePieces,
-      storedPieces,
+      storedPieces: Math.max(0, queuePieces - blockedRate * horizonHours),
+      blockedRate,
+      queueModel,
       waitSec,
-      processSec: station.cycleSec / station.machines,
+      processSec,
     });
     upstreamCap = Math.min(upstreamCap, station.capacityPerHour);
     lineCapacity = Math.min(lineCapacity, station.capacityPerHour);
@@ -312,7 +379,7 @@ function computeScenario(state) {
         code: FEASIBILITY_CODES.BUFFER_OVERRUN,
         severity: 'warning',
         stationId: row.stationId,
-        message: `工位 ${row.label} 需要堆 ${round(row.queuePieces)} 片，超出缓冲 ${row.buffer} 片，上游会被阻塞`,
+        message: `工位 ${row.label} 入口缓冲 ${row.buffer} 片装不下需要的 ${round(row.queuePieces)} 片，超出部分在上游等待（吞吐不变，等待被记在上游）`,
       });
     }
   }
@@ -331,6 +398,8 @@ function computeScenario(state) {
     wip: round(wip),
     waitSec: round(rows.reduce((sum, row) => sum + row.waitSec, 0)),
     leadTimeSec: round(leadTimeSec),
+    // DT-408：被缓冲挡在站外的片数（上游阻塞量），供面板说明"这些料在别处等"。
+    blockedQty: round(rows.reduce((sum, row) => sum + Math.min(row.blockedRate * horizonHours, row.queuePieces), 0)),
     bottleneck: bottleneckRow === null
       ? null
       : {
@@ -349,7 +418,13 @@ function computeScenario(state) {
       buffer: row.buffer,
       capacityPerHour: round(row.capacityPerHour),
       utilization: round(row.utilization, 4),
+      // DT-408：入流必须出现在输出里 —— 缓冲诊断要拿它当分母（"被挡回的占流入多少"）。
+      // 内部算了却不出现在输出，就是"数据在中间层被丢字段"的同一个病（本项目已见过一次）。
+      inflowPerHour: round(row.inflowPerHour),
       queuePieces: round(row.queuePieces),
+      storedPieces: round(row.storedPieces),
+      blockedRate: round(row.blockedRate),
+      queueModel: row.queueModel,
       waitSec: round(row.waitSec),
       blockedUpstream: row.buffer !== null && row.queuePieces > row.buffer + EPS,
     })),

@@ -193,6 +193,115 @@ export function setupDurationUs(fromThickness, toThickness) {
   return Math.max(60 * US_PER_SECOND, Math.round(delta * SETUP_US_PER_MM));
 }
 
+// ---------- 中空/夹胶工艺分支(DT-111) ----------
+//
+// 背景:钢化线模型原先是一条**直线**(上片→…→入库),钢化后无分支。但真实深加工厂
+// 钢化后按订单类型二选一:中空(两片 + 铝框合片打胶)或夹胶(合片 + 辊压 + 高压釜)。
+// 旧 `SIM.transitions` 已声明 TEMPERING → [INSULATING, LAMINATING](src/config/simulation-config.js),
+// 而 DES 里 `orderType` 只当标签用、`kitting` 只用来成组投料 —— 等于"分支只存在于配置里"。
+//
+// 本段把分支做成模型事实:
+//   · 每台设备/缓冲可只属于某条支线(dedicatedTo),另一支线的片不得占用;
+//   · 支线工位的时长 provider 是**中空/夹胶分支专用的**(DP-IG-* / DP-LAM-*),
+//     主线工位(DP-CUT/DP-TEMPER…)的时长与顺序一个字都不改 —— 钢化段行为零扰动;
+//   · 支线设备**不注册**到资源管理器(资源表不改),由 runner 在"进入支线工位"时
+//     按片形态校验(防数据错配),支线阻塞由该站自身容量表达。
+//
+// 口径前提(与 src/config/simulation-config.js stageDuration 的 DEMO 压缩值一致,
+// 见 docs/authenticity-params.md A2 行):
+//   中空:立洗 → 铝框合片 → 打胶 → 下线。工位时长 6/8/10/3 s,合计 27 s;
+//         orderType 为中空的片若**未成组**(无 kitId),合片站放行但记 IG_KIT_MISSING,
+//         不计缺陷 —— 因为历史上存在单片成中空的演示路径,这里转成可观测告警。
+//   夹胶:合片 → 真空辊压 → 高压釜 → 下线。工位时长 5/4/30/3 s,合计 42 s。
+// 两支线都在 WAREHOUSE(入库)合并回主线,之后仍是旧八态 FINISHED。
+
+// 支线键:与 SIM.orderTypes 的 id 逐字一致(中空 / 夹胶),不做缩写
+export const BRANCH_KEYS = Object.freeze({ INSULATING: '中空', LAMINATING: '夹胶' });
+
+// 支线声明。key 即 orderType 的中文名,决定"哪种订单走这条线"。
+export const BRANCH_DEFINITIONS = Object.freeze({
+  中空: Object.freeze({
+    key: '中空',
+    macroState: 'INSULATING',
+    stations: Object.freeze([
+      Object.freeze({ key: 'IG_WASH', name: '中空立洗', stationId: 'ST-IG-WASH', equipmentId: 'EQ-IG-WASH-01', bufferId: 'BUF-IG-WASH-IN', baseSeconds: 6 }),
+      Object.freeze({ key: 'IG_PRESS', name: '铝框合片', stationId: 'ST-IG-PRESS', equipmentId: 'EQ-IG-PRESS-01', bufferId: 'BUF-IG-PRESS-IN', baseSeconds: 8 }),
+      Object.freeze({ key: 'IG_SEAL', name: '自动打胶', stationId: 'ST-IG-SEAL', equipmentId: 'EQ-IG-SEAL-01', bufferId: 'BUF-IG-SEAL-IN', baseSeconds: 10 }),
+    ]),
+  }),
+  夹胶: Object.freeze({
+    key: '夹胶',
+    macroState: 'LAMINATING',
+    stations: Object.freeze([
+      Object.freeze({ key: 'LAM_LAYUP', name: '夹胶合片', stationId: 'ST-LAM-LAYUP', equipmentId: 'EQ-LAM-LAYUP-01', bufferId: 'BUF-LAM-LAYUP-IN', baseSeconds: 5 }),
+      Object.freeze({ key: 'LAM_ROLL', name: '真空辊压', stationId: 'ST-LAM-ROLL', equipmentId: 'EQ-LAM-ROLL-01', bufferId: 'BUF-LAM-ROLL-IN', baseSeconds: 4 }),
+      Object.freeze({ key: 'LAM_AUTOCLAVE', name: '高压釜', stationId: 'ST-LAM-AC', equipmentId: 'EQ-LAM-AC-01', bufferId: 'BUF-LAM-AC-IN', baseSeconds: 30 }),
+    ]),
+  }),
+});
+
+// 分支工位的时长 provider ID:按支线 + 工位键拼,便于日志与门禁按前缀筛选
+export function branchDurationProviderId(branchKey, stationKey) {
+  return `DP-${stationKey.replace(/_/g, '-')}`;
+}
+
+// 工艺链展开:主线工位(钢化之前)+ 支线工位(每支线各一份)+ 合并工位(入库及之后)。
+// 顺序即 opIndex 的含义,runner 的 pump 依次推进,因此"分支"表现为"片沿自己的链走"。
+export const MERGE_FROM_STATION_KEY = 'WAREHOUSE';
+
+// 把 STEEL_STATIONS 切成三段:前段(到钢化)、后段(从入库起)、以及被替代的中段
+function splitStations() {  const mergeIndex = STEEL_STATIONS.findIndex((s) => s.key === MERGE_FROM_STATION_KEY);
+  if (mergeIndex <= 0) {
+    throw new Error('钢化线模型缺少合并工位(入库),无法展开工艺分支');
+  }
+  return {
+    head: STEEL_STATIONS.slice(0, mergeIndex),
+    tail: STEEL_STATIONS.slice(mergeIndex),
+  };
+}
+
+// 支线出口缓冲:取本支线下一个工位的入口缓冲;已是最后一站则取合并段首站(入库)的入口缓冲。
+// 单独成函数是为了让"链式衔接"只有一个事实源,不被两处手写字符串拼错。
+function resolveBranchOutputBuffer(branchKey, station) {
+  const stations = BRANCH_DEFINITIONS[branchKey].stations;
+  const own = stations.findIndex((s) => s.key === station.key);
+  if (own < 0) throw new Error(`支线 ${branchKey} 中找不到工位 ${station.key}`);
+  if (own + 1 < stations.length) return stations[own + 1].bufferId;
+  const mergeStation = STEEL_STATIONS.find((s) => s.key === MERGE_FROM_STATION_KEY);
+  if (!mergeStation) throw new Error('钢化线模型缺少合并工位(入库)');
+  return mergeStation.inputBufferId;
+}
+
+// 展开后的工艺链:head + (支线 A 工位…) + (支线 B 工位…) + tail
+// 注意:head/tail 的元素是原 STEEL_STATIONS 里的同一对象(不改字面量),
+// 支线工位是**新对象**,带 branchKey 字段,便于 runner 判定"此刻在哪条支线"。
+export function expandStationChain() {
+  const { head, tail } = splitStations();
+  const branchStations = [];
+  for (const branchKey of Object.keys(BRANCH_DEFINITIONS)) {
+    const branch = BRANCH_DEFINITIONS[branchKey];
+    for (const station of branch.stations) {
+      branchStations.push(
+        Object.freeze({
+          key: station.key,
+          name: station.name,
+          stationId: station.stationId,
+          operationId: `OP-${station.key.replace(/_/g, '-')}`,
+          equipmentId: station.equipmentId,
+          inputBufferId: station.bufferId,
+          // 出口缓冲 = 下一站的入口缓冲(与主线一致:一站一入一出的链式结构)。
+          // 支线最后一站(打胶/高压釜)的出口就是合并段(入库)的入口缓冲。
+          outputBufferId: resolveBranchOutputBuffer(branchKey, station),
+          macroState: branch.macroState,
+          baseSeconds: station.baseSeconds,
+          branchKey,
+        }),
+      );
+    }
+  }
+  return Object.freeze([...head, ...branchStations, ...tail]);
+}
+
 // 把秒换算成整数微秒:统一在这里取整,保证全链路只有一个取整点
 function toUs(seconds, scale) {
   const value = seconds * scale * US_PER_SECOND;
@@ -225,7 +334,11 @@ function buildSpec(options) {
     return typeof override === 'number' && Number.isFinite(override) && override > 0 ? Math.floor(override) : defaultCapacity;
   };
 
-  const stations = STEEL_STATIONS.map((station) =>
+  // DT-111:规格里包含支线工位。顺序 = expandStationChain 的顺序(分支段夹在 head 与 tail 之间),
+  // 这样 model.route 的 operationIds 顺序与 runner 的 opIndex 语义一致。
+  const chain = expandStationChain();
+
+  const stations = chain.map((station) =>
     Object.freeze({
       id: station.stationId,
       equipmentId: station.equipmentId,
@@ -235,7 +348,26 @@ function buildSpec(options) {
     }),
   );
 
-  const equipment = STEEL_EQUIPMENT.map((item) =>
+  // 支线设备:主线设备声明表照旧,再补齐支线设备(每条支线 3 台,均为单件机台)
+  const branchEquipment = [];
+  for (const branchKey of Object.keys(BRANCH_DEFINITIONS)) {
+    for (const station of BRANCH_DEFINITIONS[branchKey].stations) {
+      branchEquipment.push(
+        Object.freeze({
+          id: station.equipmentId,
+          name: station.name,
+          kind: 'MACHINE',
+          capacity: 1,
+          setupPolicy: 'NONE',
+          // dedicatedTo:该机台只服务此支线,runner 据此拒绝错配订单(中空片不得上夹胶线)
+          dedicatedTo: branchKey,
+        }),
+      );
+    }
+  }
+  const allEquipment = [...STEEL_EQUIPMENT, ...branchEquipment];
+
+  const equipment = allEquipment.map((item) =>
     Object.freeze({
       id: item.id,
       devKey: item.id,
@@ -243,10 +375,19 @@ function buildSpec(options) {
       capacity: equipmentCapacity(item.capacity, item.id),
       calendarId: item.calendarId === undefined ? null : item.calendarId,
       setupPolicy: item.setupPolicy,
+      dedicatedTo: item.dedicatedTo === undefined ? null : item.dedicatedTo,
     }),
   );
 
-  const buffers = STEEL_BUFFERS.map((item) =>
+  // 支线缓冲:每台支线设备前一个入口缓冲(容量 2),与主线缓冲同策略 FIFO
+  const branchBuffers = [];
+  for (const branchKey of Object.keys(BRANCH_DEFINITIONS)) {
+    for (const station of BRANCH_DEFINITIONS[branchKey].stations) {
+      branchBuffers.push(Object.freeze({ id: station.bufferId, name: `${station.name}前`, capacity: 2, macroState: BRANCH_DEFINITIONS[branchKey].macroState }));
+    }
+  }
+
+  const buffers = [...STEEL_BUFFERS, ...branchBuffers].map((item) =>
     Object.freeze({
       id: item.id,
       capacity: bufferCapacity(item.capacity, item.id),
@@ -255,7 +396,7 @@ function buildSpec(options) {
   );
 
   // 工序:一条工序 = 一台设备 + 一个入口缓冲 + 一个出口缓冲
-  const operations = STEEL_STATIONS.map((station) =>
+  const operations = chain.map((station) =>
     Object.freeze({
       id: station.operationId,
       macroState: station.macroState,
@@ -263,9 +404,20 @@ function buildSpec(options) {
       resourceIds: Object.freeze([station.equipmentId]),
       inputBufferId: station.inputBufferId,
       outputBufferId: station.outputBufferId,
-      durationProvider: DURATION_PROVIDER_IDS[station.key],
+      durationProvider:
+        station.branchKey === undefined
+          ? DURATION_PROVIDER_IDS[station.key]
+          : branchDurationProviderId(station.branchKey, station.key),
+      branchKey: station.branchKey === undefined ? null : station.branchKey,
     }),
   );
+
+  const providers = Object.values(DURATION_PROVIDER_IDS).slice();
+  for (const branchKey of Object.keys(BRANCH_DEFINITIONS)) {
+    for (const station of BRANCH_DEFINITIONS[branchKey].stations) {
+      providers.push(branchDurationProviderId(branchKey, station.key));
+    }
+  }
 
   return Object.freeze({
     modelVersion: STEEL_LINE_MODEL_VERSION,
@@ -274,7 +426,7 @@ function buildSpec(options) {
       Object.freeze({
         id: STEEL_LINE_ID,
         name: STEEL_LINE_NAME,
-        stationIds: Object.freeze(STEEL_STATIONS.map((s) => s.stationId)),
+        stationIds: Object.freeze(chain.map((s) => s.stationId)),
         routeIds: Object.freeze([STEEL_ROUTE_ID]),
       }),
     ]),
@@ -282,9 +434,9 @@ function buildSpec(options) {
     equipment: Object.freeze(equipment),
     buffers: Object.freeze(buffers),
     operations: Object.freeze(operations),
-    routes: Object.freeze([Object.freeze({ id: STEEL_ROUTE_ID, operationIds: Object.freeze(STEEL_STATIONS.map((s) => s.operationId)) })]),
+    routes: Object.freeze([Object.freeze({ id: STEEL_ROUTE_ID, operationIds: Object.freeze(chain.map((s) => s.operationId)) })]),
     calendars: STEEL_CALENDARS,
-    durationProviders: Object.freeze(Object.values(DURATION_PROVIDER_IDS)),
+    durationProviders: Object.freeze(providers),
   });
 }
 
@@ -307,25 +459,83 @@ export function createSteelLineModel(options) {
   const spec = buildSpec(opts);
   const model = createFactoryModel(spec);
 
+  // DT-111:展开后的工艺链(head + 支线 + tail)。runner 用 chain 判"片在哪条支线"
+  const chain = expandStationChain();
+  const operationCount = chain.length;
+  const mergeStartIndex = chain.findIndex((s) => s.key === MERGE_FROM_STATION_KEY);
+  const tailCount = operationCount - mergeStartIndex;
+
+  // 支线区间:[branchStart, branchEnd)。片只有在自己的支线区间内才能上机
+  const branchRanges = Object.create(null);
+  for (const branchKey of Object.keys(BRANCH_DEFINITIONS)) {
+    let start = -1;
+    let end = -1;
+    for (let i = 0; i < chain.length; i += 1) {
+      if (chain[i].branchKey === branchKey) {
+        if (start < 0) start = i;
+        end = i + 1;
+      }
+    }
+    branchRanges[branchKey] = Object.freeze({ start, end });
+  }
+
   // 工位 -> 下标索引:runner 用下标比较"是否已过钢化",比字符串比较快也更直白
   const stationIndex = new Map();
   const operationIndex = new Map();
-  STEEL_STATIONS.forEach((station, index) => {
+  chain.forEach((station, index) => {
     stationIndex.set(station.stationId, index);
     operationIndex.set(station.operationId, index);
   });
 
   const bufferById = new Map();
   STEEL_BUFFERS.forEach((buffer) => bufferById.set(buffer.id, buffer));
+  // 支线缓冲的宏观态与工位一致(停在"打胶前"缓冲 = 中空态),供 runner 投影用
+  for (const branchKey of Object.keys(BRANCH_DEFINITIONS)) {
+    for (const station of BRANCH_DEFINITIONS[branchKey].stations) {
+      bufferById.set(station.bufferId, { id: station.bufferId, name: `${station.name}前`, macroState: BRANCH_DEFINITIONS[branchKey].macroState });
+    }
+  }
 
   const equipmentById = new Map();
   STEEL_EQUIPMENT.forEach((equipment) => equipmentById.set(equipment.id, equipment));
+  for (const branchKey of Object.keys(BRANCH_DEFINITIONS)) {
+    for (const station of BRANCH_DEFINITIONS[branchKey].stations) {
+      equipmentById.set(station.equipmentId, { id: station.equipmentId, name: station.name, setupPolicy: 'NONE', dedicatedTo: branchKey });
+    }
+  }
 
   // 容量以只读模型为准(规格里可能被非法值置空,此时退回声明值,绝不产出 0 容量)
   const resolvedCapacity = (entity, fallback) =>
     entity && typeof entity.capacity === 'number' && Number.isFinite(entity.capacity) && entity.capacity > 0 ? entity.capacity : fallback;
 
-  // 资源规格:设备与缓冲统一注册到 DT-103 资源管理器(缓冲即资源的一种,02 文档 7.3)
+  // 资源规格:设备与缓冲统一注册到 DT-103 资源管理器(缓冲即资源的一种,02 文档 7.3)。
+  // DT-111:支线设备/缓冲必须一并注册 —— 否则 runner 的 starve 统计与 buffer acquire
+  // 会拿到 UNKNOWN_RESOURCE。支线设备容量 1(单件机台),缓冲容量 2。
+  const branchEquipmentSpecs = [];
+  const branchBufferSpecs = [];
+  for (const branchKey of Object.keys(BRANCH_DEFINITIONS)) {
+    for (const station of BRANCH_DEFINITIONS[branchKey].stations) {
+      branchEquipmentSpecs.push(
+        Object.freeze({
+          id: station.equipmentId,
+          kind: 'MACHINE',
+          capacity: resolvedCapacity(model.getEquipment(station.equipmentId), 1),
+          calendarId: null,
+          available: true,
+        }),
+      );
+      branchBufferSpecs.push(
+        Object.freeze({
+          id: station.bufferId,
+          kind: 'BUFFER',
+          capacity: resolvedCapacity(model.getBuffer(station.bufferId), 2),
+          calendarId: null,
+          available: true,
+        }),
+      );
+    }
+  }
+
   const resourceSpecs = Object.freeze([
     ...STEEL_EQUIPMENT.map((item) =>
       Object.freeze({
@@ -345,6 +555,8 @@ export function createSteelLineModel(options) {
         available: true,
       }),
     ),
+    ...branchEquipmentSpecs,
+    ...branchBufferSpecs,
   ]);
 
   // 时长 provider:按工位键分派,返回整数微秒。
@@ -354,7 +566,7 @@ export function createSteelLineModel(options) {
     if (index === undefined) {
       throw new Error(`钢化线模型没有工序 ${String(operationId)}`);
     }
-    const station = STEEL_STATIONS[index];
+    const station = chain[index];
     const ctx = normalizePieceContext(piece);
     const factor = thicknessFactor(ctx.thickness);
     // 只在最后一步取整:基础时长先统一到微秒,再乘厚度系数
@@ -371,7 +583,7 @@ export function createSteelLineModel(options) {
   // 宏观态投影:工序 -> 旧八态;越界返回 null(调用方必须自行兜底,不臆造)
   function macroStateOfOperation(operationId) {
     const index = operationIndex.get(operationId);
-    return index === undefined ? null : STEEL_STATIONS[index].macroState;
+    return index === undefined ? null : chain[index].macroState;
   }
 
   function macroStateOfBuffer(bufferId) {
@@ -382,12 +594,17 @@ export function createSteelLineModel(options) {
   // 自检:宏观态必须落在旧八态白名单内,否则模型与 UI 投影会漂移
   function checkMacroStates() {
     const bad = [];
-    STEEL_STATIONS.forEach((station) => {
+    chain.forEach((station) => {
       if (MACRO_STATES.indexOf(station.macroState) < 0) bad.push({ kind: 'station', id: station.stationId, macroState: station.macroState });
     });
     STEEL_BUFFERS.forEach((buffer) => {
       if (MACRO_STATES.indexOf(buffer.macroState) < 0) bad.push({ kind: 'buffer', id: buffer.id, macroState: buffer.macroState });
     });
+    // 支线同样要落在旧八态白名单内(中空 / 夹胶)
+    for (const branchKey of Object.keys(BRANCH_DEFINITIONS)) {
+      const macroState = BRANCH_DEFINITIONS[branchKey].macroState;
+      if (MACRO_STATES.indexOf(macroState) < 0) bad.push({ kind: 'branch', id: branchKey, macroState });
+    }
     return Object.freeze(bad.map((item) => Object.freeze(item)));
   }
 
@@ -395,15 +612,40 @@ export function createSteelLineModel(options) {
     modelVersion: STEEL_LINE_MODEL_VERSION,
     lineId: STEEL_LINE_ID,
     routeId: STEEL_ROUTE_ID,
+    // 主线工位声明表(不含支线):既有消费方按"主线 8 站"遍历,语义不变
     stations: STEEL_STATIONS,
-    stationIds: Object.freeze(STEEL_STATIONS.map((s) => s.stationId)),
-    operationIds: Object.freeze(STEEL_STATIONS.map((s) => s.operationId)),
-    equipmentIds: Object.freeze(STEEL_EQUIPMENT.map((e) => e.id)),
-    bufferIds: Object.freeze(STEEL_BUFFERS.map((b) => b.id)),
-    operationCount: STEEL_STATIONS.length,
+    // chain:完整工艺链 = 主线前段 + 支线 + 合并段;opIndex 口径以 chain 为准(DT-111)
+    chain,
+    branchRanges,
+    mergeStartIndex,
+    tailCount,
+    branchKeys: Object.freeze(Object.keys(BRANCH_DEFINITIONS)),
+    stationIds: Object.freeze(chain.map((s) => s.stationId)),
+    operationIds: Object.freeze(chain.map((s) => s.operationId)),
+    equipmentIds: Object.freeze(chain.map((s) => s.equipmentId)),
+    bufferIds: Object.freeze([
+      ...STEEL_BUFFERS.map((b) => b.id),
+      ...Object.keys(BRANCH_DEFINITIONS).flatMap((k) => BRANCH_DEFINITIONS[k].stations.map((st) => st.bufferId)),
+    ]),
+    operationCount: chain.length,
     temperIndex: stationIndex.get('ST-TEMPER'),
     edgeIndex: stationIndex.get('ST-EDGE'),
     storeIndex: stationIndex.get('ST-STORE'),
+    // 支线判定:给定 opIndex 返回所属支线键(不在支线区间内则为 null)
+    branchAt: (opIndex) => {
+      for (const branchKey of Object.keys(branchRanges)) {
+        const range = branchRanges[branchKey];
+        if (opIndex >= range.start && opIndex < range.end) return branchKey;
+      }
+      return null;
+    },
+    // 订单类型 -> 支线键;未知类型返回 null(fail-closed,不猜)
+    branchOfOrderType: (orderType) => (Object.prototype.hasOwnProperty.call(BRANCH_DEFINITIONS, orderType) ? orderType : null),
+    // 合并段之前的入口:按订单类型返回支线起点 opIndex;未知类型返回 -1
+    enterBranch: (orderType) => {
+      if (!Object.prototype.hasOwnProperty.call(BRANCH_DEFINITIONS, orderType)) return -1;
+      return branchRanges[orderType].start;
+    },
     bufferSpecs: STEEL_BUFFERS,
     resourceSpecs,
     calendars: STEEL_CALENDARS,

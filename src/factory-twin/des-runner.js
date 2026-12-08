@@ -50,11 +50,26 @@ export const DES_REASONS = Object.freeze({
   KIT_WAIT: 'KIT_WAIT', // 齐套门:配片不得超前主片
   REWORK: 'REWORK', // 返工
   SCRAP: 'SCRAP', // 报废
+  BRANCH_SKIPPED: 'BRANCH_SKIPPED', // 订单类型无工艺分支,按主线直达合并段(DT-111)
+});
+
+// 工艺分支相关的原因码与事件名(DT-111):集中一处,面板与门禁按码筛选
+export const BRANCH_REASONS = Object.freeze({
+  UNKNOWN_ORDER_TYPE: 'BRANCH_UNKNOWN_TYPE', // 订单类型未声明分支(如"钢化"),主线直达
+  BRANCH_MISMATCH: 'BRANCH_MISMATCH', // 片被送到不属于自己支线的机台
+  KIT_MISSING: 'IG_KIT_MISSING', // 中空片未成组(无 kitId)就进了合片站
+  KIT_MATE_DONE: 'IG_KIT_MATE_DONE', // 中空件的主片已完工(构成 1 件 = 2 片)
+  BRANCH_COMPLETED: 'BRANCH_COMPLETED', // 支线走完,回到合并段(入库)
+});
+
+// 分支工位站名:中空/夹胶各一支,顺序即工艺顺序(与 steel-line-model 一致)
+export const BRANCH_STATION_KEYS = Object.freeze({
+  中空: Object.freeze(['IG_WASH', 'IG_PRESS', 'IG_SEAL']),
+  夹胶: Object.freeze(['LAM_LAYUP', 'LAM_ROLL', 'LAM_AUTOCLAVE']),
 });
 
 // 队列事件类型(内部调度用;与日志 eventType 分开,前者驱动时间,后者留痕)
-const RUN_EVENT = Object.freeze({
-  PIECE_CREATED: 'RUN_PIECE_CREATED',
+const RUN_EVENT = Object.freeze({  PIECE_CREATED: 'RUN_PIECE_CREATED',
   OP_FINISHED: 'RUN_OP_FINISHED',
   RESOURCE_RESTORED: 'RUN_RESOURCE_RESTORED',
   SETUP_FINISHED: 'RUN_SETUP_FINISHED',
@@ -111,8 +126,9 @@ export function createDesRunner(options) {
   const parameterVersion =
     typeof opts.parameterVersion === 'string' && opts.parameterVersion !== '' ? opts.parameterVersion : 'params-demo-v1';
 
-  // 工序视图:按工位顺序展开,index 即 opIndex
-  const operations = steelModel.stations.map((station) => ({
+  // 工序视图:按**完整工艺链**展开(主线前段 + 中空/夹胶支线 + 合并段),index 即 opIndex。
+  // 注意不能再用 steelModel.stations(那只是主线 8 站):漏掉支线会让 opIndex 越界(DT-111)。
+  const operations = steelModel.chain.map((station) => ({
     operationId: station.operationId,
     stationId: station.stationId,
     equipmentId: station.equipmentId,
@@ -121,6 +137,7 @@ export function createDesRunner(options) {
     macroState: station.macroState,
     key: station.key,
     name: station.name,
+    branchKey: station.branchKey === undefined ? null : station.branchKey,
   }));
   const operationCount = operations.length;
   const temperIndex = steelModel.temperIndex;
@@ -247,6 +264,59 @@ export function createDesRunner(options) {
     return macro === null ? 'PENDING_CUT' : macro;
   }
 
+  // ---------- 工艺分支(DT-111) ----------
+  // 片在自己支线区间内 = 此刻可以上支线机台;不在任何支线(主线前段 / 合并段)= 无约束。
+  // 支线设备声明了 dedicatedTo(只服务一种订单),错配即拒绝上机并记 IG_BRANCH_MISMATCH,
+  // 这样"中空片跑到夹胶线上"不会静默发生,而是成为可观测缺陷。
+  function branchAllows(piece, opIndex) {
+    const branchKey = steelModel.branchAt(opIndex);
+    if (branchKey === null) return { ok: true, branchKey: null };
+    const expected = steelModel.branchOfOrderType(piece.orderType);
+    if (expected === null) return { ok: false, branchKey, reason: 'UNKNOWN_ORDER_TYPE' };
+    if (expected !== branchKey) return { ok: false, branchKey, reason: 'BRANCH_MISMATCH' };
+    const station = operationAt(opIndex);
+    if (station && station.branchKey !== undefined && station.branchKey !== null && station.branchKey !== branchKey) {
+      return { ok: false, branchKey, reason: 'STATION_BRANCH_MISMATCH' };
+    }
+    return { ok: true, branchKey };
+  }
+
+  // 跳过不属于本片的支线区间:主线片(未知类型)直接跨过全部支线段。
+  // 返回是否发生了跳过 —— 发生在"片刚走完钢化段最后一站"的时刻。
+  function skipForeignBranches(piece) {
+    let skipped = false;
+    for (let guard = 0; guard < operationCount; guard += 1) {
+      const branchKey = steelModel.branchAt(piece.opIndex);
+      if (branchKey === null) break;
+      const expected = steelModel.branchOfOrderType(piece.orderType);
+      if (expected === branchKey) break;
+      if (expected === null) {
+        // 未声明工艺分支的订单类型(如"钢化"):按主线直线走到合并段,
+        // 记为 BRANCH_SKIPPED 事件,便于追溯"这片为什么没进任何支线"
+        logEvent('BRANCH_SKIPPED', {
+          entityId: piece.id,
+          orderId: piece.orderId,
+          pieceId: piece.id,
+          kitId: piece.kitId,
+          reasonCode: BRANCH_REASONS.UNKNOWN_ORDER_TYPE,
+          attributes: { orderType: piece.orderType, branchKey, opIndex: piece.opIndex },
+        });
+        bumpReason(BRANCH_REASONS.UNKNOWN_ORDER_TYPE);
+        piece.opIndex = steelModel.mergeStartIndex;
+        piece.branchKey = null;
+        skipped = true;
+        break;
+      }
+      // 声明了类型但跑错支线 = 硬缺陷,不跳过,交由 branchAllows 拒机
+      break;
+    }
+    return skipped;
+  }
+
+  function operationAt(opIndex) {
+    return opIndex >= 0 && opIndex < operationCount ? operations[opIndex] : null;
+  }
+
   // ---------- 缓冲 ----------
   function bufferEntries(bufferId) {
     const list = bufferQueue.get(bufferId);
@@ -347,19 +417,29 @@ export function createDesRunner(options) {
     });
   }
 
-  // ---------- 齐套门 ----------
-  // 配片不得超前主片(02 文档 8.3:lead 与 mate 同态)
+  // 齐套门 ----------
+  // 配片不得超前主片(02 文档 8.3:lead 与 mate 同态)。
+  // DT-111 修正:原先拿"是否同一 opIndex"判,一旦支线比主线长(中空 3 站 > 直线),
+  // 主片被出口阻塞卡住时配片就永远追不上 ⇒ 整批件死锁(实测 6 片全部 BLOCKED/IN_BUFFER)。
+  // 正确语义是"不得抢在主片**前面**":配片只要不领先主片即可上机,落后无妨。
   function kitBlocked(piece) {
     if (piece.kitRole !== 'mate' || piece.kitLeadId === null) return false;
     const lead = pieces.get(piece.kitLeadId);
     if (!lead) return false;
-    return lead.opIndex < piece.opIndex;
+    if (lead.status === DES_STATUS.DONE || lead.status === DES_STATUS.SCRAPPED) return false;
+    // 02 文档 8.3 原话是"配片不得超前主片"。注意:若写成"必须同 opIndex 才放行",
+    // 配片会被锁在原站、主片继续前进,"同态"永远无法达成 ⇒ 整批件死锁(实测 6 片全卡)。
+    // 因此只拦"配片领先主片",落后/同站均放行;主片完工或报废后解除约束。
+    return piece.opIndex > lead.opIndex;
   }
 
   // ---------- 调工:把一片尽可能往前推,直到卡住 ----------
   // 返回 true 表示本次发生了状态变化(供 dispatchAll 决定是否再扫一轮)
   function pump(piece) {
     if (piece.status === DES_STATUS.DONE || piece.status === DES_STATUS.SCRAPPED) return false;
+    // 分支拒机后的片:停在原地等人排程。若还放它继续 pump,它会被拖进自己的支线起点,
+    // "错站"这件事就再也看不见了(实测改判后拒机原因被下一轮 dispatch 抹成 null)。
+    if (piece.waitReason === BRANCH_REASONS.BRANCH_MISMATCH) return false;
     if (piece.status === DES_STATUS.PROCESS || piece.status === DES_STATUS.PAUSED) return false;
 
     let progressed = false;
@@ -429,6 +509,28 @@ export function createDesRunner(options) {
           if (piece.waitReason !== DES_REASONS.KIT_WAIT) {
             piece.waitReason = DES_REASONS.KIT_WAIT;
             bumpReason(DES_REASONS.KIT_WAIT);
+          }
+          syncPhase(piece);
+          return progressed;
+        }
+        // DT-111 分支门:错配订单不得上支线机台(硬缺陷,不静默)
+        const gate = branchAllows(piece, piece.opIndex);
+        if (!gate.ok) {
+          const reason = gate.reason === 'UNKNOWN_ORDER_TYPE' ? BRANCH_REASONS.UNKNOWN_ORDER_TYPE : BRANCH_REASONS.BRANCH_MISMATCH;
+          if (piece.waitReason !== reason) {
+            piece.waitReason = reason;
+            piece.blocked = true;
+            bumpReason(reason);
+            logEvent('BRANCH_REJECTED', {
+              entityId: piece.id,
+              orderId: piece.orderId,
+              pieceId: piece.id,
+              kitId: piece.kitId,
+              operationId: operationAt(piece.opIndex) ? operationAt(piece.opIndex).operationId : null,
+              resourceId: operationAt(piece.opIndex) ? operationAt(piece.opIndex).equipmentId : null,
+              reasonCode: reason,
+              attributes: { orderType: piece.orderType, branchKey: gate.branchKey, opIndex: piece.opIndex },
+            });
           }
           syncPhase(piece);
           return progressed;
@@ -518,10 +620,61 @@ export function createDesRunner(options) {
         piece.opIndex += 1;
         piece.waitReason = null;
         piece.blocked = false;
+        // DT-111 支线交接。判定必须用**刚走完的那一站**所在区间,不能用"下一站":
+        // 支线末站的下一站是另一条支线的起点(中空末站 op9 -> op10 属夹胶),
+        // 按下一站判会把片拉回本支线起点无限循环(实测 lead 从打胶机跑回立洗)。
+        const finishedBranch = steelModel.branchAt(piece.opIndex - 1);
+        const nextBranch = steelModel.branchAt(piece.opIndex);
+        if (finishedBranch !== null) {
+          const expected = steelModel.branchOfOrderType(piece.orderType);
+          if (expected !== null && expected === finishedBranch && nextBranch === finishedBranch) {
+            piece.branchKey = finishedBranch; // 本支线内部,继续
+          } else if (expected !== null && expected === finishedBranch) {
+            // 本支线走完(下一站已不属于本支线):直达合并段首站
+            logEvent('BRANCH_COMPLETED', {
+              entityId: piece.id,
+              orderId: piece.orderId,
+              pieceId: piece.id,
+              kitId: piece.kitId,
+              reasonCode: BRANCH_REASONS.BRANCH_COMPLETED,
+              attributes: { branchKey: finishedBranch, orderType: piece.orderType, opIndex: piece.opIndex },
+            });
+            piece.opIndex = steelModel.mergeStartIndex;
+            piece.branchKey = null;
+          } else {
+            // 走错支线:改到自己的支线起点,不静默吞掉(拒机时落 BRANCH_REJECTED)
+            const target = steelModel.enterBranch(piece.orderType);
+            if (target < 0) {
+              skipForeignBranches(piece);
+            } else {
+              piece.opIndex = target;
+              piece.branchKey = piece.orderType;
+            }
+          }
+        } else if (nextBranch !== null) {
+          // 主线 -> 支线(刚走完钢化段末站):按订单类型选线
+          const expected = steelModel.branchOfOrderType(piece.orderType);
+          if (expected === null) {
+            skipForeignBranches(piece);
+          } else if (expected === nextBranch) {
+            piece.branchKey = nextBranch;
+          } else {
+            piece.opIndex = steelModel.enterBranch(expected);
+            piece.branchKey = expected;
+          }
+        } else {
+          piece.branchKey = null;
+        }
         if (piece.opIndex >= operationCount) {
           completePiece(piece);
           return true;
         }
+        // DT-111 修正:这里"已进入下一站出口缓冲"的是本片,缓冲租赁号已在 tryEnterBuffer
+        // 里换过,但 piece.bufferId 指的仍是下一站的入口缓冲 —— 必须先清掉旧引用,
+        // 否则下轮 pump 会把片当成"还在旧缓冲里"而读错队列(isBufferHead 恒 false ⇒ 永久卡死)。
+        // 旧实现在直线工艺下凑巧不炸(每站出口缓冲 == 下一站入口缓冲且片恰好是队头),
+        // 支线合并(出支线后落回 BUF-STORE-IN)才把这个假设打破。
+        piece.bufferId = piece.bufferId === operations[piece.opIndex].inputBufferId ? operations[piece.opIndex].inputBufferId : piece.bufferId;
         piece.status = DES_STATUS.IN_BUFFER;
         progressed = true;
         continue;
@@ -1006,6 +1159,58 @@ export function createDesRunner(options) {
     return Object.freeze({ ok: true, action: 'SCRAP', pieceId: piece.id, reason });
   }
 
+  // reroute(pieceId, orderType):订单改判(改单/插单)。
+  // 真实场景:客户把中空单元改成夹胶件,片还在线上。产品必须让它按新工艺走,
+  // 而"走错支线机台"要被分支门拒绝(BRANCH_REJECTED),不能静默混过去。
+  function reroute(pieceId, orderType) {
+    const piece = pieces.get(pieceId);
+    if (!piece) return Object.freeze({ ok: false, reason: 'UNKNOWN_PIECE' });
+    if (piece.status === DES_STATUS.DONE || piece.status === DES_STATUS.SCRAPPED) {
+      return Object.freeze({ ok: false, reason: 'ALREADY_TERMINAL' });
+    }
+    if (typeof orderType !== 'string' || orderType === '') return Object.freeze({ ok: false, reason: 'INVALID_ORDER_TYPE' });
+    const from = piece.orderType;
+    piece.orderType = orderType;
+    logEvent('ORDER_REROUTED', {
+      entityId: piece.id,
+      orderId: piece.orderId,
+      pieceId: piece.id,
+      kitId: piece.kitId,
+      attributes: { fromOrderType: from, toOrderType: orderType, branchAvailable: steelModel.branchOfOrderType(orderType) !== null },
+    });
+    // 真缺陷修复:改判必须**立即**核对当前所在机台是否仍合法。
+    // 早先只改字段、不校验,片在 PROCESS 态会一路跑完原支线(实测夹胶片改中空后
+    // 仍从夹胶支线完工出线)—— 分支门只在"上机瞬间"生效,挡不住已在机台上的片。
+    const currentBranch = steelModel.branchAt(piece.opIndex);
+    const expected = steelModel.branchOfOrderType(orderType);
+    if (currentBranch !== null && expected !== currentBranch) {
+      if (piece.status === DES_STATUS.PROCESS || piece.status === DES_STATUS.PAUSED) {
+        // 已在上机的工序:作废旧完成事件,退回本工序入口缓冲并标记原因,
+        // 由分支门拒它上机(BRANCH_REJECTED),等人重新排程 —— 不静默跑完。
+        piece.opToken += 1;
+        releaseEquipment(piece);
+        piece.status = DES_STATUS.BLOCKED;
+        piece.pausedRemainingUs = 0;
+      }
+      piece.waitReason = BRANCH_REASONS.BRANCH_MISMATCH;
+      piece.blocked = true;
+      bumpReason(BRANCH_REASONS.BRANCH_MISMATCH);
+      logEvent('BRANCH_REJECTED', {
+        entityId: piece.id,
+        orderId: piece.orderId,
+        pieceId: piece.id,
+        kitId: piece.kitId,
+        operationId: operationAt(piece.opIndex) ? operationAt(piece.opIndex).operationId : null,
+        resourceId: operationAt(piece.opIndex) ? operationAt(piece.opIndex).equipmentId : null,
+        reasonCode: BRANCH_REASONS.BRANCH_MISMATCH,
+        attributes: { orderType, branchKey: currentBranch, opIndex: piece.opIndex, via: 'REROUTE' },
+      });
+      syncPhase(piece);
+    }
+    dispatchAll(nowUs);
+    return Object.freeze({ ok: true, pieceId: piece.id, from, to: orderType });
+  }
+
   // ---------- 快照与统计 ----------
   function pieceSnapshot(piece) {
     return {
@@ -1014,6 +1219,8 @@ export function createDesRunner(options) {
       orderId: piece.orderId,
       kitId: piece.kitId,
       kitRole: piece.kitRole,
+      // DT-111:配片必须能说清"我追的是哪片主片",否则齐套等待原因在前端无法解释
+      kitLeadId: piece.kitLeadId,
       width: piece.width,
       height: piece.height,
       thickness: piece.thickness,
@@ -1280,6 +1487,7 @@ export function createDesRunner(options) {
     restore,
     startSetup,
     recordDefect,
+    reroute,
     // 观测
     snapshot,
     stats: computeStats,

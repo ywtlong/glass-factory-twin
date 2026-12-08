@@ -175,6 +175,22 @@ console.log('[test-operations-insight] 洞察快照与建议文案');
 const snapshot = buildInsightSnapshot(mixedEvents, resources);
 ok(snapshot.empty === false && snapshot.schemaVersion === '1.0', '快照带 schema 版本且非空标记正确');
 ok(snapshot.bottleneckTop.length === 3 && snapshot.bottleneckAll.length === 4, '瓶颈 TopN 取 3 条但保留全量');
+// 调用方声明的人类可读名必须**透传**到瓶颈记录（2026-12-07 真机截图缺陷：
+// 面板显示出 `LAMINATING 100%` 英文资源码，因为 normalizeResource 把 label 丢了）。
+// 三条并列：有 label 时透传、无 label 时为 null（不编造）、null 不参与排序。
+const labelled = rankBottlenecks([
+  { resourceId: 'TEMPERING', label: '钢化炉', utilization: 0.9, queueLength: 1 },
+  { resourceId: 'CUTTING', label: '切割机', utilization: 0.5, queueLength: 1 },
+], []);
+ok(labelled[0].label === '钢化炉' && labelled[1].label === '切割机', '瓶颈记录透传调用方 label',
+  labelled.map((r) => `${r.resourceId}=${r.label}`).join(','));
+const noLabel = rankBottlenecks([{ resourceId: 'X1', utilization: 0.5, queueLength: 0 }], []);
+ok(noLabel[0].label === null, '未声明 label 时为 null（不得静默编造中文名）', String(noLabel[0].label));
+const sortedWithLabel = rankBottlenecks([
+  { resourceId: 'A', label: '甲', utilization: 0.2, queueLength: 0 },
+  { resourceId: 'B', label: '乙', utilization: 0.8, queueLength: 0 },
+], []).map((r) => r.resourceId).join('>');
+ok(sortedWithLabel === 'B>A', 'label 不参与排序（排序口径未变）', sortedWithLabel);
 ok(snapshot.reasonTop.length === 3, '快照内含前三等待原因');
 ok(close(snapshot.explainability.rate, 4 / 6) && snapshot.explainability.unknownCount === 2, '快照可解释率与未知计数一致');
 ok(snapshot.explainability.fullyExplained === false, '存在未知原因时不算完全可解释');
@@ -182,6 +198,21 @@ ok(snapshot.suggestions.length === 3, '建议文案：瓶颈 + 原因 + 未知�
 ok(snapshot.suggestions[0].includes('EQ-TEMPER-01') && snapshot.suggestions[0].includes('92%'), '首条建议点名瓶颈资源与利用率', snapshot.suggestions[0]);
 ok(snapshot.suggestions[1].includes('资源被占用') && snapshot.suggestions[1].includes('前三等待原因'), '第二条建议给出前三原因', snapshot.suggestions[1]);
 ok(snapshot.suggestions[2].includes('UNKNOWN') && snapshot.suggestions[2].includes('2 次'), '第三条建议暴露不可解释缺口', snapshot.suggestions[2]);
+
+// DT-405 同轮修：建议文案也必须用 label，不能退回英文资源码。
+// 真机实测面板底部出现「首要瓶颈为 LAMINATING」—— DT-404 只修了列表行、漏了这条文案。
+// 两条并列：有 label 时必须用中文名；无 label 时才允许回退到 resourceId（不得编造）。
+const labelledSnapshot = buildInsightSnapshot(mixedEvents, [
+  { resourceId: 'EQ-TEMPER-01', label: '钢化炉', kind: 'MACHINE', capacity: 1, utilization: 0.92, queueLength: 3 },
+  { resourceId: 'LAMINATING', label: '夹胶线', kind: 'MACHINE', capacity: 1, utilization: 0.8, queueLength: 1 },
+]);
+ok(labelledSnapshot.suggestions[0].includes('钢化炉'), '建议文案用调用方 label（不是英文资源码）', labelledSnapshot.suggestions[0]);
+ok(!labelledSnapshot.suggestions[0].includes('EQ-TEMPER-01'), '建议文案不再出现英文资源码', labelledSnapshot.suggestions[0]);
+// 无 label 时回退到 resourceId 是**允许的**（有据可依），但绝不能凭空造中文。
+const bareSnapshot = buildInsightSnapshot(mixedEvents, [
+  { resourceId: 'EQ-TEMPER-01', kind: 'MACHINE', capacity: 1, utilization: 0.92, queueLength: 3 },
+]);
+ok(bareSnapshot.suggestions[0].includes('EQ-TEMPER-01'), '无 label 时建议回退到 resourceId（不编造）', bareSnapshot.suggestions[0]);
 const emptySnapshot = buildInsightSnapshot([], resources);
 ok(emptySnapshot.empty === true && emptySnapshot.explainability.rate === null, '空快照不伪造可解释率');
 ok(emptySnapshot.explainability.fullyExplained === null, '空快照的"完全可解释"为 null 而不是 true');

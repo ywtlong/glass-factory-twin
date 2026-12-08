@@ -99,15 +99,23 @@ async function evalJs(client, expression, awaitPromise = false) {
 // ---------- 页面内采样器 ----------
 // 纯 rAF 计数:每帧 push performance.now();满 SECS 秒停止;把**原始时间戳**带回 node 侧,
 // 均值/分位数一律由 fps-stats.js 计算(页面内不重复实现,防两套口径)。
+//
+// 2026-12-06 修真实缺陷(本轮实测抓出,判据"跨度 ≥ 90%"当场判红):
+//   旧版 `var t0 = performance.now()` 在 **Promise 构造时**取基准,而第一帧要等下一次 rAF ——
+//   软渲染 0.7 fps 下一帧就是 1.4 s,于是 t0 到首帧这 1.4 s 被算进窗口却没有任何样本;
+//   循环又以 `t - t0 >= secs` 判停,结果**真实采样跨度 = 10 s − 首帧延迟**。
+//   实测 10 s 目标只采到 5,778 ms(58%),而帧数、均值、分位数全都"看起来正常" ——
+//   又是一次"数字对、口径错"。修法:t0 取**首帧时间戳**,让跨度从第一个样本算起。
 function makeSampler(secs) {
   return `(function(){
   return new Promise(function(resolve){
     var m = window.__FPS__;
     var base = m ? m.snapshot() : null;
-    var t0 = performance.now();
+    var t0 = null;
     var stamps = [];
     function loop(){
       var t = performance.now();
+      if (t0 === null) t0 = t;          // 基准 = 首帧时刻,不含"等第一帧"的空窗
       stamps.push(t);
       if (t - t0 < ${secs} * 1000) { requestAnimationFrame(loop); return; }
       var after = m ? m.snapshot() : null;

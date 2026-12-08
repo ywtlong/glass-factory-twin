@@ -316,6 +316,31 @@ export function stripUiBinding(src, opts = {}) {
     }
   }
 
+  // —— 2026-12-07 DT-206（第十批换据）：拾取 BVH 粗筛接线 ——
+  //   三处拾取（点击 / 单点辨识 / 悬停）从 `pickRay.intersectObjects(scene.children, true)`
+  //   全场景逐三角，改为 `pickScene()` —— 包围球粗筛 + 精确命中（src/core/pick-bvh.js）。
+  //   改前真机基线（probe-pick-latency，meshes 5,158 / tri 246,436）：p95 10.4ms。
+  //   与 P-26 / ⑨-3 / crane / U-20 同构：新增行带 `DT206-PICK` 标记直接剥除；
+  //   三处调用行属**替换**，按映射还原旧语句 —— 剥离后回到 11-16 基线。
+  //   漏剥任一处 → 字节数必变 → 比对失败；区外污染 → 逐字节比对失败；
+  //   标记块整体缺失（strip 不生效）同样必失败，不会静默通过。
+  if (opts.skip !== 'pickbvh') {
+    const lines = out.split('\n');
+    const kept = [];
+    for (const line of lines) {
+      if (!line.includes('DT206-PICK') && !line.includes('// DT206(2026-12-07)') && !line.includes('//   改前真机基线(probe-pick-latency')) { kept.push(line); continue; }
+      if (line.trimStart().startsWith('const hits = pickScene().candidates;')) {
+        // 调用行 = 替换：还原成改前语句，保留原缩进与行尾
+        const indent = line.slice(0, line.length - line.trimStart().length);
+        kept.push(indent + 'const hits = pickRay.intersectObjects(scene.children, true);'
+          + (line.endsWith('\r') ? '\r' : ''));
+        continue;
+      }
+      // 其余带标记行 = 纯新增，剥除
+    }
+    out = kept.join('\n');
+  }
+
   return out;
 }
 
@@ -331,5 +356,7 @@ export function uiBindingMarkerCounts(src) {
     ctxLevels: n(MARK.ctxLevels), ctxDeviceClear: n(MARK.ctxDeviceClear),
     // 2026-11-30 U-19-D 阶段二(第四批):行车增量 8 处(1 import + 1 解构替换 + 5 装配块 + 1 主循环)
     crane: n(MARK.crane),
+    // 2026-12-07 DT-206（第十批）：拾取 BVH 接线 8 处（2 import + 3 声明 + 3 调用替换）
+    pickbvh: n('DT206-PICK'),
   };
 }

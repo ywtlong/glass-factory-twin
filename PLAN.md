@@ -135,8 +135,28 @@ glass-factory-twin/
 - **网格口径说明**:`__PERF__` 的 meshes 是**当前时刻**场景树内的网格总数(含动态在制玻璃,随仿真状态波动),故不同时刻读数会浮动(7492~10325 区间均属正常)。预算闸门以**总闸 ≤12000**为硬线,以每次巡检读数直接对比,无需消除动态波动。
 - **USER 区单项净增量 ≤300**:单轮新增几何(如 U-01 工位人员 84 mesh)须优先 InstancedMesh / 合并,净增量 ≤300;本区免 ≤9000 演示档硬性上限(B-102 目标),但预算仍须逐轮核算入账。
 - **P1 B-102 演示档目标**:mesh 压降至 ≤9000 + 低端档位真实 fps(requestAnimationFrame 10s 采样)≥55fps。
-- **真实 fps 探针(正式工具)**:`scripts/measure-fps.mjs` —— 浏览器内经 `window.__FPS__.snapshot()` 采样(窗口 fps / 累计 avg / 极值,默认 10s,可 `--secs` 调),同步采集 `window.__PERF__` 静态基线段(mesh / instanced / instances / drawCalls / triangles);`--tiers` 可切 高/中/低 三档对比(测相对关系)。复用历史 `probe-t077.cjs` 证明的稳定采集模式(代理绕过 + 单行 eval 防换行静默失败)。**本沙箱无头 fps 采样不可靠,须在真实浏览器(Chrome / Edge)实测**,数值记入 `docs/performance-report.md` 并按时间戳留档,汇总入 PROGRESS 统计摘要。
+- **真实 fps 探针(正式工具)**:`scripts/measure-fps-cdp.mjs` —— **CDP 直连 + `requestAnimationFrame` 逐帧采样**(页面内每帧记 `performance.now()` 时间戳,按墙钟满 10s 停止,可 `--secs` 调),均值/帧间隔分位数(p50/p95/max)由 **`src/core/fps-stats.js` 单一事实源**计算,并同步采集 `__PERF__` 静态基线(mesh / instanced / instances / drawCalls / triangles)。脚本自带 headless Chrome 与 `--remote-debugging-port`,不依赖 agent-browser 守护。**本沙箱无头/软渲染(SwiftShader)数值偏低,仅供"同机版本间回归对比",不作绝对达标判据**;真机数值须在 Chrome / Edge 实测后记入 `docs/performance-report.md` 并按时间戳留档,汇总入 PROGRESS 统计摘要。
+- **旧探针保留作反例**:`scripts/measure-fps.mjs`(agent-browser 版)**不删除**,因它是两个已登记缺陷的实物证据 —— ① `drawCalls` 从 `scene` 错层级读(真实在 `renderer.info`);② `sampleFps()` 返回值不含 `elapsedMs`,导致 10 s 采样首轮秒退成瞬时快照。守卫 `scripts/test-performance-baseline.mjs` 用源码切片把这两条缺陷钉住,防后人回退。
 - **核算纪律**:每轮 U 区改动在 PROGRESS 记 mesh 增量(实测 worker 84 / 预算 ≤300 / 总闸 ≤12000),未记账视为违规。
+
+### 6.1.1 性能预算基线（2026-12-06 首次以正式探针采集，可复跑）
+
+| 项 | 数值 | 采集方式 |
+| --- | --- | --- |
+| mesh | **5,199** | `__PERF__().scene.meshes` |
+| InstancedMesh | **970** | `__PERF__().scene.instanced` |
+| 实例总数 | **10,526** | `__PERF__().scene.instances` |
+| 材质实例 | 1,661 | `__PERF__().scene.materialInstances` |
+| 整帧 drawCalls | **5,114** | `renderer.info.render.calls`（`autoReset=false`，含后处理全 pass） |
+| 三角面 | 504,902 | `renderer.info.render.triangles` |
+| 均值 fps | **0.5**（软渲染；**不作达标判据**） | rAF 逐帧，10,107 ms 实测跨度，6 帧 |
+| 帧间隔 p50 / p95 / max | 1,455.8 / 4,413.6 / 4,413.6 ms | 同上 |
+
+- **命令**：`PORT=5288 node scripts/serve.mjs` → `MEASURE_BASE=http://127.0.0.1:5288/ node scripts/measure-fps-cdp.mjs --secs 10`
+- **数据件**：`docs/performance-cdp-20261206-181831.json`（机器可读，含原始时间戳分布）。
+- **口径警示（必须连读）**：headless + SwiftShader 软渲染，0.5 fps **不代表**真机性能，只作**同环境版本间回归对比**基线。下轮起若 mesh / drawCalls 无解释变化即视为回归；fps 只比"相对升降"，不比绝对值。
+- **已知未达标项**：B-102「演示档 mesh ≤9000」当前 5,199 已达标；「低端档真实 fps ≥55」**无真机数据，未验证**（不得冒充通过）。
+- **采集器缺陷订正留痕**：本轮实测抓出采样器 `t0` 取在 Promise 构造时而非首帧，导致 10 s 目标只采到 5,778 ms（58%）而所有派生数字"看起来正常"。判据「跨度 ≥ 90%」当场判红 ⇒ 修为 `t0 = 首帧时间戳`，复跑 10,107 ms。**这条判据不是形式主义，它抓到了真缺陷。**
 
 ---
 

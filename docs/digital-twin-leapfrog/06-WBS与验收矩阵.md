@@ -72,7 +72,7 @@
 | DT-201 | AssetManifest schema | 3D | DT-004 | schema、checksum、LOD 规则完整 |
 | DT-202 | AssetManager 与 GLTFLoader | 3D | DT-201 | 加载、缓存、取消、释放、回退 |
 | DT-203 | 语义根解析与 device-fault 修复 | 3D | DT-002 | root 身份不变，故障接线可用 |
-| DT-204 | 钢化炉 LOD0/1/2 | 3D/供应商 | DT-202/203 | 三档加载、joint 一致、落地正确 |
+| DT-204 | 钢化炉 LOD0/1/2 | 3D/供应商 | DT-202/203 | 三档加载、joint 一致、落地正确 —— **2026-12-07 落地为程序化 fake-LOD（无 glTF 资产，`?lod=1` 启用、默认关闭）；"三档加载"的资产意义未达成，只达成"三档可见性 + 选级/驻留/回退"** |
 | DT-205 | EquipmentAssetBinder | 3D | DT-204 | joints/userData/显隐/剖视保持 |
 | DT-206 | PickProxy 与 BVH | 3D | DT-205 | raycast p95 ≤1ms |
 | DT-207 | LOD 控制器与质量档 | 3D | DT-205 | 滞回、预取、并发限制 |

@@ -1,9 +1,9 @@
 {
   "schemaVersion": "1.0.0",
   "source": "src/main.js",
-  "task": "DT-005",
-  "note": "main.js 函数名基线；新增函数必须先在批准清单登记",
-  "functionCount": 52,
+  "task": "DT-206",
+  "note": "main.js 函数名基线；新增函数必须先在批准清单登记（DT-206 于 2026-12-07 登记 pickCandidates/pickScene 两个拾取闭包）",
+  "functionCount": 54,
   "functions": {
     "acquireIdLabel": 1,
     "ambRoot": 1,
@@ -35,6 +35,8 @@
     "makeLineGlass": 1,
     "makeTraceMark": 1,
     "n": 1,
+    "pickCandidates": 1,
+    "pickScene": 1,
     "releaseIdLabel": 1,
     "resolveTraceAnchor": 1,
     "rpm": 1,
