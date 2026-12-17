@@ -1914,3 +1914,31 @@ instances **9230 → 9242**（+12 = 吸盘 6 + 唇口 6）、唯一几何 2005 �
 - **暂停判据三件套**：几何变化 = 0 **且** 指示动效 > 0（防「把动画全关了」的假通过）**且** 恢复后 > 0（防「冻结后解不开」）。
 - `liveT` 属「暂停感知动画钟」：仅在非暂停时累加 `rawDelta`，重置归零（与设备本地 `_animT` 同语义，重置后定帧可复现）。
 
+## §57 PBR 材质槽产品侧接入：`glass_coated` / `aluminum`（第 7 轮，2026-12-17 12:15）
+
+> 本节的"参数"是**材质数值的唯一事实源**：`src/core/pbr-materials.js` 的 12 槽描述符。设备侧只能经 `src/core/pbr-three-bridge.js#createThreeMaterial(slot)` 取材质，**不得自写 `color / metalness / roughness / opacity / transmission` 字面量**，也不得在设备侧写档位判断（透射开关的唯一事实源在 `src/fx/glass-refraction.js`）。改前 3 槽零消费（`concrete_floor` / `aluminum` / `glass_coated`），本轮接入 `glass_coated` 与 `aluminum`，仅剩 `concrete_floor` 零消费。
+
+| 参数 | 真实口径（应有的行为） | 改前实测 | 改后实测 | 判定 |
+| --- | --- | --- | --- | --- |
+| `glass_coated` 槽消费（Low-E 除膜机玻璃工件） | `mats.glass = createThreeMaterial('glass_coated')`；MeshPhysicalMaterial，color `0xdfeef2` / metalness 0.18 / roughness 0.07 / transmission 0.62 / thickness 0.02 / ior 1.52 / attenuationColor `0x8fb8c0` / attenuationDistance 1.8 / clearcoat 0.25 / clearcoatRoughness 0.08 / iridescence 0.38 / iridescenceIOR 1.42 / transparent true / opacity 1 / side double / depthWrite false / envMapIntensity 1.35 | 产品侧 0 网格；设备自写 `MeshStandardMaterial({ color: 0x9fc4dc, transparent, opacity: 0.5, metalness: 0.05, roughness: 0.08, side: DoubleSide })` | 真机 **1 mesh / 1 实例**，唯一材质 1 个，color `#dfeef2` / metal 0.18 / rough 0.07 全量 === 描述符 | 符合 |
+| `aluminum` 槽消费（丁基胶涂布机铝间隔框 + 铝框折弯机铝条/成型铝框） | `mats.alu = createThreeMaterial('aluminum')`；MeshStandardMaterial，color `0xb4b9bd` / metalness 0.94 / roughness 0.42 / transparent false / opacity 1 / side front / depthWrite true / envMapIntensity 1 / emissive `0x000000` / emissiveIntensity 0 | 产品侧 0 网格；两设备各自写 `MeshStandardMaterial({ color: 0xb8c2cc, metalness: 0.85, roughness: 0.3 })` | 真机 **20 mesh / 25 实例**（丁基胶 8 / 折弯机 12·17），唯一材质 1 个，color `#b4b9bd` / metal 0.94 / rough 0.42 全量 === 描述符 | 符合 |
+| `glass_coated.transmission` 与画质档位 | 由 `glass-refraction` 档位开关统一归零/还原；设备侧不写档位判断 | — | low 档 `transmission = 0`；探针拨到开档 → `0.62`（精确），复原后开关 `get()` 一致；开关收集玻璃材质 **80** 个 | 符合 |
+| `clone()` 后的槽身份 | `mats.glass.clone()` 产出的材质仍带 `userData.pbrSlot` | — | three `Material.copy` 对 `userData` 做 JSON 深拷贝 ⇒ 保留；真机 glass_coated 网格数 = 1（不是 3） | 符合 |
+| `oil_stain`（回归对照） | 不变 | 1 mesh / 5 实例 | 1 mesh / 5 实例，color `#2b2622` / metal 0.06 / rough 0.38 | 符合 |
+
+**判据与证据链（可证伪性）**
+
+| 判据 | 载体 | 结果 |
+| --- | --- | --- |
+| 真机：两槽网格 ≥1、每槽全部材质 color/metalness/roughness === 描述符、transmission 双向（当前档 / 另一档 / 复原）、开关 collected > 0、PAGEERROR 0 | `scripts/probe-pbr-slots.mjs`（oracle 直接 import `createMaterialDescriptor`，不手抄数值） | 改前基线（旧 dist `index-ljRhDd2j.js`）**2 通过 / 7 失败** → 改后 **14/0** |
+| 源码规则 B1~B4（恰 1 条 bridge import / 恰 1 条 `key: createThreeMaterial('slot')` / 禁止 `key: new THREE.XxxMaterial` / 禁止描述符色字面量入设备文件）+ 假槽防护（仅 bridge 写 `userData.pbrSlot`）+ 映射层 node 直测 + 档位闸门桩 + 5 内存变异体归因互异 + 恒空判红 + 注释不误报 | `scripts/test-pbr-slots-consumption.mjs` | **40/0** |
+| 真源码变异：`edge-defilm.js` 换回旧 `MeshStandardMaterial({ color: d.glass.color, ... })` | 守卫复跑（还原自改后存档，sha256 `2e3f5f75…` 一致） | **32/6 红**（退出码 1）→ 还原后 40/0 |
+| 全量回归 / 构建 | `bash scripts/run-all-tests.sh` / `npm run build` | **303/303**（+1 新守卫）；`dist/assets/index-BVKdiSco.js` 1,572.94 kB（gzip 481.62 kB） |
+| 截图 A/B（停四套镜头系统 + 隐藏 UI，按设备根组定位相机） | 一次性脚本（`tmp-r7/`，不入库） | 三设备像素 diff：edge-defilm 8.66% / butyl-coater 8.87% / frame-bender 19.67% |
+
+**口径纪律（本轮新增，长期有效）**
+- **描述符是唯一事实源**：设备配置里的颜色字段（`DEEDGE.glass.color` / `BUTYLCOAT.work.color` / `BENDER.strip.color`）与槽描述符色不一致时以描述符为准；设备侧不再拿它们建材质（字段保留供其它用途及既有断言）。
+- **档位判断不在设备侧**：`createThreeMaterial('glass_coated')` 给出的 `transmission` 会被 `createGlassRefractionToggle` 自动纳管（建开关在全厂装配前），设备侧不许写 `if (quality === 'low') transparency = 0` 之类逻辑；真机判据必须**双向拨档**（关档 0 / 开档 0.62）并复原。
+- **同类材质共用同一槽时，`uniqueMats` 应恒为 1**：若某槽出现多个不同材质（如设备各自 new），说明又出现了自写字面量；守卫 B2/B3 已在源码层拦住。
+- **EOL 陷阱**：本仓库 `.git/config` `core.autocrlf=false`，Git index 中设备文件为 LF；若盘上文件是 CRLF，改动后须归一为 LF，否则 `git diff` 变成整文件重写（`edge-defilm.js` 首改即遇此坑，归一后 diff 5/8）。
+

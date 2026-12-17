@@ -20,6 +20,7 @@
 import * as THREE from 'three';
 import { BUTYLCOAT } from '../../config/equipment-config.js';
 import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
+import { createThreeMaterial } from '../../core/pbr-three-bridge.js'; // 第7轮: 铝框/铝条走 aluminum 槽(单一事实源)
 
 // ---------- 涂布节拍纯函数(胶枪头沿铝框四边矩形轨迹匀速涂布)----------
 // 返回:phase 循环相位 0..1、px/pz 枪头相对框中心位置(m)、ry 枪头朝向
@@ -98,7 +99,8 @@ function createMaterials() {
   return {
     body: new THREE.MeshStandardMaterial({ color: u.frame.body, metalness: 0.55, roughness: 0.5 }),
     leg: new THREE.MeshStandardMaterial({ color: u.frame.leg, metalness: 0.6, roughness: 0.45 }),
-    alu: new THREE.MeshStandardMaterial({ color: u.work.color, metalness: 0.85, roughness: 0.3 }),
+    // 第7轮: 待涂铝间隔框走 PBR 材质槽 aluminum(单一事实源 = pbr-materials.js,不自写 color/metalness/roughness)
+    alu: createThreeMaterial('aluminum'),
     corner: new THREE.MeshStandardMaterial({ color: u.work.corner, metalness: 0.8, roughness: 0.35 }),
     butyl: new THREE.MeshStandardMaterial({ color: u.work.butyl, metalness: 0.05, roughness: 0.9 }),
     panel: new THREE.MeshStandardMaterial({ color: u.cabinet.color, metalness: 0.4, roughness: 0.5 }),

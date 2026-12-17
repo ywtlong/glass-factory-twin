@@ -27,6 +27,7 @@
 import * as THREE from 'three';
 import { BENDER } from '../../config/equipment-config.js';
 import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
+import { createThreeMaterial } from '../../core/pbr-three-bridge.js'; // 第7轮: 铝条/折弯铝框走 aluminum 槽(单一事实源)
 
 // ---------- 折弯节拍纯函数(折弯臂摆动折弯 → 保持 → 回位循环)----------
 // 返回:phase 循环相位 0..1、bend 折弯臂摆角(rad,0..bendMax 往复)、
@@ -132,7 +133,8 @@ function createMaterials() {
     steel: new THREE.MeshStandardMaterial({ color: u.bend.color, metalness: 0.7, roughness: 0.3 }),
     motor: new THREE.MeshStandardMaterial({ color: u.bend.motor, metalness: 0.55, roughness: 0.45 }),
     stock: new THREE.MeshStandardMaterial({ color: u.stock.color, metalness: 0.4, roughness: 0.55 }),
-    alu: new THREE.MeshStandardMaterial({ color: u.strip.color, metalness: 0.85, roughness: 0.3 }),
+    // 第7轮: 进料铝条/折弯成型铝框走 PBR 材质槽 aluminum(单一事实源 = pbr-materials.js,不自写 color/metalness/roughness)
+    alu: createThreeMaterial('aluminum'),
     corner: new THREE.MeshStandardMaterial({ color: u.frameW.corner, metalness: 0.8, roughness: 0.35 }),
     panel: new THREE.MeshStandardMaterial({ color: u.cabinet.color, metalness: 0.4, roughness: 0.5 }),
     screen: new THREE.MeshStandardMaterial({ color: u.cabinet.screen, emissive: 0x2c5f8a, emissiveIntensity: 0.5, roughness: 0.4 }),

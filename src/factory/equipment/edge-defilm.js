@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import { DEEDGE } from '../../config/equipment-config.js';
 import { createOperatorConsole, createPushButtonStation } from './operator-console.js'; // S3 操作侧附件(HMI 操作台 + 就地按钮站)
 import { createRollerInstanced } from './roller-helper.js'; // 性能优化
+import { createThreeMaterial } from '../../core/pbr-three-bridge.js'; // 第7轮: 镀膜玻璃走 glass_coated 槽(单一事实源)
 
 // ---------- 便捷:标准网格工厂(统一投射/接收阴影设置) ----------
 function mesh(geo, mat, opts = {}) {
@@ -49,14 +50,10 @@ function createMaterials() {
     tower: [0x2fae5e, 0xe0b53a, 0xd54b3a].map(
       (c) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.7 }),
     ),
-    glass: new THREE.MeshStandardMaterial({
-      color: d.glass.color,
-      transparent: true,
-      opacity: 0.5,
-      metalness: 0.05,
-      roughness: 0.08,
-      side: THREE.DoubleSide,
-    }),
+    // 第7轮: Low-E 镀膜玻璃工件走 PBR 材质槽 glass_coated(数值单一事实源 = pbr-materials.js;
+    // 设备侧不再自写 color/opacity/metalness/roughness 字面量。中/低画质档 transmission 由
+    // glass-refraction 档位开关统一归零,不在设备侧另写档位判断)。
+    glass: createThreeMaterial('glass_coated'),
     edge: new THREE.MeshStandardMaterial({
       color: d.glass.edge,
       transparent: true,
