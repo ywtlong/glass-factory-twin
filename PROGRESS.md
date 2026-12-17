@@ -1,3 +1,11 @@
+## 2026-12-17 11:45 取证口径 · F-24 悬停冷却窗「观察项」根因是量具参照钟错（USER 区 · 用户「迭代至少10轮后给出预览地址」第 3 轮）
+
+- **问题**：F-24 登记「拖动抬起后 11.3ms 又发生一次 raycast，与 hoverGate 的 150ms 冷却语义矛盾」。
+- **取证（一次性诊断 `tmp-f24/diag.mjs`，只读）**：给 `window.__CONTROLS__` 挂 `start/end/change` 监听并与 `__HOVER__` 记录对照 —— OrbitControls 真实 `end` 事件在 `t=43824.6`，而 `await page.mouse.up()` 之后 `page.evaluate(() => performance.now())` 读到 `44995.6`（**晚 1,171 ms**），首个 raycast 的 `_hoverNow=44999.3`（**距真实 end 1,174.7 ms**）。**headless 软渲染一帧约 1.1 s**，`mouse.up()` 的后续读数天然滞后于事件本身 ⇒ 拿它当「抬起时刻」把合法间隔算成 3.7ms。**门控本身正确，是探针参照钟选错**（产品零改动）。
+- **实现（只改 2 个脚本，零源码）**：`scripts/probe-hover-throttle.mjs` 注入期监听 `__CONTROLS__.addEventListener('end', …)` 记 `window.__DRAG_END_AT__`，④ 段改以真实 `end` 时刻为钟、判据从「≥120ms 观察项」升为 **硬阈值 `firstGap >= 150 - 1`**，并加反向自证「以 upAt（晚于 end）为钟只会把间隔算小」；`scripts/test-hover-gate.mjs` ⑤ 段新增 3 条源码断言（必须监听 end / 旧 upAt 参照算法已不存在 / 判据是 150ms 硬阈值）。
+- **实测**：`test-hover-gate` 33 → **36/0**；`probe-hover-throttle` 对 5291 本地 dist 连跑 3 次均 **11/0**（首次：`firstGap=1215ms ≥ 150ms`、`end→upAt` 延迟 1209.4ms、`wrongGap=5.6ms ≤ 1215ms`）。
+- **落痕**：`docs/guard-discipline.md` 运行时/时序 节补「headless 帧 ~1.1s：事件时刻必须 addEventListener 采，不能用 mouse.up 后的 evaluate 读数」。**未做**：未 build / 未部署（收尾轮统一）；F-25 仍开。
+
 ## 2026-12-17 11:40 数据口径 · F-27 产能口径换算单一事实源（USER 区 · 用户「迭代至少10轮后给出预览地址」第 2 轮）
 
 - **问题**：`src/simulation/capacity.js` 自写一套数字/单位正则，把厂商产能括号里的前提整段丢弃（`22-24 炉/小时(白玻5mm,65%装载)` 只剩 22~24），与「跨口径永不共表」红线冲突；权威解析 `src/twin/equipment-profile.js#parseCapacity` 早已存在且产品侧 0 引用。

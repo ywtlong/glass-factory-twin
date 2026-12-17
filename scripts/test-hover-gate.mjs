@@ -128,6 +128,16 @@ console.log('悬停拾取节流判定 · 守卫');
   assert(main.includes('window.__HOVER_AT__'), '触发时刻取证钩子存在（仅耗时无法验证间隔）');
   assert(main.includes('window.__BOOTEND__'), '装配结束唯一锚点存在');
 
+  // F-24（2026-12-17 第 3 轮）：真机探针的冷却窗参照钟必须是 controls 'end' 事件时刻。
+  //   改前以 `await page.mouse.up()` 之后的 evaluate 读数为钟：软渲染一帧 ~1.1s 时 end→读数延迟 ~1.17s，
+  //   会把合法的「end 后 1,174.7ms 触发」误算成「抬起后 3.7ms」（观察项的真因，见 BACKLOG F-24）。
+  const probe = readFileSync('scripts/probe-hover-throttle.mjs', 'utf8');
+  assert(probe.includes("addEventListener?.('end'") && probe.includes('__DRAG_END_AT__'),
+    '探针以 controls end 事件时刻为冷却窗参照钟（__DRAG_END_AT__）');
+  assert(!/afterUp\.length \? \+\(Math\.min\(\.\.\.afterUp\) - upAt\)/.test(probe),
+    '改前以 upAt（mouse.up 之后的读数）为参照钟的算法已不存在（换据成功）');
+  assert(probe.includes('firstGap >= 150 - 1'), '探针冷却窗判据是 150ms 硬阈值（不是改前的 ≥120 观察项）');
+
   const bak = readFileSync('scripts/_attic/_bak-pdca-20261116-0002/main.js', 'utf8');
   const stripped = stripUiBinding(main);
   assert(stripped === bak, `剥离本轮增量后与 11-16 基线逐字节一致（${Buffer.byteLength(stripped)} B）`,

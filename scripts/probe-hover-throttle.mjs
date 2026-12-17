@@ -42,6 +42,18 @@ try {
   });
   await page.waitForTimeout(2500);
 
+  // F-24（2026-12-17 第 3 轮）：冷却窗的参照钟必须取「OrbitControls 真实派发 end 的事件时刻」。
+  //   改前把 `await page.mouse.up()` 之后 evaluate 读到的 performance.now() 当"抬起时刻"：
+  //   无头软渲染一帧约 1.1s，end 早已派发、主线程又被下一帧占住，evaluate 读数比真实 end 晚 ~1.17s，
+  //   于是「end 之后 1,174.7ms 的合法触发」被算成「抬起后 3.7ms」—— 是量具的错，不是冷却窗失效。
+  //   window.__CONTROLS__ 是产品运行时既有只读钩子（main.js:4168），本探针不改产品代码。
+  await page.evaluate(() => {
+    window.__DRAG_END_AT__ = [];
+    try {
+      window.__CONTROLS__?.addEventListener?.('end', () => window.__DRAG_END_AT__.push(performance.now()));
+    } catch (_) { /* 忽略 */ }
+  });
+
   const read = () => page.evaluate(() => ({
     at: (window.__HOVER_AT__ || []).slice(),
     ms: (window.__HOVER_MS__ || []).slice(),
@@ -86,23 +98,28 @@ try {
   const c1 = await read();
   ok(c1.at.length === c0.at.length, '③ 轨道拖动期间 0 次触发（拖动时悬停无意义）', [c0.at.length, c1.at.length]);
 
-  // ---------- ④ 拖动结束后 150ms 冷却 ----------
-  // 真机只能验证"方向性":Playwright 每次 move 有 ~20-40ms 往返,无法精确落在 150ms 窗口内;
-  //   **精确边界（149/150/151）由 test-hover-gate.mjs 的 node 直测覆盖**,这里只断言
-  //   「拖动结束后首个新触发的时刻 − 抬起时刻 ≥ 120ms」(留 30ms 测量余量,仍是"冷却真的存在"的反证)。
+  // ---------- ④ 拖动结束后 150ms 冷却（F-24 修复：参照钟 = controls 'end' 事件时刻） ----------
+  // 语义边界（149/150/151）仍由 test-hover-gate.mjs 的 node 直测覆盖；本探针验证真机方向性：
+  //   拖动结束后首个新触发的 `_hoverNow` 距**真实 end 事件** ≥ 150ms。
   await page.mouse.up();
   const upAt = await page.evaluate(() => performance.now());
   await wiggle(4, 25, 30);
   const d0 = await read();
-  const afterUp = d0.at.filter((t) => t >= upAt - 1);
-  const firstGap = afterUp.length ? +(Math.min(...afterUp) - upAt).toFixed(1) : null;
-  // 本条是**观察项**而非判据：真机上首次采样到「抬起后 5.6ms 就触发」，与
-  // `hoverGate` 的 150ms 冷却语义矛盾（可能是 OrbitControls 'end' 事件时序 / 软渲染帧对齐）。
-  // 语义本身由 test-hover-gate 的 149/150/151 边界直测覆盖；此处如实打印，并登记 BACKLOG 待查。
-  if (firstGap === null || firstGap >= 120) {
-    ok(true, `④ 拖动结束后首个新触发距抬起 ${firstGap === null ? '（冷却窗内无触发）' : `${firstGap}ms`}，≥120ms`);
-  } else {
-    console.log(`  ⚠ ④ 观察项：拖动结束后 ${firstGap}ms 内仍发生一次悬停 raycast（冷却窗未生效？已登记待查）`);
+  const endAt = await page.evaluate(() => (window.__DRAG_END_AT__ || []).slice(-1)[0] ?? null);
+  ok(typeof endAt === 'number' && Number.isFinite(endAt), '④ 采到 OrbitControls 真实 end 事件时刻（冷却窗参照钟）', endAt);
+  const afterEnd = endAt == null ? [] : d0.at.filter((t) => t >= endAt - 1);
+  const firstGap = afterEnd.length ? +(Math.min(...afterEnd) - endAt).toFixed(1) : null;
+  const upLag = typeof endAt === 'number' ? +(upAt - endAt).toFixed(1) : null;
+  // 监听顺序：产品先注册（main.js）→ 本探针后注册 ⇒ endAt ≥ 产品内部 cameraDragEndAt（微秒级差），
+  //   故本探针量到的间隔 ≤ 门控实际使用的间隔；留 1ms 余量避免注册顺序的亚毫秒抖动假红。
+  ok(firstGap === null || firstGap >= 150 - 1,
+    `④ 拖动结束后首个触发距真实 end ${firstGap === null ? '（冷却窗内无触发）' : `${firstGap}ms`} ≥ 150ms（end→upAt 读数延迟 ${upLag}ms）`, firstGap);
+  // 反向自证（机理）：同一份采样若仍以 upAt 为参照钟，间隔会被少算 upLag 毫秒；
+  //   当 upLag 超过冷却窗余量时就会复现改前的「<150ms」假象。
+  if (afterEnd.length > 0 && upLag !== null) {
+    const wrongGap = +(Math.min(...afterEnd) - upAt).toFixed(1);
+    ok(wrongGap <= firstGap,
+      `④ 反向自证：以 upAt（晚于 end ${upLag}ms）为钟只会把间隔算小（${wrongGap}ms ≤ ${firstGap}ms）`, wrongGap);
   }
 
   // ---------- ⑤ 冷却结束后恢复触发 ----------
