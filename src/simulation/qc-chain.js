@@ -16,6 +16,7 @@
 //  ⑤ 事件流:onInspect({stationId, pieceId, pass, defect, at}) 由 main.js 桥接
 //     (片级追踪写入 / 面板展示 / 调试钩子);__QCCHAIN__ 钩子供自动化断言。
 import { qcResult } from './production-data.js';
+import { mulberry32 } from '../core/util.js';
 
 // 状态顺序(与 SIM.states 键序一致;过站判定用序号比较)
 const STATE_ORDER = ['PENDING_CUT', 'CUTTING', 'EDGING', 'WASHING', 'TEMPERING', 'INSULATING', 'LAMINATING', 'FINISHED'];
@@ -36,16 +37,7 @@ export function normalizeQcOpts(opts) {
   };
 }
 
-// mulberry32 确定性伪随机(与 production-data 同族,独立种子)
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function () {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+// mulberry32 确定性伪随机(与 production-data 同族,独立种子;实现收敛至 src/core/util.js)
 
 // ---------- 质检链(状态类) ----------
 export function createQcChain({ settings, onInspect } = {}) {

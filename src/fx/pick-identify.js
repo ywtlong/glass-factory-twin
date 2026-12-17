@@ -10,16 +10,14 @@
 //   另含场景普查 sceneAudit:枚举顶层场景组 + 包围盒,标记"疑似漂浮"组,供自动化 / 人工
 //   定位无效漂浮元素。
 import * as THREE from 'three';
+import { escapeHtml } from '../core/util.js';
 
 // 默认名(Three.js 自动命名或无名)—— 这类名不构成"语义标识"
 const GENERIC_NAMES = /^(Mesh|Group|Object3D|Scene|Points|Line|LineSegments|Sprite)$/;
 
 // HTML 转义(辨识卡 innerHTML 拼接,防构件名含特殊字符破坏结构)
-export function escapeHtml(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[c]));
-}
+// 实现已收敛至 src/core/util.js 单一事实源;本模块保留同名导出(main.js 与守卫的导入路径不变)。
+export { escapeHtml };
 
 // 沿父链向上取最近"非默认名"祖先(默认名 = Mesh/Group/Object3D/Scene/Points/Line 或空)
 export function findComponentLabel(obj) {

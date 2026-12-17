@@ -10,6 +10,7 @@
 //  ④ 迁移留痕 —— 每次迁移写入 history(状态 + 时刻),供 M5 看板/片级追踪回溯;
 //  ⑤ 校验兜底 —— 非法迁移(advanceTo 不满足迁移表)返回 {ok:false,reason},不抛错。
 import { SIM } from '../config/simulation-config.js';
+import { mulberry32 } from '../core/util.js';
 
 // 状态常量导出(键 → 中文名;代码内用键,展示/记录用名)
 export const GLASS_STATE = SIM.states;
@@ -39,17 +40,8 @@ const DEFAULT_SEED = (() => {
   return Number.isInteger(v) ? v : 20260819;
 })();
 
-// 种子化 PRNG(mulberry32):32 位状态、周期 2^32、无外部依赖
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function rng() {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+// 种子化 PRNG(mulberry32):32 位状态、周期 2^32;实现收敛至 src/core/util.js 单一事实源
+// (与两种历史写法的输出序列逐位一致,见该模块头注释)。
 
 // ------------------------------------------------------------
 // 单片玻璃(片级追踪的最小单元)

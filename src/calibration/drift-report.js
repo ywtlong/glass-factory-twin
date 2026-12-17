@@ -28,6 +28,7 @@ import {
   MEASURED_DATASET_STATUS,
   resolveBasis,
 } from '../config/param-basis.js';
+import { escapeHtml } from '../core/util.js';
 
 export const DRIFT_REPORT_SCHEMA_VERSION = '1.0';
 
@@ -49,14 +50,8 @@ export const DRIFT_SAMPLE_ORIGIN = Object.freeze({
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
 // HTML 转义：报告里会出现厂商设备号等外部数据，直接拼进 innerHTML 前必须转义。
-export function escapeHtml(value) {
-  return String(value == null ? '' : value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+// 实现已收敛至 src/core/util.js 单一事实源；本模块保留同名导出（既有导入路径不变）。
+export { escapeHtml };
 
 // 样本校验：不合格的样本必须被**显式拒绝并说明原因**，不许静默丢弃
 // （静默丢弃会让"导入 10 条、实际比了 3 条"变成看不见的假象）。

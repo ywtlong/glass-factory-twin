@@ -16,6 +16,7 @@
 //    U-11-03 设备上下文互斥（contextbar 与 keyhintbar 同位），须单独定义优先级，
 //    登记为 ⑨ 后续子项，本模块刻意不越界。
 import { LEVELS, DRILLDOWN_TREE, breadcrumbOf, childrenOf } from '../sim/drilldown.js';
+import { escapeHtml } from '../core/util.js';
 
 // 渲染规格（唯一事实源，测试按本表逐项对照）。数值均取自现有版式约束：
 // maxItems 4 = LEVELS 四层；bottomOffsetPx 14 = 与底部控制条（#bottomdock，bottom:8）留白。
@@ -35,14 +36,8 @@ export const DRILLDOWN_BAR_SPEC = Object.freeze({
 const LEVEL_NAME = new Map(LEVELS.map((l) => [l.id, l.name]));
 
 // HTML 转义（标签名来自树数据，属受控常量，仍统一转义防未来引入外部文案）。
-export function escHtml(s) {
-  return String(s == null ? '' : s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+// 实现已收敛至 src/core/util.js 单一事实源；本模块保留历史导出名 escHtml。
+export const escHtml = escapeHtml;
 
 // 路径 id 链 → 面包屑项数组。空 / 非数组返回 []（不抛错）；非法 id 交由 drilldown.js
 // 的「尽力而为」语义回落成合法前缀（实测 ['nope'] → 根层「全厂产能」），本模块不另立判据。

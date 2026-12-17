@@ -21,18 +21,12 @@
 //   · reset() 随时钟重置全部归零(可用性回到基准、事件队列清空);
 //   · snapshot() 输出展示快照(UI 面板 / 调试钩子共用)。
 import { SIM } from '../config/simulation-config.js';
+import { mulberry32 } from '../core/util.js';
 
-// 确定性伪随机(mulberry32):同 seed 序列可复现,冒烟测试/无头验证数值稳定
-export function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function next() {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+// 确定性伪随机(mulberry32):同 seed 序列可复现,冒烟测试/无头验证数值稳定。
+// 实现已收敛至 src/core/util.js 单一事实源;本模块保留同名导出(alarm.js / energy.js /
+// temp-curve.js 及守卫的 './kpi.js' 导入路径不变)。
+export { mulberry32 };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 

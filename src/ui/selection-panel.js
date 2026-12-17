@@ -11,6 +11,8 @@
 //    判据是 scrollWidth ≤ clientWidth（见 docs/IMP-09 验收与 scripts/test-selection.mjs 的静态审计）。
 //  · 口径诚实：产能列一律显示"原文数值 + 原文口径"，不做二次换算；不可比时同组标"不可比"并给原因。
 
+import { escapeHtml } from '../core/util.js';
+
 // 列规格（唯一事实源：表头、colgroup、单元格三者都由它派生，宽度合计必须 100%）。
 export const SELECTION_PANEL_SPEC = Object.freeze({
   id: 'selectionpanel',
@@ -64,14 +66,8 @@ export const SOURCE_DISCLOSURE_FALLBACK = Object.freeze({
 });
 
 // HTML 转义：机型/来源等文案最终来自外部数据集，一律转义。
-export function escHtml(value) {
-  return String(value == null ? '' : value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+// 实现已收敛至 src/core/util.js 单一事实源；本模块保留历史导出名 escHtml。
+export const escHtml = escapeHtml;
 
 const CONFIDENCE_BADGE = { high: '高', medium: '中置信度', low: '低置信度' };
 

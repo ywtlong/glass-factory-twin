@@ -9,20 +9,13 @@
 //  ② 确定性 —— 同一 seed 产出完全一致的数据集,便于回归与演示复现;
 //  ③ 可替换 —— 各生成器均为纯函数,未来接真实 ERP 导出样本时只需替换 generateOrders。
 import { SIM } from '../config/simulation-config.js';
+import { mulberry32 } from '../core/util.js';
 
 // ============================================================
 // ① 种子化确定性 RNG(mulberry32)—— 同一 seed 序列完全可复现
+// 实现已收敛至 src/core/util.js 单一事实源;本模块保留同名导出(守卫与消费方导入路径不变)。
 // ============================================================
-export function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function () {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { mulberry32 };
 function rndInt(rng, lo, hi) { return lo + Math.floor(rng() * (hi - lo + 1)); }
 function rndPick(rng, arr) { return arr[Math.floor(rng() * arr.length)]; }
 function rndRange(rng, lo, hi) { return lo + rng() * (hi - lo); }
