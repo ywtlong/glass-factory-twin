@@ -3,8 +3,9 @@
 //      ② 辊道(橡胶辊 ×9,轴沿 X,顶面 = topY 承接清洗机出料玻璃);
 //      ③ 东端定位挡块(横跨台宽挡板 + 橡胶缓冲条 + 顶沿警示黄);
 //      ④ 卸片机械手(台东侧立柱式:立柱 + 回转悬臂 + 升降杆 + 吸盘架
-//        (2×3 真空吸盘阵列,吸住演示玻璃),悬臂绕 Y 在台面 ↔ A 架间
-//        摆动,吸盘架绕 X 平放↔竖立,把清洗后玻璃卸到 A 架上);
+//        (2×3 真空吸盘阵列,吸住演示玻璃)+ 真空回路(第 14 轮:双层吸盘内层支撑杯/
+//        吸盘杆/支分配管/真空总管/每行独立气阀/真空压力表/软管,MP-11 同构),
+//        悬臂绕 Y 在台面 ↔ A 架间摆动,吸盘架绕 X 平放↔竖立,把清洗后玻璃卸到 A 架上);
 //      ⑤ A 型玻璃架(机械手立柱正北,斜腿 + 顶梁 + 聚氨酯滚棒(第 5 轮:靠放面
 //        贴合玻璃底面 + 底承托梁滚棒托下缘,MP-12 口径)+ 竖立玻璃暂存,等待 AGV 转运);
 //      ⑥ 电控柜(柜体 + 触控屏 + 三色信号灯,台西侧);
@@ -41,6 +42,12 @@ function createMaterials() {
     screen: new THREE.MeshStandardMaterial({ color: d.cabinet.screen, emissive: 0x2c5f8a, emissiveIntensity: 0.5, roughness: 0.4 }),
     cup: new THREE.MeshStandardMaterial({ color: 0x1c2128, roughness: 0.9 }), // 真空吸盘(黑橡胶)
     hose: new THREE.MeshStandardMaterial({ color: d.manipulator.hose, metalness: 0.4, roughness: 0.6 }),
+    // 第 14 轮:吸盘架真空回路材质(MP-11 同构)
+    vacCup: new THREE.MeshStandardMaterial({ color: d.manipulator.vac.cup, roughness: 0.9 }),
+    vacSteel: new THREE.MeshStandardMaterial({ color: d.manipulator.vac.steel, metalness: 0.75, roughness: 0.3 }),
+    vacFace: new THREE.MeshStandardMaterial({ color: d.manipulator.vac.face, roughness: 0.5 }),
+    vacNeedle: new THREE.MeshStandardMaterial({ color: d.manipulator.vac.needle, roughness: 0.5 }),
+    vacKnob: new THREE.MeshStandardMaterial({ color: d.manipulator.vac.knob, roughness: 0.5 }),
     rackFrame: new THREE.MeshStandardMaterial({ color: d.rack.frame, metalness: 0.6, roughness: 0.45 }),
     // 第 5 轮:托垫升级为聚氨酯滚棒(与 DOWNTABLE MP-12 同规格;PU 琥珀黄 + 不锈钢轴头)
     rackRoller: new THREE.MeshStandardMaterial({ color: d.rack.roller.color, roughness: 0.6, metalness: 0.05 }),
@@ -138,6 +145,164 @@ function addStop(group, mats) {
   group.add(g);
 }
 
+// ---------- 卸片机械手吸盘架真空回路布局纯函数(第 14 轮,node 可测零 THREE,MP-11 同构) ----------
+// 输入 EDGEDOWN.manipulator,输出相对 flip(吸盘架)组的全部布局(局部坐标):
+//   frameTopY/frameBotY 架板上/下表面;cupY/cupH 外层橡胶碗中心/高(顶 cupTopY 底 cupBotY);
+//   cupXs/rowZs 吸盘列 x / 行 z(与外层碗同一派生,外层碗亦消费本函数,保证同源);
+//   manY 分配管轴心 y(架背面 frameTopY + manGap + manR);
+//   stems 每吸盘杆(杯顶 cupTopY → manY 穿架连接支分配管);innerCups 内层支撑杯位置;
+//   branches 每行支分配管(沿 X,自总管 headerX 至 cx+tail);
+//   header 真空总管(沿 Z,x=headerX,y=manY,z∈±headerZ);rows 每行气阀(阀体轴沿 X 套
+//   支管东端、红色旋钮立阀体顶);gauge 真空压力表(表盘贴架背面西南角);hosePts 真空
+//   软管控制点(总管北端 → 沿架背面 → 跨北端面外引;全程在背面 +y,不侵入玻璃 -y 侧)。
+export function manipVacLayout(m = EDGEDOWN.manipulator) {
+  const v = m.vac;
+  const fh = m.frameH;
+  const frameTopY = fh / 2;
+  const frameBotY = -fh / 2;
+  const cupY = -0.055; // 外层橡胶碗中心(第 1 轮既有,位置不动)
+  const cupH = 0.07; // 外层橡胶碗高
+  const cupTopY = cupY + cupH / 2; // -0.02
+  const cupBotY = cupY - cupH / 2; // -0.09
+  const glassTopY = -0.1 + 0.015 / 2; // -0.0925(演示玻璃厚 0.015、中心 y=-0.1)
+  const cupXs = [];
+  for (let j = 0; j < m.cols; j++) cupXs.push((j - (m.cols - 1) / 2) * m.gap * 0.5);
+  const rowZs = [];
+  for (let i = 0; i < m.rows; i++) rowZs.push((i - (m.rows - 1) / 2) * m.gap);
+  const cx = ((m.cols - 1) / 2) * m.gap * 0.5;
+  const cz = ((m.rows - 1) / 2) * m.gap;
+  const manY = frameTopY + v.manGap + v.manR;
+  const stemLen = manY - cupTopY;
+  const stems = [];
+  const innerCups = [];
+  for (const z of rowZs) {
+    for (const x of cupXs) {
+      stems.push({ x, y: (manY + cupTopY) / 2, z, len: stemLen });
+      innerCups.push({ x, y: v.innerY, z });
+    }
+  }
+  const branchX0 = v.headerX;
+  const branchX1 = cx + v.tail;
+  const branchLen = branchX1 - branchX0;
+  const branchCx = (branchX0 + branchX1) / 2;
+  const branches = rowZs.map((z) => ({ x: branchCx, y: manY, z, len: branchLen }));
+  const headerZ = cz + v.tail;
+  const header = { x: v.headerX, y: manY, z: 0, len: headerZ * 2 };
+  const rows = rowZs.map((z) => {
+    const valveX = branchX1 - v.valveH / 2;
+    return {
+      z,
+      valveX,
+      valveY: manY,
+      knobX: valveX,
+      knobY: manY + v.valveR + v.knobH / 2,
+    };
+  });
+  const gauge = {
+    x: v.gaugeX,
+    y: frameTopY + v.gaugeT / 2,
+    z: v.gaugeZ,
+    ringY: frameTopY + v.gaugeT / 2,
+    needleY: frameTopY + v.gaugeT + 0.002,
+    needleX: v.gaugeX + v.gaugeR * 0.32,
+    needleZ: v.gaugeZ + 0.006,
+    needleRotY: -0.5,
+  };
+  const z0 = -headerZ; // 总管北端
+  const hoseFloorY = frameTopY + v.hoseR + 0.006; // 软管贴架背面走线轴心下限
+  const hosePts = [
+    [v.headerX, manY, z0],
+    [v.headerX, manY + 0.004, z0 - 0.12],
+    [v.headerX + 0.05, manY - 0.002, z0 - 0.23],
+    [v.headerX + 0.14, hoseFloorY, -(m.frameLen / 2 + 0.07)],
+  ];
+  return {
+    frameTopY, frameBotY, cupY, cupH, cupTopY, cupBotY, glassTopY,
+    cupXs, rowZs, cx, cz, manY, stemLen, stems, innerCups,
+    branches, header, rows, gauge, hoseFloorY, hosePts,
+  };
+}
+
+// ---------- ④c 吸盘架真空回路(第 14 轮,MP-11 同构) ----------
+// 形态:内层支撑杯 + 吸盘杆(6)嵌于外层橡胶碗内/穿架 → 每行沿 X 支分配管(2)→ 西侧
+//   沿 Z 真空总管(1)→ 每行独立气阀(2,红旋钮)→ 架背面西南角真空压力表(白面红针)
+//   → 总管北端真空软管跨北端面外引。
+function addManipVacuum(flip, mats, m, lay) {
+  const v = m.vac;
+  const g = new THREE.Group();
+  g.name = '吸盘架真空回路';
+
+  // ① 双层吸盘内层支撑杯(嵌于外层橡胶碗内,底高于碗口) + 吸盘杆(杯顶穿架至支分配管轴心)
+  lay.innerCups.forEach((p) => {
+    const inner = mesh(new THREE.CylinderGeometry(v.innerR, v.innerR, v.innerH, 10), mats.vacCup, { castShadow: false });
+    inner.name = '真空吸盘内层支撑杯';
+    inner.position.set(p.x, p.y, p.z);
+    g.add(inner);
+  });
+  lay.stems.forEach((p) => {
+    const stem = mesh(new THREE.CylinderGeometry(v.stemR, v.stemR, p.len, 8), mats.vacSteel, { castShadow: false });
+    stem.name = '吸盘杆';
+    stem.position.set(p.x, p.y, p.z);
+    g.add(stem);
+  });
+
+  // ② 每行支分配管(沿 X,汇流该行各列吸盘杆)
+  lay.branches.forEach((b) => {
+    const pipe = mesh(new THREE.CylinderGeometry(v.manR, v.manR, b.len, 10), mats.vacSteel, { castShadow: false });
+    pipe.name = '真空支分配管';
+    pipe.rotation.z = Math.PI / 2; // 轴沿 X
+    pipe.position.set(b.x, b.y, b.z);
+    g.add(pipe);
+  });
+
+  // ③ 真空总管(沿 Z,汇流各支分配管,架西侧避开悬臂梁端)
+  const hd = lay.header;
+  const header = mesh(new THREE.CylinderGeometry(v.headerR, v.headerR, hd.len, 10), mats.vacSteel, { castShadow: false });
+  header.name = '真空总管';
+  header.rotation.x = Math.PI / 2; // 轴沿 Z
+  header.position.set(hd.x, hd.y, hd.z);
+  g.add(header);
+
+  // ④ 每行独立气阀(阀体轴沿 X 套支管东端 + 红色旋钮立阀体顶)
+  lay.rows.forEach((r) => {
+    const valve = mesh(new THREE.CylinderGeometry(v.valveR, v.valveR, v.valveH, 8), mats.vacSteel, { castShadow: false });
+    valve.name = '真空气阀';
+    valve.rotation.z = Math.PI / 2;
+    valve.position.set(r.valveX, r.valveY, r.z);
+    g.add(valve);
+    const knob = mesh(new THREE.CylinderGeometry(v.knobR, v.knobR, v.knobH, 8), mats.vacKnob, { castShadow: false });
+    knob.name = '真空气阀旋钮';
+    knob.position.set(r.knobX, r.knobY, r.z);
+    g.add(knob);
+  });
+
+  // ⑤ 真空压力表(表盘贴架背面,表圈 + 白面 + 红针偏转 -0.5 rad 示意 -70~-90 kPa)
+  const ga = lay.gauge;
+  const face = mesh(new THREE.CylinderGeometry(v.gaugeR, v.gaugeR, v.gaugeT, 16), mats.vacFace, { castShadow: false });
+  face.name = '真空压力表表盘';
+  face.position.set(ga.x, ga.y, ga.z);
+  g.add(face);
+  const ring = mesh(new THREE.TorusGeometry(v.gaugeR, 0.008, 6, 18), mats.vacSteel, { castShadow: false });
+  ring.name = '真空压力表表圈';
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(ga.x, ga.ringY, ga.z);
+  g.add(ring);
+  const needle = mesh(new THREE.BoxGeometry(v.gaugeR * 0.8, 0.004, 0.008), mats.vacNeedle, { castShadow: false });
+  needle.name = '真空压力表指针';
+  needle.position.set(ga.needleX, ga.needleY, ga.needleZ);
+  needle.rotation.y = ga.needleRotY;
+  g.add(needle);
+
+  // ⑥ 真空软管(总管北端 → 沿架背面 → 跨北端面外引;不侵入玻璃 -y 侧)
+  const curve = new THREE.CatmullRomCurve3(lay.hosePts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  const hose = mesh(new THREE.TubeGeometry(curve, 20, v.hoseR, 8, false), mats.hose, { castShadow: false });
+  hose.name = '真空软管';
+  g.add(hose);
+
+  flip.add(g);
+  return g;
+}
+
 // ---------- ④ 卸片机械手(立柱 + 回转悬臂 + 升降杆 + 吸盘架) ----------
 // 结构:立柱(台东侧)→ 悬臂组(绕 Y 摆动:0 指向台面取片,armMax 摆向北侧 A 架)
 //      → 升降组(沿 Y 下探,吸盘架在悬臂末端下方)→ 吸盘架组(绕 X 平放↔竖立)。
@@ -202,24 +367,22 @@ function addManipulator(group, mats) {
   // 吸盘架组(绕 X 翻转:平放取片 ↔ 竖立放架)
   const flip = new THREE.Group();
   flip.name = '吸盘架(绕 X 翻转)';
+  const lay = manipVacLayout(m);
   // 吸盘架(不锈钢扁框,位于玻璃上方)
-  const frame = mesh(new THREE.BoxGeometry(m.frameWid, 0.05, m.frameLen), mats.steel, { castShadow: false });
+  const frame = mesh(new THREE.BoxGeometry(m.frameWid, m.frameH, m.frameLen), mats.steel, { castShadow: false });
   frame.position.set(0, 0, 0);
   flip.add(frame);
-  // 真空吸盘阵列(2×3,朝下吸玻璃上表面)
+  // 真空吸盘阵列(2×3,朝下吸玻璃上表面;外层橡胶碗,内层支撑杯/吸盘杆见 addManipVacuum)
   for (let i = 0; i < m.rows; i++) {
     for (let j = 0; j < m.cols; j++) {
-      const cup = mesh(new THREE.CylinderGeometry(m.cupR, m.cupR * 0.7, 0.07, 10), mats.cup, { castShadow: false });
+      const cup = mesh(new THREE.CylinderGeometry(m.cupR, m.cupR * 0.7, lay.cupH, 10), mats.cup, { castShadow: false });
       cup.name = '真空吸盘(黑橡胶)'; // 命名供巡检探针逐位验证(与 T-013 同构)
-      cup.position.set((j - (m.cols - 1) / 2) * m.gap * 0.5, -0.055, (i - (m.rows - 1) / 2) * m.gap);
+      cup.position.set(lay.cupXs[j], lay.cupY, lay.rowZs[i]);
       flip.add(cup);
     }
   }
-  // 真空软管(装饰,自吸盘架引向悬臂)
-  const hose = mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.5, 6), mats.hose, { castShadow: false });
-  hose.position.set(0.18, -0.35, 0);
-  hose.rotation.x = 0.4;
-  flip.add(hose);
+  // 第 14 轮:吸盘架真空回路(MP-11 同构:内层支撑杯/吸盘杆/支分配管/总管/气阀/压力表/软管)
+  addManipVacuum(flip, mats, m, lay);
   // 吸盘上的演示玻璃(随架平放↔竖立,核心看点)
   const sheet = mesh(new THREE.BoxGeometry(m.glassWid, 0.015, m.glassLen), mats.glass, { castShadow: false });
   sheet.name = '卸片玻璃(吸盘架)';
