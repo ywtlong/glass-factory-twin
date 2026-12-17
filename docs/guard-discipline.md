@@ -49,3 +49,4 @@
 - **反向自证不许 `cp` 覆盖工作区源码**（切 dist/临时目录/git stash）；**临时清理禁用 `git checkout`**；**`finally` 只能从「改后存档」还原**（从改前备份还原会静默退回改前且测试照样过）。
 - **`trisAll` 这类逐帧快照量不是稳定量** ⇒ **mesh 增量核算只用稳定量（总数/IM/非 IM）**。
 - **杀进程只能按 PID/端口精确定位**（`taskkill /FI "IMAGENAME eq node.exe"` 曾连带杀掉 3 个 node）；**PROGRESS 64KB（65,536 B）硬断言**；**任务书里的"已知项"可能早已完成** → 动手前取证剩余量。
+- **headless 软渲染自动降档到 low ⇒ shadowMap.enabled=false**：量阴影开销或做阴影相关截图前，先临时置 shadowMap.enabled = true 并在证据里记 shadowWas，否则必得「Δ0」假象（2026-12-17 首测踩坑）；「恢复了多少投影件」用投影加权实例数而非 IM 条数。

@@ -1831,3 +1831,34 @@ instances **9230 → 9242**（+12 = 吸盘 6 + 唇口 6）、唯一几何 2005 �
 
 **遗留（如实）**：`src/` 内仍有 55 处 `Math.random`，全部位于动效层（`fx/particles`、`fx/heat-haze`、`edge-anim`、`cutting-machine` 飞屑、`ig-flip-table` 气浮珠等），按 §13.1 有意保留，不入事件日志、不参与对拍。
 
+## §54 阴影标志入桶与残余单件合并（F-23 + F-26，2026-12-17 10:30 轮）
+
+> 本节的"参数"是**装配期几何治理的两个硬口径**：① 实例化 / 几何合并的桶必须按 `castShadow/receiveShadow` 分桶（桶内逐件一致），产出直接取桶值；② 未达 `minCount` 的落单件只在**来源顶层组内**按 `(owner, 材质, 阴影位, 属性签名)` 合并，归属与显隐语义不变。
+
+| 参数 | 真实口径（应有的行为） | 改前实测 | 改后实测 | 判定 |
+| --- | --- | --- | --- | --- |
+| `autoInstanceGroup` 产出 IM 的阴影标志 | 桶内原件逐件一致的 `castShadow/receiveShadow` | 从不赋值 ⇒ IM 恒 `false`；619 件 castShadow / 56 件 receiveShadow 的件实例化后丢影 | 取桶值 `im.castShadow = b.cast` / `im.receiveShadow = b.receive`；IM 投影 300 → 375 条、投影加权实例 1,770 → 2,415 | 符合 |
+| `mergeStaticByMaterial` 阴影合并 | 同标志才同桶，不得 `some()` 放大 | `some()` 合并；厂级 1 桶 14 件、设备 13 桶 270 件混桶 | 桶 key 追加 `sb` 两位；`= b.cast / = b.receive`；`shadowSplitGroups` 厂级 1 / 设备 13 | 符合 |
+| `instanceStaticScene` 阴影合并 | 同上 | 同源 `some()`（本构建实测 `shadowSplitGroups=0`，无混桶） | 同上，口径一致 | 符合 |
+| 残余单件（`< minCount`） | 组内按 `(owner, 材质, 阴影位, 属性签名)` 合并，几何世界位置逐点不变 | 落单不处理（F-22 后 drawCalls 回升） | 163 组 / 385 件 → 163 个 Mesh；合并后 drawCalls −260（vs F-23 后构建） | 符合 |
+| 整帧 drawCalls（开阴影 / 关阴影） | — | 6,769 / 5,104（阴影 pass 1,665） | 6,612 / 4,924（阴影 pass 1,688） | 净 −157 / −180，同时投影加权 +645 |
+| Mesh 数 / 合并件 Mesh 数 | — | 4,188 / 150 | 3,976 / 312 | −212 / +162 |
+| IM 数 / 实例数 | — | 971 / 10,531 | 986 / 10,568 | 拆分口径内（+15） |
+
+**判据与证据链（可证伪性）**
+
+| 判据 | 载体 | 结果 |
+| --- | --- | --- |
+| 三路径桶内标志一致、产出逐件一致、源码无 `some()` 合并阴影 | `scripts/test-shadow-bucket-flags.mjs` | **32/0**（逐实例按世界位置回查原件；3 个 `some()` 变异体归因互异；源码去注释否定 + 反向自证） |
+| 残余合并世界几何等价（顶点多重集）、不误合四类、豁免四类、失败回滚 | `scripts/test-residual-merge.mjs` | **32/0** |
+| F-22 结构不变量保持 | `test-scene-instance-owner.mjs`（桶 key 正则换据） | 27/0 |
+| 层显隐真机 | `scripts/probe-layer-instance-visibility.mjs` | 本地 **19/0**（scene 直挂 IM 0 / 关层后归属实例 0） |
+| 真机 A/B（同一探针、开阴影） | `scripts/probe-shadow-buckets.mjs <url> <tag>`（输出 `tmp-shadow-buckets-<tag>.json`，不入库，可重跑） | 见上表 |
+| 全量回归 | `bash scripts/run-all-tests.sh` | **299/299**（+2 新守卫） |
+| 构建 | `npm run build` | 281 模块 `dist/assets/index-9Sqv8v8K.js` 1,568,047 B |
+
+**口径纪律（本轮新增，长期有效）**
+- headless 软渲染会自动降档（`low` 档 `shadowMap.enabled=false`）：测阴影开销前**必须临时置 `shadowMap.enabled = true`** 并在证据里记 `shadowWas`，否则得到「Δ0」假象。
+- 「恢复了多少投影件」用**投影加权实例数**（`imCastInstances`）而不是 IM 条数：拆桶会让 IM 条数上涨，条数不表示覆盖的实例量。
+- 预置判据与对照构建必须写明白：同一轮里 F-23 会增加约 +103 drawCalls，若拿「改前构建」当 F-26 的对照，会把 F-23 的真实度成本算进 F-26 的回收额；两个口径分开记（−260 vs F-23 后 / −157 vs 改前）。
+

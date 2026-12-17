@@ -1,0 +1,156 @@
+{
+  "url": "http://127.0.0.1:5291/",
+  "tag": "f26-local",
+  "at": "2026-12-17T02:27:21.586Z",
+  "layers": [
+    {
+      "hook": "__FIREPIPE__",
+      "label": "消防系统层",
+      "baselinePieces": 126,
+      "ok": true,
+      "rootName": "消防系统层",
+      "ownIMCount": 19,
+      "ownInstances": 102,
+      "livePieces": 42,
+      "on1": {
+        "calls": 4924,
+        "tris": 505322
+      },
+      "off": {
+        "calls": 4883,
+        "tris": 491558
+      },
+      "on2": {
+        "calls": 4924,
+        "tris": 505322
+      },
+      "renderableOwnOn": {
+        "n": 19,
+        "inst": 102
+      },
+      "renderableOwnOff": {
+        "n": 0,
+        "inst": 0
+      },
+      "renderableOwnRestored": {
+        "n": 19,
+        "inst": 102
+      },
+      "visibleUnderRoot": 0
+    },
+    {
+      "hook": "__AIRPIPE__",
+      "label": "压缩空气管网层",
+      "baselinePieces": 120,
+      "ok": true,
+      "rootName": "压缩空气管网层",
+      "ownIMCount": 0,
+      "ownInstances": 0,
+      "livePieces": 3,
+      "on1": {
+        "calls": 4918,
+        "tris": 505250
+      },
+      "off": {
+        "calls": 4915,
+        "tris": 497754
+      },
+      "on2": {
+        "calls": 4918,
+        "tris": 505250
+      },
+      "renderableOwnOn": {
+        "n": 0,
+        "inst": 0
+      },
+      "renderableOwnOff": {
+        "n": 0,
+        "inst": 0
+      },
+      "renderableOwnRestored": {
+        "n": 0,
+        "inst": 0
+      },
+      "visibleUnderRoot": 0
+    },
+    {
+      "hook": "__VENT__",
+      "label": "通风排烟系统层",
+      "baselinePieces": 303,
+      "ok": true,
+      "rootName": "通风与排烟系统层",
+      "ownIMCount": 0,
+      "ownInstances": 0,
+      "livePieces": 10,
+      "on1": {
+        "calls": 4917,
+        "tris": 505186
+      },
+      "off": {
+        "calls": 4908,
+        "tris": 496446
+      },
+      "on2": {
+        "calls": 4917,
+        "tris": 505186
+      },
+      "renderableOwnOn": {
+        "n": 0,
+        "inst": 0
+      },
+      "renderableOwnOff": {
+        "n": 0,
+        "inst": 0
+      },
+      "renderableOwnRestored": {
+        "n": 0,
+        "inst": 0
+      },
+      "visibleUnderRoot": 0
+    }
+  ],
+  "struct": {
+    "sceneDirectIM": 0,
+    "sceneDirectNames": [],
+    "imTotal": 986,
+    "imNoOwner": 649,
+    "sceneInstanceIM": 337,
+    "topOwners": [
+      [
+        "消防系统层",
+        19
+      ],
+      [
+        "高压釜",
+        13
+      ],
+      [
+        "airstation-w",
+        12
+      ],
+      [
+        "铝框折弯机",
+        11
+      ],
+      [
+        "夹胶线合片室",
+        11
+      ],
+      [
+        "road-traffic",
+        11
+      ],
+      [
+        "厂房大门与安全出口(T-129)",
+        9
+      ],
+      [
+        "风栅急冷段",
+        9
+      ]
+    ]
+  },
+  "pageErrors": [],
+  "pass": 19,
+  "fails": []
+}
