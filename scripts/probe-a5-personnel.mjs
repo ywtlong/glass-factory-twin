@@ -9,10 +9,11 @@
 //   ③ 采样窗口内**无**非法值(NaN / 负数 / >1)
 //   ④ 主循环帧异常为 0(与 verify-live 同判据)
 import { createRequire } from 'node:module';
+import { LIVE_BASE } from './live-sharecode.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('C:/Users/chao/.workbuddy/binaries/node/workspace/node_modules/playwright-core');
 
-const URL_ARG = process.argv[2] || 'https://glass-factory-twin-23864.app.workbuddy.host/';
+const URL_ARG = process.argv[2] || LIVE_BASE;
 const CHROME = 'C:/Users/chao/.agent-browser/browsers/chrome-151.0.7922.71/chrome.exe';
 const isLocal = /127\.0\.0\.1|localhost/.test(URL_ARG);
 const proxyServer = isLocal ? '' : (process.env.HTTP_PROXY || process.env.http_proxy || '');

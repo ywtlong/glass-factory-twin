@@ -4,11 +4,12 @@
 //   (page.evaluate)发生在截图之前**。本探针复用同一判据、跳过截图,
 //   用于哨兵卡截图时的降级取证(不改动权威哨兵脚本本身)。
 import { createRequire } from 'node:module';
+import { LIVE_BASE } from './live-sharecode.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('C:/Users/chao/.workbuddy/binaries/node/workspace/node_modules/playwright-core');
 const CHROME = 'C:/Users/chao/.agent-browser/browsers/chrome-151.0.7922.71/chrome.exe';
-const URL_ARG = process.argv[2] || 'https://glass-factory-twin-23864.app.workbuddy.host/';
+const URL_ARG = process.argv[2] || LIVE_BASE;
 const proxyServer = process.env.HTTP_PROXY || process.env.http_proxy || '';
 
 const browser = await chromium.launch({

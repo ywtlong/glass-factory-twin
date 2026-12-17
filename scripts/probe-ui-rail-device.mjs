@@ -3,11 +3,12 @@
 // 真实鼠标事件;只在关键节点读 DOM(避免 headless swiftshader 下频繁 reflow 拖死)
 import { createRequire } from 'node:module';
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { LIVE_BASE } from './live-sharecode.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('C:/Users/chao/.workbuddy/binaries/node/workspace/node_modules/playwright-core');
 const CHROME = 'C:/Users/chao/.agent-browser/browsers/chrome-151.0.7922.71/chrome.exe';
-const URL_ARG = process.argv[2] || 'https://glass-factory-twin-23864.app.workbuddy.host/';
+const URL_ARG = process.argv[2] || LIVE_BASE;
 const proxyServer = process.env.HTTP_PROXY || process.env.http_proxy || '';
 const OUT = 'docs/screenshots/ux-audit';
 mkdirSync(OUT, { recursive: true });

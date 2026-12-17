@@ -7,12 +7,13 @@
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { LIVE_BASE } from './live-sharecode.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('C:/Users/chao/.workbuddy/binaries/node/workspace/node_modules/playwright-core');
 
 const TAG = process.argv[2] || 'before';
-const URL_ARG = process.argv[3] || 'https://glass-factory-twin-23864.app.workbuddy.host/';
+const URL_ARG = process.argv[3] || LIVE_BASE;
 const CHROME = 'C:/Users/chao/.agent-browser/browsers/chrome-151.0.7922.71/chrome.exe';
 const DIR = 'docs/screenshots';
 const isLocal = /127\.0\.0\.1|localhost/.test(URL_ARG);

@@ -6,11 +6,12 @@ import { BRIDGES } from '../src/config/factory-layout.js';
 import { deckShapes } from './_lib/bridge-avoid.mjs';
 import { SIM } from '../src/config/simulation-config.js';
 import { createRequire } from 'node:module';
+import { LIVE_BASE } from './live-sharecode.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('C:/Users/chao/.workbuddy/binaries/node/workspace/node_modules/playwright-core');
 
-const URL_ARG = process.argv[2] || 'https://glass-factory-twin-23864.app.workbuddy.host/';
+const URL_ARG = process.argv[2] || LIVE_BASE;
 const CHROME = 'C:/Users/chao/.agent-browser/browsers/chrome-151.0.7922.71/chrome.exe';
 
 let pass = 0, fail = 0;

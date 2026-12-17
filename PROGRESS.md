@@ -1,3 +1,11 @@
+## 2026-12-17 11:55 脚本周转 · 13 个探针/审计脚本默认地址改 `LIVE_BASE`（旧沙箱域名清零）（USER 区 · 用户「迭代至少10轮后给出预览地址」第 5 轮）
+
+- **问题**：Round 1 只改了 `verify-live.mjs` 的默认目标；13 个审计/探针脚本仍把旧沙箱域名 `https://glass-factory-twin-23864.app.workbuddy.host/` 硬编码成 `process.argv[N]` 的默认值（`probe-ux-perf` 是 argv[3]，其余 argv[2]）。不带参运行就打旧平台（裸域名 403），既验证不了公开页又制造误导性失败。
+- **实现（13 脚本，零 src 改动）**：每个脚本加 `import { LIVE_BASE } from './live-sharecode.mjs';`，默认值行改为 `process.argv[N] || LIVE_BASE`（`probe-ux-perf.mjs` 为 argv[3]）。其余 4 个提及点（`live-sharecode.mjs` 定义 `LEGACY_SHARE_BASE`、`test-live-sharecode.mjs` 独立字面量 oracle、`verify-live.mjs`/`deploy-stage.mjs` 注释）保持原样。
+- **守卫**：新增 `scripts/test-legacy-domain-cleanup.mjs` **44/0** —— ① `scripts/*.mjs` + `src/**` 扫描带引号的旧域名 URL 字面量（白名单仅 `live-sharecode.mjs` / `test-live-sharecode.mjs`）；② 13 个脚本逐一核对「恰 1 次 `LIVE_BASE` 导入 / 默认值行合规 / 无其它 `|| 'http` 硬编码默认」+ `node --check` 语法通过；③ 4 个内存变异体归因互异（R1~R4）+ 干净样本 0 违规 + 恒空判据放行反证；④ `resolveLiveUrl({})` = Pages、`LEGACY_SHARE_BASE` 仍保留。**真源码变异**：把 `probe-a5-patrol.mjs` 还原为备份旧版 → 守卫 **34/10 红**，从改后存档还原（sha256 `a7fbcc71…` 一致）→ 44/0。
+- **闸门**：全量 `test:all` **301/301**；build 未做（零 src 改动；收尾轮统一构建发布）。
+- **未做（如实）**：docs 中历史记录的旧沙箱链接未改（历史事实）；其它 4 个非脚本文件未动；未部署。
+
 ## 2026-12-17 11:50 暂停语义 · F-25 `setPaused(true)` ⇒ 几何静止（USER 区 · 用户「迭代至少10轮后给出预览地址」第 4 轮）
 
 - **问题**：F-25 登记「`setPaused(true)` 后仍有 1,122 个对象在动（含 10 个 IM）」。复测发现原数是**伪影放大**：紧接 `reset()` 取基线时设备关节要等下一帧 idle 才归位（`reset()` 只改状态机 `_animT`，不改关节），首帧归位被算成「在动」。等 ≥2 个渲染帧归位后再取基线，真实规模是 **128 个对象**（IM 0 / pos 8 / rot 23 / 仅祖先 97，实为 workers 80 + CCTV 48）。

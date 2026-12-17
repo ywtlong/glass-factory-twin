@@ -5,11 +5,12 @@
 //   消除动画等待(不改业务状态),使判据稳定。退出码即权威。
 import { createRequire } from 'node:module';
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { LIVE_BASE } from './live-sharecode.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('C:/Users/chao/.workbuddy/binaries/node/workspace/node_modules/playwright-core');
 const CHROME = 'C:/Users/chao/.agent-browser/browsers/chrome-151.0.7922.71/chrome.exe';
-const URL_ARG = process.argv[2] || 'https://glass-factory-twin-23864.app.workbuddy.host/';
+const URL_ARG = process.argv[2] || LIVE_BASE;
 const proxyServer = process.env.HTTP_PROXY || process.env.http_proxy || '';
 const OUT = 'docs/screenshots/ux-audit';
 mkdirSync(OUT, { recursive: true });

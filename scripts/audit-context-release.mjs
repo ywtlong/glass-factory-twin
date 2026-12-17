@@ -12,11 +12,12 @@
 // 用法:node scripts/audit-context-release.mjs [url]
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { LIVE_BASE } from './live-sharecode.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('C:/Users/chao/.workbuddy/binaries/node/workspace/node_modules/playwright-core');
 
-const url = process.argv[2] || 'https://glass-factory-twin-23864.app.workbuddy.host/';
+const url = process.argv[2] || LIVE_BASE;
 const isLocal = /127\.0\.0\.1|localhost/.test(url);
 const proxy = isLocal ? {} : {
   proxy: { server: process.env.HTTP_PROXY || 'http://127.0.0.1:3067', bypass: 'localhost,127.0.0.1,::1' },
