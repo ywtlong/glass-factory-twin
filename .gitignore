@@ -46,3 +46,10 @@ exports/
 
 # 事故现场（2026-12-08 误删 pack 后移出的损坏仓库，非项目资产）
 .git-broken-*/
+
+# 守卫基准夹具（2026-12-17 恢复，例外于上面的 _bak-*/ 忽略规则）
+# scripts/_attic/_bak-pdca-* 是守卫测试的「改前原件」oracle（MANIFEST 闭合 / 逐字节比对），
+# 2026-12-08 公开前清理误删后导致 14 个守卫失败，已从重写前 git 备份恢复。
+# 这些目录必须入库，否则新克隆跑 npm run test:all 会缺基准；其余 _bak-* 仍不入库。
+!scripts/_attic/_bak-pdca-*/
+!scripts/_attic/_bak-pdca-*/**

@@ -1,0 +1,18 @@
+2026-11-14 19:45:40 收口轮 P 阶段实测:`ls -la scripts/_attic/_bak-pdca-20261114-1857/`
+用途:M2 复算脚本 pre 模式据此重建「改前无 MANIFEST.md / 无 main.js」的目录状态,
+     使 pre/post 对照与运行时机无关;本文件为当时命令输出的原文抄录,非事后推测。
+
+total 744
+drwxr-xr-x 1 chao 197609      0 Nov 14 19:03 .
+drwxr-xr-x 1 chao 197609      0 Nov 14 19:39 ..
+-rw-r--r-- 1 chao 197609 288146 Nov 14 19:03 BACKLOG.md
+-rw-r--r-- 1 chao 197609  65474 Nov 14 19:03 PROGRESS.md
+-rw-r--r-- 1 chao 197609 140793 Nov 14 19:03 authenticity-params.md
+-rw-r--r-- 1 chao 197609  27641 Nov 14 19:03 cockpit-interaction-redesign.md
+-rw-r--r-- 1 chao 197609  16428 Nov 14 19:03 fire-pipe.js
+-rw-r--r-- 1 chao 197609  11626 Nov 14 19:03 gas-pipe.js
+-rw-r--r-- 1 chao 197609   8854 Nov 14 19:03 label-governance.js
+-rw-r--r-- 1 chao 197609  10433 Nov 14 19:03 label-sprite.js
+-rw-r--r-- 1 chao 197609  37630 Nov 14 19:03 test-label-governance.mjs
+
+结论:9 份原件,无 MANIFEST.md、无 main.js、无 probe-*.mjs。
