@@ -1,6 +1,7 @@
 // 气浮掰片台(T-093):切割线第三工位(标准组件,上片 → 切割 → 掰片 → 磨边)
 // 组成:① 机架(侧板 + 端板 + 支腿,台面 = 其他产线等高 topY);
-//      ② 气浮台面(毛毡面 + 气浮孔点阵示意 —— 真实台面密布 4mm 气浮孔,
+//      ② 气浮台面(毛毡面 + 密布气浮孔方阵 InstancedMesh —— 真实台面密布小气孔
+//         [CN203545878U 每 100mm² 一孔 / CN102363562A 均匀方阵],第 4 轮由 4×3 示意升级;
 //         高压离心风机供风形成气垫,玻璃悬浮台面轻松移位防划伤);
 //      ③ 掰片系统(1 横 2 纵顶杆,气缸驱动:顶条穿过台面缝隙周期顶起,
 //         把切割后玻璃沿刀痕掰开 —— 真实掰片台"顶杆 + 脚踏开关"作业);
@@ -92,7 +93,31 @@ function addFrame(group, mats) {
   group.add(g);
 }
 
-// ---------- ② 气浮台面(毛毡面 + 气孔点阵示意 + 顶杆缝隙) ----------
+// ---------- 气浮孔位纯函数(供建模与守卫复用;独立于 THREE) ----------
+// 均匀方阵布孔:孔位在毛毡面内居中均布,避让顶杆缝隙带(横杆 z=0 / 纵杆 x 位)
+export function airHolePositions(t, f, rods) {
+  const innerX = f.len - 0.16 - 2 * t.holeMargin;
+  const innerZ = f.wid - 0.16 - 2 * t.holeMargin;
+  const cols = Math.max(1, Math.floor(innerX / t.holePitchX) + 1);
+  const rows = Math.max(1, Math.floor(innerZ / t.holePitchZ) + 1);
+  const px = cols > 1 ? innerX / (cols - 1) : 0;
+  const pz = rows > 1 ? innerZ / (rows - 1) : 0;
+  const band = rods.gap / 2 + t.holeBand;
+  const rodXs = rods.verticals.map((v) => v.x);
+  const out = [];
+  for (let ix = 0; ix < cols; ix++) {
+    const hx = -((cols - 1) * px) / 2 + ix * px;
+    if (rodXs.some((vx) => Math.abs(hx - vx) < band)) continue;
+    for (let iz = 0; iz < rows; iz++) {
+      const hz = -((rows - 1) * pz) / 2 + iz * pz;
+      if (Math.abs(hz - (rods.cross?.z ?? 0)) < band) continue;
+      out.push([hx, hz]);
+    }
+  }
+  return out;
+}
+
+// ---------- ② 气浮台面(毛毡面 + 气孔点阵 + 顶杆缝隙) ----------
 function addTable(group, mats) {
   const f = BREAKTABLE.frame;
   const t = BREAKTABLE.table;
@@ -105,22 +130,22 @@ function addTable(group, mats) {
   felt.position.set(0, f.topY - 0.025, 0);
   g.add(felt);
 
-  // 气浮孔点阵(4×3 = 12 孔,深色小圆盘嵌在台面顶,示意"密布气孔"结构)
-  const holeGeo = new THREE.CylinderGeometry(t.holeR, t.holeR, 0.012, 8);
-  holeGeo.rotateX(Math.PI / 2);
-  for (let ix = 0; ix < 4; ix++) {
-    for (let iz = 0; iz < 3; iz++) {
-      const hx = -0.9 + ix * t.holeGapX;
-      const hz = -0.5 + iz * t.holeGapZ;
-      // 避开顶杆缝隙带(x = ±0.55 纵杆 / z = 0 横杆)
-      if (Math.abs(hx - BREAKTABLE.rods.verticals[0].x) < 0.16 ||
-          Math.abs(hx - BREAKTABLE.rods.verticals[1].x) < 0.16 ||
-          Math.abs(hz) < 0.16) continue;
-      const hole = mesh(holeGeo, mats.hole);
-      hole.position.set(hx, f.topY + 0.006, hz);
-      g.add(hole);
-    }
+  // 气浮孔密布点阵(第 4 轮拟真度审计:旧 4×3=12 孔示意 → 均布方阵 InstancedMesh,
+  // 孔位避让顶杆缝隙带;依据 CN203545878U 每 100mm² 一孔 / CN102363562A 均匀方阵)
+  const pts = airHolePositions(t, f, BREAKTABLE.rods);
+  const holeGeo = new THREE.CircleGeometry(t.holeR, 8);
+  holeGeo.rotateX(-Math.PI / 2); // 平贴台面(法线朝上)
+  const holes = new THREE.InstancedMesh(holeGeo, mats.hole, pts.length);
+  holes.name = '气浮孔(密布点阵 InstancedMesh)';
+  holes.castShadow = false;
+  holes.receiveShadow = false;
+  const hm = new THREE.Matrix4();
+  for (let i = 0; i < pts.length; i++) {
+    hm.makeTranslation(pts[i][0], f.topY + 0.004, pts[i][1]); // 略抬 4mm 防 z-fighting
+    holes.setMatrixAt(i, hm);
   }
+  holes.instanceMatrix.needsUpdate = true;
+  g.add(holes);
 
   // 顶杆伸出缝隙(3 条深色细缝:1 横沿 Z + 2 纵沿 X,顶杆从台面下穿出)
   const gapGeo = new THREE.BoxGeometry(0.03, 0.012, BREAKTABLE.rods.cross.len);

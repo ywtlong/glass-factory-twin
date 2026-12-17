@@ -5,8 +5,8 @@
 //      ④ 卸片机械手(台东侧立柱式:立柱 + 回转悬臂 + 升降杆 + 吸盘架
 //        (2×3 真空吸盘阵列,吸住演示玻璃),悬臂绕 Y 在台面 ↔ A 架间
 //        摆动,吸盘架绕 X 平放↔竖立,把清洗后玻璃卸到 A 架上);
-//      ⑤ A 型玻璃架(机械手立柱正北,斜腿 + 顶梁 + 托垫 + 竖立玻璃暂存,
-//        等待 AGV 转运);
+//      ⑤ A 型玻璃架(机械手立柱正北,斜腿 + 顶梁 + 聚氨酯滚棒(第 5 轮:靠放面
+//        贴合玻璃底面 + 底承托梁滚棒托下缘,MP-12 口径)+ 竖立玻璃暂存,等待 AGV 转运);
 //      ⑥ 电控柜(柜体 + 触控屏 + 三色信号灯,台西侧);
 //      ⑦ 辊道上待卸玻璃(演示工件,沿 X 往复模拟清洗机送片)。
 // 去品牌化:参考行业主流磨边联线自动下片台(辊道卸片 + 吸盘翻转机械手)形态,
@@ -42,7 +42,9 @@ function createMaterials() {
     cup: new THREE.MeshStandardMaterial({ color: 0x1c2128, roughness: 0.9 }), // 真空吸盘(黑橡胶)
     hose: new THREE.MeshStandardMaterial({ color: d.manipulator.hose, metalness: 0.4, roughness: 0.6 }),
     rackFrame: new THREE.MeshStandardMaterial({ color: d.rack.frame, metalness: 0.6, roughness: 0.45 }),
-    rackPad: new THREE.MeshStandardMaterial({ color: d.rack.cushion, roughness: 0.85 }),
+    // 第 5 轮:托垫升级为聚氨酯滚棒(与 DOWNTABLE MP-12 同规格;PU 琥珀黄 + 不锈钢轴头)
+    rackRoller: new THREE.MeshStandardMaterial({ color: d.rack.roller.color, roughness: 0.6, metalness: 0.05 }),
+    rackShaft: new THREE.MeshStandardMaterial({ color: d.rack.roller.shaft, metalness: 0.75, roughness: 0.3 }),
     glass: new THREE.MeshStandardMaterial({
       color: d.glass.color,
       transparent: true,
@@ -233,7 +235,88 @@ function addManipulator(group, mats) {
   return { arm, lift, flip };
 }
 
-// ---------- ⑤ A 型玻璃架(斜腿 + 顶梁 + 托垫 + 竖立玻璃暂存) ----------
+// ---------- A 架聚氨酯滚棒布局纯函数(第 5 轮,node 可测;与 DOWNTABLE MP-12 同口径) ----------
+// 输入 EDGEDOWN.rack 配置,输出(全部相对架中心坐标 = 设备根局部坐标):
+//   back   靠放面滚棒中心 [{x,y,z,yl}] —— 贴绕 X 倾 lean 后的玻璃底面(局部 +z 面):
+//          底面外法向 n = (0, -sinL, cosL)(斜面朝下偏南),滚棒中心 = 底面上接触点 + backR·n
+//          ⇒ 滚棒表面到玻璃底面的法向距离恒 = backR(整面真实贴合,非悬空排布)
+//   base   底承滚棒中心 [{x,y,z}] —— 托玻璃下缘最低角点(局部 y=-h/2,z=-t/2),
+//          滚棒顶 = 角点 y,沿架宽 X 等距 baseGap 排布
+//   rail   底承托梁 {x,y,z,w,h,d} —— 座梁顶面 = 底承滚棒中心 y - baseR
+//   corner 玻璃下缘最低角点 {y,z}
+export function rackRollerLayout(r = EDGEDOWN.rack) {
+  const rl = r.roller;
+  const sh = r.sheet;
+  const L = r.lean;
+  const c = Math.cos(L);
+  const s = Math.sin(L);
+  const zSheet = r.z - sh.zOff;
+  const back = [];
+  for (let i = 0; i < rl.backN; i++) {
+    const yl = sh.h * 0.2 + (i - (rl.backN - 1) / 2) * rl.backGap; // 沿玻璃斜面(局部 y)
+    const py = sh.y + yl * c - (sh.t / 2) * s; // 底面上接触点(世界)
+    const pz = zSheet + yl * s + (sh.t / 2) * c;
+    back.push({ x: r.x, y: py - rl.backR * s, z: pz + rl.backR * c, yl });
+  }
+  const cornerY = sh.y - (sh.h / 2) * c + (sh.t / 2) * s; // 下缘最低角点
+  const cornerZ = zSheet - (sh.h / 2) * s - (sh.t / 2) * c;
+  const base = [];
+  for (let k = 0; k < rl.baseN; k++) {
+    base.push({ x: r.x + (k - (rl.baseN - 1) / 2) * rl.baseGap, y: cornerY - rl.baseR, z: cornerZ });
+  }
+  const railH = 0.08;
+  const rail = {
+    x: r.x, y: cornerY - rl.baseR * 2 - railH / 2, z: cornerZ, w: r.w * 0.8, h: railH, d: 0.1,
+  };
+  return { back, base, rail, corner: { y: cornerY, z: cornerZ }, lean: L };
+}
+
+// ---------- A 架聚氨酯滚棒组(第 5 轮:靠放面滚棒 + 底承滚棒 + 托梁) ----------
+function addRackRollers(g, mats, r, lay) {
+  const rl = r.roller;
+  const gRoll = new THREE.Group();
+  gRoll.name = 'A架聚氨酯滚棒';
+  // ① 靠放面滚棒(沿玻璃斜面贴合底面,轴沿 X,两端带不锈钢轴头)
+  lay.back.forEach((p) => {
+    const roll = mesh(new THREE.CylinderGeometry(rl.backR, rl.backR, rl.backLen, 12), mats.rackRoller);
+    roll.name = '靠放面聚氨酯滚棒';
+    roll.rotation.z = Math.PI / 2; // 轴沿 X
+    roll.position.set(p.x, p.y, p.z);
+    gRoll.add(roll);
+    for (const sx of [-1, 1]) {
+      const stub = mesh(new THREE.CylinderGeometry(rl.backR * 0.35, rl.backR * 0.35, 0.05, 8), mats.rackShaft);
+      stub.name = '靠放面滚棒轴头';
+      stub.rotation.z = Math.PI / 2;
+      stub.position.set(p.x + sx * (rl.backLen / 2 + 0.022), p.y, p.z);
+      gRoll.add(stub);
+    }
+  });
+  // ② 底承滚棒(托梁上托玻璃下缘,轴沿 X,沿架宽排布,玻璃沿 Z 推入时滚动)
+  lay.base.forEach((p) => {
+    const roll = mesh(new THREE.CylinderGeometry(rl.baseR, rl.baseR, rl.baseGap * 0.8, 10), mats.rackRoller);
+    roll.name = '底承聚氨酯滚棒';
+    roll.rotation.z = Math.PI / 2;
+    roll.position.set(p.x, p.y, p.z);
+    gRoll.add(roll);
+  });
+  // ③ 底承托梁 + 两端支座(座梁顶面承滚棒,支座落地)
+  const rf = lay.rail;
+  const rail = mesh(new THREE.BoxGeometry(rf.w, rf.h, rf.d), mats.rackFrame);
+  rail.name = '底承托梁';
+  rail.position.set(rf.x, rf.y, rf.z);
+  gRoll.add(rail);
+  const postH = rf.y - rf.h / 2;
+  for (const sx of [-1, 1]) {
+    const post = mesh(new THREE.BoxGeometry(0.06, postH, 0.06), mats.rackFrame);
+    post.name = '底承托梁支座';
+    post.position.set(rf.x + sx * rf.w * 0.42, postH / 2, rf.z);
+    gRoll.add(post);
+  }
+  g.add(gRoll);
+  return gRoll;
+}
+
+// ---------- ⑤ A 型玻璃架(斜腿 + 顶梁 + 聚氨酯滚棒 + 竖立玻璃暂存) ----------
 function addRack(group, mats) {
   const r = EDGEDOWN.rack;
   const g = new THREE.Group();
@@ -262,14 +345,17 @@ function addRack(group, mats) {
     b.position.set(r.x, 0.1, r.z + sz * r.depth * 0.75);
     g.add(b);
   }
-  // 橡胶托垫(顶梁下方,玻璃靠放处)
-  const pad = mesh(new THREE.BoxGeometry(r.w * 0.7, 0.06, 0.12), mats.rackPad);
-  pad.position.set(r.x, r.h - 0.08, r.z - 0.03);
-  g.add(pad);
-  // 架上竖立玻璃 ×count(靠放略倾,开口侧朝南)
+  // 第 5 轮:旧平板托垫(BoxGeometry(r.w*0.7,0.06,0.12) @ y=r.h-0.08=2.12,高于玻璃顶
+  //   1.68 悬空不接触)取消 → 聚氨酯滚棒:靠放面 3 根贴玻璃底面 + 底承 5 根托下缘
+  //   (布局由 rackRollerLayout 从玻璃变换反算,滚棒与玻璃同一几何基准)
+  const lay = rackRollerLayout(r);
+  addRackRollers(g, mats, r, lay);
+  // 架上竖立玻璃 ×count(靠放略倾,开口侧朝南;几何取自 r.sheet,与滚棒同源)
+  const sh = r.sheet;
   for (let i = 0; i < r.count; i++) {
-    const sheet = mesh(new THREE.BoxGeometry(1.2, 1.5, 0.015), mats.glass, { castShadow: false });
-    sheet.position.set(r.x + (i - (r.count - 1) / 2) * 0.55, 0.77, r.z - 0.35);
+    const sheet = mesh(new THREE.BoxGeometry(sh.len, sh.h, sh.t), mats.glass, { castShadow: false });
+    sheet.name = '架上竖立玻璃';
+    sheet.position.set(r.x + (i - (r.count - 1) / 2) * sh.pitch, sh.y, r.z - sh.zOff);
     sheet.rotation.x = r.lean; // 顶部向南靠向架体
     g.add(sheet);
   }

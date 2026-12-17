@@ -10,6 +10,11 @@
 //      ⑥ 风管(下路水平接入下栅;上路经顶梁下接入上栅;
 //        管端法兰环 + 警示黄标识色环 + 沿程落地支架/顶梁吊架);
 //      ⑦ 急冷玻璃(演示工件,沿 Z 连续送进循环)。
+// ⑧ 分风栅段间连接(2026-12-17 第 1 轮拟真度审计):段间连接法兰(角钢框,栅间缝隙内)
+//       + 贯穿拉紧杆 ×2(两端锁紧螺母)+ 侧封板(上缘导风斜角折边);
+//       依据 CN112028464A《一种钢化玻璃加工设备急冷段风栅组件及其安装方法》+
+//       钢化炉百科"上下风栅分别由若干分风栅并联而成,风栅之间留有缝隙和滑道";
+//       参数见 equipment-config.js QUENCH.plenumJoint。
 // MP-05(U-13 溯源 §3.1#5,docs/modeling-provenance.md):进风蝶阀组 ——
 //      真实风栅箱分段独立进风,下路/上路进风管各设蝶阀(阀体+红色手轮,
 //      GB 2893 工业阀门标准色)分区调节风量(港信/兰迪形态)。
@@ -178,12 +183,26 @@ function buildNozzleIM(mat, grid, faceY, dir) {
   return im;
 }
 
-// ---------- 分风栅(若干并联子栅箱 + 缝隙滑道 + 铝制喷咀板 + 喷嘴阵列) ----------
+// ---------- 分风栅段间连接位置(纯函数,供建模与守卫复用)----------
+// 相邻子栅端面接缝中心的 z 坐标(子栅沿 Z 依次排布,间距 = 子栅长 + 缝隙)
+export function plenumJointZs(len, subCount, subGap) {
+  const subLen = (len - (subCount - 1) * subGap) / subCount;
+  const out = [];
+  for (let i = 0; i < subCount - 1; i++) {
+    out.push(-len / 2 + i * (subLen + subGap) + subLen + subGap / 2);
+  }
+  return out;
+}
+
+// ---------- 分风栅(若干并联子栅箱 + 段间法兰/拉紧杆 + 侧封板 + 铝制喷咀板 + 喷嘴阵列) ----------
 // 依据真实风栅(港信/北玻):上下风栅各由若干"分风栅"并联而成,栅之间留
 // 缝隙和滑道(碎玻璃沿滑道缝隙落至地面,便于维护);栅面为模具成型铝制喷咀板。
+// 依据 CN112028464A(急冷段风栅组件):相邻风栅组件间以垫块/角钢法兰定位,
+// 拉紧杆沿 Z 整体贯穿锁紧防倾斜;两侧侧封板上端设导风斜角。
 // dir: 1 = 下栅(面朝上)/ -1 = 上栅(面朝下)
 function buildPlenum(group, mats, cfg, dir) {
   const f = QUENCH.frame;
+  const pj = QUENCH.plenumJoint;
   const subLen = (cfg.len - (cfg.subCount - 1) * cfg.subGap) / cfg.subCount;
   for (let i = 0; i < cfg.subCount; i++) {
     const z = -cfg.len / 2 + subLen / 2 + i * (subLen + cfg.subGap);
@@ -191,6 +210,55 @@ function buildPlenum(group, mats, cfg, dir) {
     box.position.set(0, dir > 0 ? cfg.faceY - cfg.h / 2 : cfg.faceY + cfg.h / 2, z);
     box.name = dir > 0 ? '下分风栅' : '上分风栅';
     group.add(box);
+  }
+  // —— 分风栅段间连接(第 1 轮拟真度):连接法兰 + 贯穿拉紧杆 + 侧封板(导风斜角)——
+  const boxCY = dir > 0 ? cfg.faceY - cfg.h / 2 : cfg.faceY + cfg.h / 2;
+  for (const jz of plenumJointZs(cfg.len, cfg.subCount, cfg.subGap)) {
+    // 段间连接法兰(角钢框:竖边 ×2 + 横边 ×2,落在栅间缝隙内并略包住端面)
+    for (const sx of [-1, 1]) {
+      const v = mesh(new THREE.BoxGeometry(pj.flangeOut, cfg.h + pj.flangeW * 2, pj.flangeT), mats.flange);
+      v.name = '分风栅段间连接法兰';
+      v.position.set(sx * (f.wid / 2 + pj.flangeOut / 2 - 0.008), boxCY, jz);
+      group.add(v);
+    }
+    for (const sy of [-1, 1]) {
+      const h = mesh(new THREE.BoxGeometry(f.wid + (pj.flangeOut - 0.008) * 2, pj.flangeW, pj.flangeT), mats.flange);
+      h.name = '分风栅段间连接法兰';
+      h.position.set(0, boxCY + sy * (cfg.h / 2 + pj.flangeW / 2 - 0.008), jz);
+      group.add(h);
+    }
+  }
+  // 贯穿拉紧杆 ×2(沿 Z 贯穿全部分风栅,两端锁紧螺母;CN112028464A 拉紧杆)
+  for (const sx of [-1, 1]) {
+    const rod = mesh(new THREE.CylinderGeometry(pj.tieRodR, pj.tieRodR, cfg.len + 0.06, 10), mats.steel, { castShadow: false });
+    rod.name = '分风栅拉紧杆';
+    rod.rotation.x = Math.PI / 2;
+    rod.position.set(sx * (f.wid / 2 + pj.tieRodX), boxCY, 0);
+    group.add(rod);
+    for (const sz of [-1, 1]) {
+      const nut = mesh(new THREE.CylinderGeometry(pj.nutR, pj.nutR, pj.nutH, 6), mats.flange, { castShadow: false });
+      nut.name = '拉紧杆锁紧螺母';
+      nut.rotation.x = Math.PI / 2;
+      nut.position.set(sx * (f.wid / 2 + pj.tieRodX), boxCY, sz * (cfg.len / 2 + 0.05));
+      group.add(nut);
+    }
+  }
+  // 侧封板(栅箱 X 两侧外端封板)+ 上缘导风斜角折边(CN112028464A 侧封板上端导风斜角)
+  const sideTop = boxCY + (cfg.h + pj.sideH) / 2;
+  for (const sx of [-1, 1]) {
+    const side = mesh(new THREE.BoxGeometry(pj.sideT, cfg.h + pj.sideH, cfg.len), mats.steel);
+    side.name = '分风栅侧封板';
+    side.position.set(sx * (f.wid / 2 + pj.sideT / 2), boxCY, 0);
+    group.add(side);
+    const chamfer = mesh(new THREE.BoxGeometry(pj.chamferW, pj.chamferT, cfg.len), mats.flange);
+    chamfer.name = '侧封板导风斜角';
+    chamfer.rotation.z = sx * pj.chamferTilt;
+    chamfer.position.set(
+      sx * (f.wid / 2 + pj.sideT / 2 + (pj.chamferW / 2) * Math.cos(pj.chamferTilt)),
+      sideTop + (pj.chamferW / 2) * Math.sin(pj.chamferTilt),
+      0
+    );
+    group.add(chamfer);
   }
   // 铝制喷咀板(薄板,覆盖全幅,模具成型铝)
   const plate = mesh(new THREE.BoxGeometry(f.wid, 0.03, cfg.len), mats.nozzlePlate);

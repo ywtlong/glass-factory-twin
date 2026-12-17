@@ -8,6 +8,12 @@
 //  ② 循环泵房:端部小屋(墙 + 平顶 + 检修门)+ 水泵(泵体圆柱 + 电机盒 + 旋转叶轮);
 //  ③ 回水管路:细圆柱沿地指向磨边/清洗线方向(演示级 stub,闭式循环可视化);
 //  ④ update(dt):泵叶轮旋转(确定性、无 NaN)。
+//  ⑤ 第 10 轮(2026-12-17 拟真度审计)补齐沉淀池运行/检修真实件:
+//    - 混凝加药装置(PAC 加药桶 + 搅拌电机 + 计量泵 + 加药管/加药口 → 一级池):
+//      玻璃磨边/清洗废水含玻璃粉,三级沉淀前须投加混凝剂(工程通例);
+//    - 池顶检修格栅走道 ×2(跨溢流堰,槽钢边框 + 横条 InstancedMesh)+ 走道护栏
+//      (立柱 + 双层横杆,检修安全防护);
+//    - 三级清水池液位标尺 + 刻度(观察水位/出水水质)。
 // 真实性(【真实度 A】):环评湿法水循环强制要求;设备铭牌注明"三级沉淀循环水(示意)"。
 import * as THREE from 'three';
 
@@ -112,6 +118,114 @@ export function createWaterPlant(scene, cfg) {
   out2.rotation.x = Math.PI / 2; // 沿 z
   out2.position.set(elbowX, 0.12, 3);
   root.add(out2);
+
+  // —— ⑤ 第 10 轮:混凝加药装置(池组北侧:加药桶 + 搅拌电机 + 计量泵 + 加药管) ——
+  const doseX = x0 - 0.7;
+  const doseZ = -basinL / 2 - 0.85;
+  const peMat = new THREE.MeshStandardMaterial({ color: 0x2f6fb0, metalness: 0.15, roughness: 0.55 }); // PE 药桶(蓝)
+  const darkSteel = new THREE.MeshStandardMaterial({ color: 0x2f3a44, metalness: 0.5, roughness: 0.5 });
+  const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.95, 16), peMat);
+  tank.name = '加药桶';
+  tank.position.set(doseX, 0.475, doseZ);
+  root.add(tank);
+  const tankLid = new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.41, 0.07, 16), peMat);
+  tankLid.name = '加药桶盖';
+  tankLid.position.set(doseX, 0.985, doseZ);
+  root.add(tankLid);
+  const mixer = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.24, 10), darkSteel);
+  mixer.name = '搅拌电机';
+  mixer.position.set(doseX, 1.14, doseZ);
+  root.add(mixer);
+  // 计量泵(隔膜计量泵:泵座 + 泵头)放在加药桶东侧
+  const pumpX2 = doseX + 0.9;
+  const dosingBase = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.42), concrete);
+  dosingBase.position.set(pumpX2, 0.04, doseZ);
+  root.add(dosingBase);
+  const dosingPump = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.3), new THREE.MeshStandardMaterial({ color: 0x3f6f8f, metalness: 0.45, roughness: 0.45 }));
+  dosingPump.name = '计量泵';
+  dosingPump.position.set(pumpX2, 0.22, doseZ);
+  root.add(dosingPump);
+  // 加药管:计量泵出口 → 立管 → 跨池壁横管 → 加药口(伸入一级池)
+  const doseR = 0.028;
+  const riser = new THREE.Mesh(new THREE.CylinderGeometry(doseR, doseR, 1.2, 8), pipeMat);
+  riser.name = '加药管立管';
+  riser.position.set(doseX, 0.95, doseZ);
+  root.add(riser);
+  const wallZ = -basinL / 2; // 一级池北壁中心
+  const runZ0 = doseZ;
+  const runZ1 = wallZ + t / 2; // 跨过池壁到内沿
+  const run = new THREE.Mesh(new THREE.CylinderGeometry(doseR, doseR, runZ1 - runZ0 + 0.22, 8), pipeMat);
+  run.name = '加药管横管';
+  run.rotation.x = Math.PI / 2;
+  run.position.set(doseX, 1.52, (runZ0 + runZ1 + 0.22) / 2);
+  root.add(run);
+  const doseTip = new THREE.Mesh(new THREE.CylinderGeometry(doseR, doseR, 0.18, 8), pipeMat);
+  doseTip.name = '加药口';
+  doseTip.position.set(doseX, 1.43, runZ1 + 0.16);
+  root.add(doseTip);
+
+  // —— ⑥ 第 10 轮:池顶检修格栅走道 ×2(跨溢流堰)+ 走道护栏 ——
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x6b7681, metalness: 0.6, roughness: 0.4 });
+  for (let i = 0; i < n - 1; i++) {
+    const leftWallX = x0 + i * (basinW + gap) + basinW / 2;
+    const rightWallX = x0 + (i + 1) * (basinW + gap) - basinW / 2;
+    const wcx = (leftWallX + rightWallX) / 2;
+    const walkW = rightWallX - leftWallX + 0.3;
+    const walkL = basinL + 0.2;
+    const gWalk = new THREE.Group();
+    gWalk.name = '池顶格栅走道';
+    for (const sx of [-1, 1]) {
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, walkL), steelMat);
+      edge.name = '格栅走道边框';
+      edge.position.set(wcx + sx * (walkW / 2 - 0.03), basinH + 0.03, 0);
+      gWalk.add(edge);
+    }
+    const barPitch = 0.12;
+    const barCount = Math.floor((walkL - 0.12) / barPitch) + 1;
+    const barGeo = new THREE.BoxGeometry(walkW - 0.12, 0.03, 0.045);
+    const bars = new THREE.InstancedMesh(barGeo, steelMat, barCount);
+    bars.name = '格栅横条(InstancedMesh)';
+    const bm = new THREE.Matrix4();
+    for (let b = 0; b < barCount; b++) {
+      const bz = -(walkL - 0.12) / 2 + b * barPitch;
+      bm.makeTranslation(wcx, basinH + 0.06, bz);
+      bars.setMatrixAt(b, bm);
+    }
+    bars.instanceMatrix.needsUpdate = true;
+    gWalk.add(bars);
+    // 走道护栏(两侧:立柱 ×2/侧 + 双层横杆)
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.95, 0.04), steelMat);
+        post.name = '走道护栏立柱';
+        post.position.set(wcx + sx * (walkW / 2 - 0.03), basinH + 0.06 + 0.475, sz * (walkL / 2 - 0.06));
+        gWalk.add(post);
+      }
+      for (const ry of [0.5, 0.95]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, walkL), steelMat);
+        rail.name = '走道护栏横杆';
+        rail.position.set(wcx + sx * (walkW / 2 - 0.03), basinH + 0.06 + ry, 0);
+        gWalk.add(rail);
+      }
+    }
+    root.add(gWalk);
+  }
+
+  // —— ⑦ 第 10 轮:三级清水池液位标尺(南壁外立面:标尺板 + 刻度) ——
+  const lastCx = x0 + (n - 1) * (basinW + gap);
+  const gaugeX = lastCx + basinW * 0.25;
+  const gaugeZ = basinL / 2 + t / 2 + 0.01; // 南壁外立面(壁心 basinL/2 + 半壁厚 + 1cm)
+  const gaugeMat = new THREE.MeshStandardMaterial({ color: 0xe8edf2, metalness: 0.1, roughness: 0.6 });
+  const gauge = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.0, 0.02), gaugeMat);
+  gauge.name = '液位标尺';
+  gauge.position.set(gaugeX, t + 0.55, gaugeZ);
+  root.add(gauge);
+  for (let k = 0; k < 5; k++) {
+    const tick = new THREE.Mesh(new THREE.BoxGeometry(k % 2 === 0 ? 0.14 : 0.08, 0.02, 0.012), darkSteel);
+    tick.name = '液位标尺刻度';
+    tick.position.set(gaugeX, t + 0.15 + k * 0.2, gaugeZ + 0.016);
+    root.add(tick);
+  }
 
   scene.add(root);
 

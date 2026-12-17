@@ -1,6 +1,6 @@
 // 真空辊压机(T-017):夹胶玻璃预压排泡
 // 组成:① 机身框架(侧板 + 端板 + 支腿,工作台高与各产线等高 topY=0.92);
-//      ② 下工作台(不锈钢台面 + 真空吸附孔点阵示意);
+//      ② 下工作台(不锈钢台面 + 真空吸附孔均布方阵[第 7 轮:满台面 120mm 孔距 InstancedMesh]);
 //      ③ 夹层单元工件(下玻璃 + PVB 胶片 + 上玻璃,样式与合片室同款);
 //      ④ 硅胶真空袋(半透明,覆盖工件,四边压边条固定);
 //      ⑤ 龙门压辊机构(四立柱 + 顶梁 + 可升降压辊架:横梁 + 压辊 + 辊轴);
@@ -159,7 +159,30 @@ function addFrame(group, mats) {
   group.add(g);
 }
 
-// ---------- ② 下工作台(不锈钢台面 + 真空吸附孔点阵) ----------
+// ---------- 真空吸附孔布局纯函数(第 7 轮,node 可测) ----------
+// 输入 VACPRESS.platen 配置,返回孔位 [x, z] 数组(相对台面中心,单位 m):
+//   在 [-(len/2-margin), +(len/2-margin)] × [-(wid/2-margin), +(wid/2-margin)] 内
+//   按 holePitch 等距布孔,列/行数 = floor(内缩跨距 / pitch) + 1,整体居中对称。
+// 真实口径:真空袋压机下台面为整面吸附板(满布吸附孔),孔阵必须覆盖工件全域。
+export function platenHolePositions(p = VACPRESS.platen) {
+  const spanX = p.len - 2 * p.holeMargin;
+  const spanZ = p.wid - 2 * p.holeMargin;
+  const nx = Math.floor(spanX / p.holePitch + 1e-9) + 1;
+  const nz = Math.floor(spanZ / p.holePitch + 1e-9) + 1;
+  const pitchX = nx > 1 ? spanX / (nx - 1) : 0;
+  const pitchZ = nz > 1 ? spanZ / (nz - 1) : 0;
+  const pts = [];
+  for (let ix = 0; ix < nx; ix++) {
+    const x = nx > 1 ? -spanX / 2 + ix * pitchX : 0;
+    for (let iz = 0; iz < nz; iz++) {
+      const z = nz > 1 ? -spanZ / 2 + iz * pitchZ : 0;
+      pts.push([x, z]);
+    }
+  }
+  return pts;
+}
+
+// ---------- ② 下工作台(不锈钢台面 + 真空吸附孔均布方阵) ----------
 function addPlaten(group, mats) {
   const p = VACPRESS.platen;
   const f = VACPRESS.frame;
@@ -171,14 +194,21 @@ function addPlaten(group, mats) {
   top.position.set(0, f.topY - p.t / 2, 0);
   g.add(top);
 
-  // 真空吸附孔点阵(台面中部 5×3 点,工件吸附定位示意)
-  for (let ix = 0; ix < 5; ix++) {
-    for (let iz = 0; iz < 3; iz++) {
-      const hole = mesh(new THREE.CylinderGeometry(p.holeR, p.holeR, 0.02, 8), mats.hole, { castShadow: false });
-      hole.position.set(-0.8 + ix * 0.4, f.topY + 0.008, -0.3 + iz * 0.3);
-      g.add(hole);
-    }
+  // 真空吸附孔均布方阵(第 7 轮:旧 5×3 示意点 → 满台面均布孔阵,InstancedMesh 合 1 件)
+  const pts = platenHolePositions(p);
+  const holeGeo = new THREE.CircleGeometry(p.holeR, 8);
+  holeGeo.rotateX(-Math.PI / 2); // 水平朝上(贴台面)
+  const holes = new THREE.InstancedMesh(holeGeo, mats.hole, pts.length);
+  holes.name = '真空吸附孔(均布方阵 InstancedMesh)';
+  holes.castShadow = false;
+  holes.receiveShadow = false;
+  const hm = new THREE.Matrix4();
+  for (let i = 0; i < pts.length; i++) {
+    hm.makeTranslation(pts[i][0], f.topY + 0.002, pts[i][1]);
+    holes.setMatrixAt(i, hm);
   }
+  holes.instanceMatrix.needsUpdate = true;
+  g.add(holes);
 
   group.add(g);
 }

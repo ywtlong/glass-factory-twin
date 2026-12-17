@@ -8,6 +8,8 @@
 //      (3 箱沿 X 阵列直连气室,分区供风 —— Bavelloni/Lisec 桥切多风机形态);
 //      ② 电控压力缸(切割压力按玻璃厚度程序分级,非纯弹簧浮动);
 //      ③ 沿桥油管(桥端油箱沿横梁布管至刀头滴注,集中供油非独立油壶)。
+// 第 3 轮拟真度审计(CN104129913A / CN202201817):浮动刀杆 — 真实螺旋压缩弹簧
+//      + 导杆 + 滚花调压螺母 + 直线轴承套 + 导向轮/摆臂/拉簧(替换旧实心圆柱示意)。
 // 去品牌化:参考行业主流玻璃切割机(桥式结构)形态,不含任何品牌标识。
 // 关节(T-035 骨骼封装登记):joints.bridge 沿 X 往复、joints.carriage 沿 Z 往复、
 //      joints.gears 驱动齿轮滚动、joints.guides 导向轮滚动;
@@ -31,6 +33,22 @@ function mesh(geo, mat, opts = {}) {
   m.receiveShadow = opts.receiveShadow ?? false;
   return m;
 }
+
+// ---------- 螺旋弹簧几何(第 3 轮:真实螺旋线圈,轴沿 Y,中心在原点) ----------
+export function makeCoilGeo(R, wireR, turns, height, segPerTurn = 16) {
+  const total = Math.max(8, Math.round(turns * segPerTurn));
+  const pts = [];
+  for (let i = 0; i <= total; i++) {
+    const u = i / total;
+    const a = u * turns * Math.PI * 2;
+    pts.push(new THREE.Vector3(Math.cos(a) * R, -height / 2 + u * height, Math.sin(a) * R));
+  }
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), total * 2, wireR, 6, false);
+}
+
+// ---------- 第 3 轮:浮动刀杆细节(CN104129913A / CN202201817) ----------
+// 真实玻璃切割刀头不是"实心圆柱当弹簧":刀杆穿过直线轴承套,由螺旋压缩弹簧经
+// 滚花调压螺母无级调压;落刀时导向轮先触玻璃,摆臂上的拉簧吸收冲击并稳定压力。
 
 // ---------- 材质(T-021 材质库接入:金属件拉丝不锈钢、柜体/围栏塑料喷涂) ----------
 function createMaterials() {
@@ -535,11 +553,47 @@ function addGantry(root, mats) {
   wheel.rotation.x = Math.PI / 2;
   wheel.position.set(0, wheelY, 0);
   headYaw.add(wheel);
-  // 压紧弹簧(主轴旁,示意刀轮浮动压紧玻璃)
-  const spr = CUTTING.head.spring;
-  const spring = mesh(new THREE.CylinderGeometry(spr.r, spr.r, spr.h, 8), mats.spring);
-  spring.position.set(0.07, wheelTopY - 0.06, 0.06);
-  headYaw.add(spring);
+  // 第 3 轮拟真度审计:浮动刀杆细节(CN104129913A / CN202201817)
+  // ① 螺旋压缩弹簧(真实螺旋线圈,围绕导杆;替换旧"实心圆柱示意")
+  const fh = CUTTING.head.float;
+  const fhX = 0.07, fhZ = 0.06;
+  const coilCY = wheelTopY - 0.09 + fh.coilH / 2;
+  const coil = mesh(makeCoilGeo(fh.coilR, fh.coilWire, fh.coilTurns, fh.coilH), mats.spring, { castShadow: false });
+  coil.name = '螺旋压缩弹簧(浮动刀杆)';
+  coil.position.set(fhX, coilCY, fhZ);
+  headYaw.add(coil);
+  // ② 导杆(穿过弹簧中心)
+  const rod = mesh(new THREE.CylinderGeometry(fh.rodR, fh.rodR, fh.rodH, 10), mats.steelLight, { castShadow: false });
+  rod.name = '刀杆导杆';
+  rod.position.set(fhX, coilCY, fhZ);
+  headYaw.add(rod);
+  // ③ 滚花调压螺母(导杆顶:旋转改变弹簧预紧力 → 无级调压)
+  const knurl = mesh(new THREE.CylinderGeometry(fh.knurlR, fh.knurlR, fh.knurlH, 14), mats.spring, { castShadow: false });
+  knurl.name = '滚花调压螺母';
+  knurl.position.set(fhX, coilCY + fh.coilH / 2 + fh.knurlH / 2 + 0.002, fhZ);
+  headYaw.add(knurl);
+  // ④ 直线轴承套(弹簧下端:刀杆在套内滑动,摩擦阻力小 → 压力恒定)
+  const bush = mesh(new THREE.CylinderGeometry(fh.bushingR, fh.bushingR, fh.bushingH, 12), mats.steelLight, { castShadow: false });
+  bush.name = '直线轴承套';
+  bush.position.set(fhX, coilCY - fh.coilH / 2 - fh.bushingH / 2, fhZ);
+  headYaw.add(bush);
+  // ⑤ 导向轮 + 摆臂 + 拉簧(导向轮沿行进方向前置,底沿与刀轮同压玻璃面;拉簧缓镇压)
+  const gwy = wheelY - 0.05 + fh.guideWheelR;
+  const gw = mesh(new THREE.CylinderGeometry(fh.guideWheelR, fh.guideWheelR, fh.guideWheelW, 14), mats.steelLight, { castShadow: false });
+  gw.name = '导向轮(先触玻璃)';
+  gw.rotation.x = Math.PI / 2;
+  gw.position.set(0, gwy, fh.guideZ);
+  headYaw.add(gw);
+  const gwArm = mesh(new THREE.BoxGeometry(fh.armW, fh.armLen, fh.armW), mats.steelLight, { castShadow: false });
+  gwArm.name = '导向轮摆臂';
+  gwArm.rotation.x = -fh.armTilt;
+  gwArm.position.set(0, (gwy + wheelTopY - 0.02) / 2, (0.06 + fh.guideZ) / 2);
+  headYaw.add(gwArm);
+  const gwSpring = mesh(makeCoilGeo(fh.springR, fh.springWire, fh.springTurns, fh.springH), mats.spring, { castShadow: false });
+  gwSpring.name = '导向轮拉簧';
+  gwSpring.rotation.x = 0.5;
+  gwSpring.position.set(fh.armW, wheelTopY - 0.08, 0.08);
+  headYaw.add(gwSpring);
   // MP-04 电控压力缸(主轴后侧,缸体+活塞杆:真实桥切切割压力电控分级可调,
   //   按玻璃厚度程序设定,非纯弹簧浮动)
   const pc = CUTTING.head.pressCyl;

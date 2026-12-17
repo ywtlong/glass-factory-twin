@@ -1,7 +1,9 @@
 // 四边磨边机(T-008 初建 / T-025 细节升级 / MP-01 溯源细化 U-13):磨边线核心设备 —— 玻璃四边金刚石磨边加工
 // 组成:① 机身框架(两侧长侧板 + 端板 + 支腿,传送带居中);
 //      ② 传送带(皮带 + 两端驱动滚筒,玻璃沿 X 行进);
-//      ③ 压梁(传送带上方压辊,防玻璃翘起);
+//      ③ 压紧辊组(第 2 轮:压梁 + 包胶压辊整幅压玻璃上表面 + 升降座×2/辊 + 调节丝杆手轮
+//         + 侧压紧轮;辊面按玻璃上表面反推,修正旧版悬空 0.19m;依据 CN204471142U /
+//         CN210413905U);
 //      ④ 磨头组(MP-01 溯源细化:每边 3 级磨轮组 ×2 边 = 6 组,复刻真实直线四边磨
 //         "粗磨→精磨→抛光"多级磨削工艺链 —— 依据 docs/modeling-provenance.md §2.5:
 //         Intermac/Bavelloni 直线四边磨每边 3~6 组磨轮逐级递减磨削量,末级抛光轮
@@ -213,33 +215,82 @@ function addConveyor(group, mats) {
   return drums;
 }
 
-// ---------- ③ 压梁(传送带上方,压辊朝下接触玻璃) ----------
+// ---------- ③ 压紧辊组(压梁 + 包胶压辊 + 升降座/丝杆手轮 + 侧压紧轮) ----------
+// 2026-12-17 第 2 轮拟真度审计:原压梁置于 topY+0.42、压辊仅 0.8m 长且无轴承座/调节件,
+//   辊底离玻璃上表面 ≈0.19m(视觉悬空压不到玻璃)。现按真实四边磨压紧组件重建:
+//   · 包胶压辊(CN204471142U 包胶轴 62):整幅覆盖玻璃宽,辊面正好压在玻璃上表面
+//     (玻璃片厚 0.015,片中 topY+0.03 → 顶面 topY+0.0375),钢芯轴两端伸出;
+//   · 升降座 ×2/辊 + 调节丝杆 + 手轮(升降座 61/丝杆 63/驱动件 64):调压紧力/适配厚度;
+//   · 侧压紧轮(CN210413905U 横向压轮 44):贴玻璃两侧边滚动限位,防磨削跑偏。
 function addPress(group, mats) {
   const f = EDGING.frame;
   const p = EDGING.press;
   const g = new THREE.Group();
-  g.name = '压梁';
+  g.name = '压紧辊组(压梁 + 包胶压辊 + 升降座/丝杆手轮)';
+
+  const glassTop = f.topY + 0.03 + 0.015 / 2; // 玻璃上表面(与 addGlass 片中 topY+0.03 同源)
+  const rollerCY = glassTop + p.rollerR; // 辊心高:辊面正好压住玻璃上表面
+  const beamBottom = rollerCY + p.rollerR + 0.012; // 梁底 = 辊顶 + 间隙
+  const beamY = beamBottom + p.h / 2;
 
   const beam = mesh(new THREE.BoxGeometry(p.len, p.h, p.w), mats.body);
-  beam.position.y = f.topY + 0.42;
+  beam.name = '压梁';
+  beam.position.y = beamY;
   g.add(beam);
 
-  // 压辊 ×N(梁底,朝下压玻璃;轴沿 Z)
   for (let i = 0; i < p.rollerCount; i++) {
     const rx = -p.len / 2 + (p.len / (p.rollerCount - 1)) * i;
+    // 包胶压辊(橡胶包胶辊面,轴沿 Z)
     const axis = new THREE.Group();
-    axis.rotation.x = Math.PI / 2; // 圆柱轴沿 Z
-    const roller = mesh(new THREE.CylinderGeometry(p.rollerR, p.rollerR, 0.8, 12), mats.belt);
+    axis.name = '包胶压辊(沿 Z 自转)';
+    axis.rotation.x = Math.PI / 2; // 圆柱轴 Y→Z
+    const roller = mesh(new THREE.CylinderGeometry(p.rollerR, p.rollerR, p.rollerLen, 16), mats.belt);
+    roller.name = '包胶压辊';
     axis.add(roller);
-    axis.position.set(rx, beam.position.y - p.h / 2 - p.rollerR, 0);
+    axis.position.set(rx, rollerCY, 0);
     g.add(axis);
+    // 钢芯轴(两端伸出包胶层,穿入升降座轴承)
+    const axle = mesh(new THREE.CylinderGeometry(p.rollerCoreR, p.rollerCoreR, p.rollerLen + p.axleOverhang * 2, 10), mats.screw, { castShadow: false });
+    axle.rotation.x = Math.PI / 2;
+    axle.position.set(rx, rollerCY, 0);
+    g.add(axle);
+    // 升降座 ×2(两端轴承座,骑跨梁底)+ 调节丝杆 + 手轮
+    const szSeat = p.rollerLen / 2 + p.seatD / 2 - 0.02;
+    for (const sz of [-1, 1]) {
+      const seat = mesh(new THREE.BoxGeometry(p.seatW, p.seatH, p.seatD), mats.leg);
+      seat.name = '压紧升降座';
+      seat.position.set(rx, rollerCY + p.seatH / 2 - 0.01, sz * szSeat);
+      g.add(seat);
+      const screw = mesh(new THREE.CylinderGeometry(p.screwR, p.screwR, p.screwH, 10), mats.screw, { castShadow: false });
+      screw.name = '压紧调节丝杆';
+      screw.position.set(rx, beamY + p.h / 2 + p.screwH / 2 - 0.04, sz * szSeat);
+      g.add(screw);
+      const handwheel = mesh(new THREE.CylinderGeometry(p.handwheelR, p.handwheelR, p.handwheelT, 14), mats.handwheel, { castShadow: false });
+      handwheel.name = '压紧调节手轮';
+      handwheel.position.set(rx, beamY + p.h / 2 + p.screwH - 0.04, sz * szSeat);
+      g.add(handwheel);
+    }
   }
 
   // 压梁支架 ×2(两端连到机身侧板)
+  const brkH = Math.max(0.2, beamBottom - f.topY - 0.02);
   for (const s of [-1, 1]) {
-    const brk = mesh(new THREE.BoxGeometry(0.12, 0.4, 0.12), mats.leg);
-    brk.position.set(s * (p.len / 2 - 0.5), beam.position.y - p.h / 2 - 0.2, 0);
+    const brk = mesh(new THREE.BoxGeometry(0.12, brkH, 0.12), mats.leg);
+    brk.name = '压梁支架';
+    brk.position.set(s * (p.len / 2 - 0.5), f.topY + 0.02 + brkH / 2, 0);
     g.add(brk);
+  }
+
+  // 侧压紧轮 ×2(玻璃两侧边限位滚动,竖直轴;贴玻璃厚度中面)
+  for (const s of [-1, 1]) {
+    const sw = mesh(new THREE.CylinderGeometry(p.sideWheelR, p.sideWheelR, p.sideWheelH, 12), mats.belt, { castShadow: false });
+    sw.name = '侧压紧轮';
+    sw.position.set(s * (p.len / 2 - 0.55), f.topY + 0.03, s * p.sideZ);
+    g.add(sw);
+    const arm = mesh(new THREE.BoxGeometry(0.08, p.sideWheelH + 0.04, 0.1), mats.leg, { castShadow: false });
+    arm.name = '侧压轮支臂';
+    arm.position.set(s * (p.len / 2 - 0.55), f.topY + 0.03, s * (p.sideZ + p.sideWheelR + 0.03));
+    g.add(arm);
   }
 
   group.add(g);

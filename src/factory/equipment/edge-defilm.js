@@ -1,7 +1,8 @@
 // 中空线 Low-E 除膜机(T-097):中空线首站 —— 立式清洗前的边部除膜工序
 // 组成:① 底部基座板 + 立式输送轮组(轴沿 Z,承载玻璃下缘,玻璃竖直传送);
 //      ② 两侧除膜磨轮塔(玻璃左右边部各一组:塔体立柱 + 竖直金刚石磨轮
-//        (紧贴玻璃边部,磨削 LOW-E 镀膜边沿)+ 塔顶驱动电机);
+//        (紧贴玻璃边部,磨削 LOW-E 镀膜边沿)+ 塔顶驱动电机 + 第 6 轮:磨轮轴下
+//        轴承座 + 进给滑座/调节丝杆/手轮[除膜宽度 10~150mm 可调]);
 //      ③ 集尘接口(磨轮上方吸尘罩 + 集尘管,除膜粉尘接入北侧除尘管道);
 //      ④ 门架顶架(塔体立柱 + 顶部纵梁/横撑 + 半透明防护顶罩);
 //      ⑤ 电控柜(柜体 + 触控屏 + 三色信号灯,北侧出料端);
@@ -127,8 +128,32 @@ function addWheelTower(group, mats) {
       const motor = mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.16, 10), mats.motor);
       motor.position.set(x, w.y + w.len / 2 + 0.1, sz * w.z);
       g.add(motor);
+      // 第 6 轮:磨轮轴下轴承座(原磨轮轴底端 y=w.y-w.len/2=0.25 悬空 0.11m 无支承;
+      //   轴承座落在基座板顶 frame.baseH=0.14 → 高 = w.y-w.len/2-baseH,顶面正好托住轴端)
+      const seatH = w.y - w.len / 2 - DEEDGE.frame.baseH;
+      const seat = mesh(new THREE.CylinderGeometry(w.feed.seatR, w.feed.seatR, seatH, 12), mats.col);
+      seat.name = '磨轮下轴承座';
+      seat.position.set(x, DEEDGE.frame.baseH + seatH / 2, sz * w.z);
+      g.add(seat);
       wheels.push(wheel);
     });
+    // 第 6 轮:磨轮进给滑座 + 调节丝杆 + 手轮(除膜宽度 10~150mm 可调,立柱顶外侧)
+    const fd = w.feed;
+    const fx = w.colX[1];
+    const slide = mesh(new THREE.BoxGeometry(fd.slideW, fd.slideH, fd.slideD), mats.col);
+    slide.name = '磨轮进给滑座';
+    slide.position.set(fx, fd.slideY, sz * (w.zCol - fd.slideIn));
+    g.add(slide);
+    const screw = mesh(new THREE.CylinderGeometry(fd.screwR, fd.screwR, fd.screwLen, 10), mats.steel);
+    screw.name = '除膜宽度调节丝杆';
+    screw.rotation.x = Math.PI / 2; // 轴沿 Z(进给方向)
+    screw.position.set(fx, fd.slideY, sz * w.zCol);
+    g.add(screw);
+    const hand = mesh(new THREE.CylinderGeometry(fd.handR, fd.handR, fd.handT, 16), mats.motor);
+    hand.name = '除膜宽度调节手轮';
+    hand.rotation.x = Math.PI / 2; // 轮面朝外(轴沿 Z)
+    hand.position.set(fx, fd.slideY, sz * (w.zCol + fd.handOut));
+    g.add(hand);
     // 集尘罩(磨轮上方,除膜粉尘捕集)
     const hood = mesh(new THREE.BoxGeometry(0.5, 0.18, 0.3), mats.hood, { castShadow: false });
     hood.position.set(w.xs[1], DEEDGE.air.y, sz * (w.z + 0.18));
@@ -198,6 +223,19 @@ function addCabinet(group, mats) {
   group.add(g);
 }
 
+// ---------- 立边除膜带布局纯函数(第 6 轮,node 可测) ----------
+// 输入 DEEDGE.glass,返回两条立边除膜带在玻璃局部 X 轴的区间(相对玻璃中心):
+//   [{ side:-1, x0:-len/2, x1:-len/2+edgeW, w:edgeW }, { side:1, ... }]
+// 真实口径:除膜宽度 = 自立边(玻璃立边,即 X 方向两端)沿玻璃面内缩的宽度,
+//   与韩江 HJ-LFRM-2008 规格「除膜宽度 10~150mm」同量纲(10mm=0.01 ≤ edgeW ≤ 0.15)。
+export function edgeBandSpans(s = DEEDGE.glass) {
+  const half = s.len / 2;
+  return [
+    { side: -1, x0: -half, x1: -half + s.edgeW, w: s.edgeW },
+    { side: 1, x0: half - s.edgeW, x1: half, w: s.edgeW },
+  ];
+}
+
 // ---------- ⑤ 立式玻璃(边部除膜带示意:两侧边沿浅亮 = 已磨掉的镀膜区) ----------
 function addGlass(group, mats) {
   const f = DEEDGE.frame;
@@ -210,10 +248,14 @@ function addGlass(group, mats) {
   sheet.position.set(s.baseX, f.topY + s.h / 2, 0);
   g.add(sheet);
 
-  // 两侧边部除膜带(磨削掉镀膜区:沿 Z 每侧 edgeW 宽的浅亮条,覆盖玻璃主体高)
-  for (const sz of [-1, 1]) {
-    const edge = mesh(new THREE.BoxGeometry(s.len * 0.92, s.h * 0.9, s.edgeW), mats.edge.clone());
-    edge.position.set(s.baseX, f.topY + s.h / 2, sz * (s.t / 2 + s.edgeW / 2));
+  // 两侧立边除膜带(Low-E 镀膜在玻璃左右立边沿被磨掉的区域):
+  //   第 6 轮纠正 —— 旧实现为贴在玻璃两面的整面大板(s.len*0.92 × s.h*0.9 × s.edgeW,
+  //   占玻璃面 83%,且沿 Z 凸出 0.12m),并非「边部条带」;改为真正的立边条带:
+  //   沿 X 自立边内缩 edgeW、高覆盖玻璃主体、厚 s.t+0.004 包住两面与立边。
+  for (const sp of edgeBandSpans(s)) {
+    const edge = mesh(new THREE.BoxGeometry(sp.w, s.h * 0.98, s.t + 0.004), mats.edge.clone(), { castShadow: false });
+    edge.name = '立边除膜带';
+    edge.position.set(s.baseX + (sp.x0 + sp.x1) / 2, f.topY + s.h / 2, 0);
     g.add(edge);
   }
 
