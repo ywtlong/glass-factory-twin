@@ -1,3 +1,19 @@
+## 2026-12-17 11:40 数据口径 · F-27 产能口径换算单一事实源（USER 区 · 用户「迭代至少10轮后给出预览地址」第 2 轮）
+
+- **问题**：`src/simulation/capacity.js` 自写一套数字/单位正则，把厂商产能括号里的前提整段丢弃（`22-24 炉/小时(白玻5mm,65%装载)` 只剩 22~24），与「跨口径永不共表」红线冲突；权威解析 `src/twin/equipment-profile.js#parseCapacity` 早已存在且产品侧 0 引用。
+- **实现（2 源码模块）**：`equipment-profile.js` 补 `classifyCapacityUnit` / `parseCapacityRanges` 原语与 `CAPACITY_KINDS.SHEETS_PER_HOUR`（收编数据集口径表列明的「片/小时」；`cycleSeconds` 同步支持 120 片/h → 30 s/片）；`capacity.js` 改为 `import { parseCapacity, ... } from '../twin/equipment-profile.js'`，删掉自写数字/单位正则（`parseCapacityValue/Unit` 变兼容导出：委托同一套原语，66 条旧断言原样通过），`capacityPerHour` 改读 `kind` 与 `primary.range`，结果携带 `premiseRaw / condition / alternatives / warnings / capacityKind`（顶层与 cyclePath 同源），节拍 `basis` 写出前提。
+- **守卫**：`test-capacity-wired` 86 → **105/0**（新增 ⑨ 段 premiseRaw 携带判据 + 删/清空 premiseRaw 变异体 + 源码去注释零正则 + 旧片段反向自证）；`test-capacity` 66 → **75/0**（原 4 条 parseCapacityValue/Unit 断言原样保留作等价对照）；`test-equipment-profile` 129 → **142/0**；`test-vendor-params` 47/0。
+- **反向自证（真源码变异）**：把 `cyclePath.premiseRaw` 改成空串 → wired **102/3 红**（3 条 premiseRaw 断言全红），从改后存档还原（sha256 一致）后 105/0。
+- **等价核对**：77 条厂商记录中 42 条带数值、42 条带单位，「旧数值可用性 = 权威 primary 可用性」0 差、「旧 parseCapacityUnit = 权威 kind 映射」0 差；全量 `test:all` **299/299**。
+- **未做**：未 build / 未部署（累积到收尾轮统一构建发布）；未动 `powerPath` 口径。
+
+## 2026-12-17 11:25 线上哨兵改打真正公开地址（第 1 轮）
+
+- **问题**：`scripts/verify-live.mjs` 默认打旧沙箱域名 `glass-factory-twin-23864.app.workbuddy.host?sharecode=FE36IIUCED`，`test:live` 5/5 证明不了公开 GitHub Pages 可打开。
+- **实现**：`scripts/live-sharecode.mjs` 默认基址改 `https://ywtlong.github.io/glass-factory-twin/`，新增 `LEGACY_SHARE_BASE` 与 `baseNeedsSharecode()`（只有 `.workbuddy.host` 基址才拼分享码）；`verify-live.mjs` 注释同步；`test-live-sharecode` 25 → 29 条判据（5 个变异体）**87/0**。
+- **实测**：`npm run test:live` 对 Pages 真机 **5/5**（标题 / canvas 1440×810 / `__SCENE__` object / 帧异常 0 / 无 PAGEERROR）；提交 `e4f42d3`。
+- **未做**：其它 16 处硬编码旧沙箱域名的探针/审计脚本未改（不影响公开页验证）。
+
 ## 2026-12-17 10:30 性能与真实度双赢 · 旧记录直删 + F-23 阴影标志入桶 + F-26 残余单件合并（USER 区 · 用户「旧的可以果断删除，不用归档，同时继续寻找提升性能的同时提高真实度的方法并探索执行改进」）
 
 - **旧记录直删（不归档）**：`PROGRESS.md` 早于 12-08 11:35 的轮次直接截断（64,953 B → 5,590 B，留一行说明），`docs/progress-archive.md` 未动；根盘 28 个旧 `_bak-*` 删除（约 21 MB），保留 `_bak-pdca-20261205-2100`（`test-dt105-deterministic` oracle）与 `_bak-util-20261217-0945`；删后 `test:all` 仍绿。

@@ -265,6 +265,57 @@ section('⑧ 与既有口径闭环(配置 / 面板 / 报告三处不漂移)');
 }
 
 // ---------------------------------------------------------------------------
+section('⑨ F-27 口径委托:capacity 侧必须携带 premiseRaw(缺失/空串即红)');
+{
+  const r = capacityPerHour('钢化炉', { loadingRatio: LOADING, powerKw: 320 });
+  const cyc = r.cyclePath;
+  // 前提原样保留:旧实现把括号整段丢掉,只剩 22~24
+  assert(cyc.premiseRaw === '白玻5mm,65%装载', `节拍路径携带厂商前提 premiseRaw(实际 ${JSON.stringify(cyc.premiseRaw)})`);
+  assert(r.premiseRaw === cyc.premiseRaw, '顶层 premiseRaw 与 cyclePath.premiseRaw 同源');
+  assert(cyc.capacityKind === 'FURNACE_PER_HOUR', `携带权威口径类型 capacityKind(实际 ${cyc.capacityKind})`);
+  assert(cyc.condition && cyc.condition.glassType === '白玻' && cyc.condition.thicknessMm === 5
+    && cyc.condition.loadingRatio === 0.65,
+  `前提被解析成结构化 condition(实际 ${JSON.stringify(cyc.condition && { g: cyc.condition.glassType, t: cyc.condition.thicknessMm, l: cyc.condition.loadingRatio })})`);
+  // 备选口径(Low-E 15-20)不能丢
+  const alt = Array.isArray(cyc.alternatives)
+    ? cyc.alternatives.find((a) => a && a.condition && a.condition.glassType === 'Low-E')
+    : null;
+  assert(!!alt && !!alt.perHour && alt.perHour.min === 15 && alt.perHour.max === 20,
+    '备选口径(Low-E 15~20 炉/h)随结果返回,不再只剩主口径裸数字');
+  assert(Array.isArray(cyc.warnings), 'warnings 数组随结果返回(无警告时为空数组而不是 undefined)');
+  // 中空线(秒/周期)同样带前提
+  const ig = capacityPerHour('中空线', { loadingRatio: LOADING, areaPerCycleM2: 2 * 0.9 * 0.6 });
+  assert(ig.cyclePath.premiseRaw === '双中空900×600,热熔胶',
+    `中空线节拍路径携带 premiseRaw(实际 ${JSON.stringify(ig.cyclePath.premiseRaw)})`);
+  assert(ig.cyclePath.capacityKind === 'SECONDS_PER_CYCLE', `中空线 capacityKind=SECONDS_PER_CYCLE(实际 ${ig.cyclePath.capacityKind})`);
+  assert(ig.cyclePath.basis.includes('双中空900×600'), `节拍路径 basis 写出前提:${ig.cyclePath.basis}`);
+  // 缺 premiseRaw 必须红:携带判据 + 变异体(真实结果副本删掉/清空 premiseRaw)
+  const carriesPremise = (p) => typeof p === 'object' && p !== null
+    && typeof p.premiseRaw === 'string' && p.premiseRaw.length > 0;
+  assert(carriesPremise(cyc) && carriesPremise(ig.cyclePath), '携带判据对真实结果成立');
+  const mutMissing = { ...cyc };
+  delete mutMissing.premiseRaw;
+  assert(!carriesPremise(mutMissing), '变异体(删掉 premiseRaw)不满足携带判据 → 新判据必红');
+  const mutEmpty = { ...cyc, premiseRaw: '' };
+  assert(!carriesPremise(mutEmpty), '变异体(前提为空串)同样不满足 → 不许用空串冒充有前提');
+  // 源码层面:capacity.js 必须委托 equipment-profile.parseCapacity,且不再自带数字/单位正则
+  const capSrc = read('src/simulation/capacity.js');
+  assert(/from '\.\.\/twin\/equipment-profile\.js'/.test(capSrc), 'capacity.js 从 ../twin/equipment-profile.js 导入');
+  assert(/import\s*\{[^}]*\bparseCapacity\b[^}]*\}\s*from\s*'\.\.\/twin\/equipment-profile\.js'/.test(capSrc),
+    'capacity.js 导入的是权威 parseCapacity(不是只导入常量)');
+  assert(/parseCapacity\(rec\)/.test(capSrc), 'capacityPerHour 真的调用 parseCapacity(rec)');
+  // "不得出现某写法"必须先剥注释(否则本文件注释里的历史说明会假命中)
+  const code = capSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  assert(!/\.match\(\/\\d/.test(code), '源码(去注释)不再自带"数字提取"正则(.match(/\\d…))');
+  assert(!/炉\\\/小时|秒\\\/炉|平方米\\\/小时/.test(code), '源码(去注释)不再自带"单位识别"正则(炉/小时、秒/炉、平方米/小时)');
+  // 反向自证:旧实现片段必须被同一判据命中(判据有分辨力,不是恒假)
+  const oldNumeric = "const nums = String(capacityValue).match(/\\d+(?:\\.\\d+)?/g);";
+  const oldUnit = "if (/秒\\/炉|秒\\/周期|秒/.test(u)) return 'secondsPerCycle';";
+  assert(/\.match\(\/\\d/.test(oldNumeric), '变异体(旧数字提取片段)被同一判据命中 → 判据有分辨力');
+  assert(/炉\\\/小时|秒\\\/炉|平方米\\\/小时/.test(oldUnit), '变异体(旧单位正则片段)被同一判据命中 → 判据有分辨力');
+}
+
+// ---------------------------------------------------------------------------
 log.unshift('[test-capacity-wired] U-20 产能/能耗核算接线守卫');
 console.log(log.join('\n'));
 console.log(`\n通过 ${ok} · 失败 ${fail}`);

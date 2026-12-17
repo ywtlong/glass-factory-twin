@@ -13,6 +13,8 @@ import {
   createProfile,
   listProfiles,
   parseCapacity,
+  parseCapacityRanges,
+  classifyCapacityUnit,
   parseCondition,
   cycleSeconds,
   powerKw,
@@ -100,6 +102,19 @@ ok(capPV.warnings.some((w) => w.code === 'PREMISE_AMBIGUOUS'), '多值缺前提�
 eq(parseCondition('白玻5mm,65%装载').loadingRatio, 0.65, 'parseCondition 解析装载率');
 eq(parseCapacity({ capacityValue: '1', capacityUnit: '件/天' }).kind, CAPACITY_KINDS.UNKNOWN, '未知单位不瞎套换算');
 
+// SHEETS_PER_HOUR（片/小时，数据集口径表列明的单位）+ 委托给 capacity.js 的原语（F-27）
+const capSheets = parseCapacity({ capacityValue: '120', capacityUnit: '片/小时(白玻5mm)' });
+eq(capSheets.kind, CAPACITY_KINDS.SHEETS_PER_HOUR, '片/小时 归为 SHEETS_PER_HOUR（不再落 UNKNOWN）');
+eq(capSheets.primary.sheetsPerHour.min, 120, '片/小时 主口径数值 120');
+eq(capSheets.premiseRaw, '白玻5mm', '片/小时 记录保留前提原文');
+eq(classifyCapacityUnit('炉/小时(白玻5mm,65%装载);15-20(Low-E5mm)'), CAPACITY_KINDS.FURNACE_PER_HOUR, 'classifyCapacityUnit 只判单位头（分号备选段不干扰）');
+eq(classifyCapacityUnit('片/小时'), CAPACITY_KINDS.SHEETS_PER_HOUR, 'classifyCapacityUnit 识别片/小时');
+eq(classifyCapacityUnit(''), CAPACITY_KINDS.UNKNOWN, '空单位 → UNKNOWN（不猜）');
+const ranges = parseCapacityRanges('1640;1500');
+eq(ranges.length, 2, 'parseCapacityRanges 切出两个顶层数值段');
+eq([ranges[0].range.min, ranges[1].range.min], [1640, 1500], 'parseCapacityRanges 逐段区间不改写原值');
+eq(parseCapacityRanges(null).length + parseCapacityRanges('').length, 0, '空值 → 空数组（不抛错）');
+
 // ---------- 3. 换算基数常量必须具名且可覆盖 ----------
 eq(DEFAULT_POWER_FACTOR, 0.8, '功率因数默认 0.8 写成具名常量');
 eq([DEFAULT_TYPICAL_SHEET_LENGTH_MM, DEFAULT_TYPICAL_SHEET_WIDTH_MM], [3660, 2440], '典型原片尺寸 3660×2440 具名常量');
@@ -158,6 +173,14 @@ eq(cRC350.available, false, 'RC350 未给产能 → 不可换算');
 eq(cRC350.value, null, 'RC350 节拍为 null（不填默认值）');
 eq(cRC350.reason, PROFILE_REASONS.NO_VENDOR_CAPACITY, 'RC350 原因是 NO_VENDOR_CAPACITY');
 eq(cycleSeconds('NOPE').reason, PROFILE_REASONS.PROFILE_NOT_FOUND, '未知设备节拍返回 PROFILE_NOT_FOUND');
+
+// 片/小时（SHEETS_PER_HOUR，F-27 收编）：120 片/h → 30 s/片，前提随 assumption 走
+const sheetsProfile = { id: 'SYN-SHEETS', provenance: p2436.provenance, confidence: 'high', capacity: capSheets, size: { maxLengthMm: 2440, maxWidthMm: 1830 } };
+const cSheets = cycleSeconds(sheetsProfile);
+eq(cSheets.available, true, '片/小时 记录可换算节拍');
+near(cSheets.value, 30, 0.05, '片/小时 120 片/h → 节拍 30 s/片');
+eq(cSheets.unit, 's/片', '片/小时 节拍单位 s/片');
+ok(cSheets.assumption.includes('白玻') && cSheets.assumption.includes('5 mm 厚'), '片/小时 节拍 assumption 写明前提（白玻、5 mm 厚）');
 
 // 口径不一致只警告不外推
 const cMismatch = cycleSeconds('EQ-LG-A2436', { loadingRatio: 1, thicknessMm: 6 });

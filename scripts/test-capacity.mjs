@@ -9,6 +9,8 @@ import {
 } from '../src/simulation/capacity.js';
 import { median } from '../src/simulation/energy-model.js';
 import { SIM } from '../src/config/simulation-config.js';
+import { VENDOR_PARAMS } from '../src/config/vendor-params.generated.js';
+import { CAPACITY_KINDS, classifyCapacityUnit, parseCapacity } from '../src/twin/equipment-profile.js';
 
 let pass = 0;
 let fail = 0;
@@ -194,6 +196,42 @@ console.log('⑦ 变异体反向自证:原实现必绿,变异体必红');
   const m4 = (cat) => (ENERGY_PER_M2[cat] ? ENERGY_PER_M2[cat].mid : 3.0);
   ok(energyPerM2ByCategory('喷砂').value === null && m4('喷砂') === 3.0,
     'M4 未登记工序填 3.0:变异体得 3.0,真实现得 null → ④ 段"value=null"断言必抓');
+}
+
+// ── ⑧ F-27 口径委托:兼容导出仍等价 + 单位分类来自权威 kind ──────────────────
+console.log('⑧ F-27 委托 equipment-profile:兼容导出等价、单位分类改读权威 kind');
+{
+  // 原 ⑥ 段 4 条 parseCapacityValue/parseCapacityUnit 断言原样保留(等价对照)。本段补两侧交叉核对:
+  const records = VENDOR_PARAMS.equipment;
+  const withUnit = records.filter((r) => typeof r.capacityUnit === 'string' && r.capacityUnit.trim() !== '');
+  ok(withUnit.length > 0, `样本非空:带 capacityUnit 的厂商记录 ${withUnit.length} 条`);
+  const KIND_TO_UNIT = {
+    [CAPACITY_KINDS.FURNACE_PER_HOUR]: 'cyclesPerHour',
+    [CAPACITY_KINDS.SECONDS_PER_CYCLE]: 'secondsPerCycle',
+    [CAPACITY_KINDS.AREA_PER_HOUR]: 'm2PerHour',
+    [CAPACITY_KINDS.SHEETS_PER_HOUR]: 'sheetsPerHour',
+    [CAPACITY_KINDS.UNKNOWN]: null,
+  };
+  const unitMismatch = withUnit.filter((r) => parseCapacityUnit(r.capacityUnit) !== KIND_TO_UNIT[parseCapacity(r).kind]);
+  ok(unitMismatch.length === 0,
+    `全部 ${withUnit.length} 条记录的 parseCapacityUnit 结果 = 权威 kind 映射(不等 ${unitMismatch.length} 条:${unitMismatch.map((r) => r.equipmentId).join(',') || '无'})`);
+  const withValue = records.filter((r) => r.capacityValue !== undefined && r.capacityValue !== null && String(r.capacityValue).trim() !== '');
+  const badSelect = withValue.filter((r) => (parseCapacityValue(r.capacityValue) !== null) !== (parseCapacity(r).primary !== null));
+  ok(badSelect.length === 0, `选择口径等价:${withValue.length} 条记录的"旧数值可用性" = "权威 primary 可用性"(不等 ${badSelect.length} 条)`);
+  // 数值包络兼容:旧聚合包络必须覆盖权威主口径区间(等价对照,不要求逐值相等——多值聚合本就是兼容语义)
+  const primaryRows = withValue
+    .map((r) => ({ legacy: parseCapacityValue(r.capacityValue), parsed: parseCapacity(r) }))
+    .filter((x) => x.parsed.primary !== null);
+  ok(primaryRows.length > 0, `有权威主口径的记录 ${primaryRows.length} 条(非空)`);
+  const notCover = primaryRows.filter((x) => !(x.legacy.min <= x.parsed.primary.range.min && x.legacy.max >= x.parsed.primary.range.max));
+  ok(notCover.length === 0, `兼容包络覆盖主口径区间(不漏 ${notCover.length} 条)`);
+  // 片/小时旧行为保留:单位识别仍返回 sheetsPerHour(现经权威 kind=SHEETS_PER_HOUR)
+  ok(parseCapacityUnit('片/小时(白玻5mm)') === 'sheetsPerHour', '片/小时 仍识别为 sheetsPerHour(经权威 SHEETS_PER_HOUR)');
+  ok(classifyCapacityUnit('件/天') === CAPACITY_KINDS.UNKNOWN && parseCapacityUnit('件/天') === null, '未知单位仍 → null(不猜)');
+  // capacityPerHour 结果携带前提(与 test-capacity-wired ⑨ 同源的两侧核对)
+  const r = capacityPerHour('钢化', { loadingRatio: 0.65, glassAreaM2: SHEET, equipmentId: A2436, powerKw: 320, kwhPerM2: 2.65 });
+  ok(r.cyclePath.premiseRaw === '白玻5mm,65%装载', `capacityPerHour 携带 premiseRaw:${JSON.stringify(r.cyclePath.premiseRaw)}`);
+  ok(r.premiseRaw === r.cyclePath.premiseRaw, '顶层 premiseRaw 与 cyclePath 同源');
 }
 
 console.log(`\n通过 ${pass} / 失败 ${fail}`);

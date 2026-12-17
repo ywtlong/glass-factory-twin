@@ -1862,3 +1862,25 @@ instances **9230 → 9242**（+12 = 吸盘 6 + 唇口 6）、唯一几何 2005 �
 - 「恢复了多少投影件」用**投影加权实例数**（`imCastInstances`）而不是 IM 条数：拆桶会让 IM 条数上涨，条数不表示覆盖的实例量。
 - 预置判据与对照构建必须写明白：同一轮里 F-23 会增加约 +103 drawCalls，若拿「改前构建」当 F-26 的对照，会把 F-23 的真实度成本算进 F-26 的回收额；两个口径分开记（−260 vs F-23 后 / −157 vs 改前）。
 
+## §55 产能口径前提随值同行（F-27，2026-12-17 11:40 轮）
+
+> 本节的"参数"是**数据口径的唯一事实源**：厂商产能的「原始记录 → 可用产能」解析只允许有一处实现（`src/twin/equipment-profile.js#parseCapacity`），下游 `src/simulation/capacity.js` 只做「按品类汇总 / 瓶颈排序」。前提（玻璃品种、厚度、装载率、片型…）必须随数值一起返回，不得只剩裸区间。
+
+| 参数 | 真实口径（应有的行为） | 改前实测 | 改后实测 | 判定 |
+| --- | --- | --- | --- | --- |
+| 产能数值/单位解析 | 唯一实现：`parseCapacity`（kind / primary / premiseRaw / condition / alternatives / warnings） | `capacity.js` 另写数字正则 + 单位正则，括号前提整段丢失（`22-24 炉/小时(白玻5mm,65%装载)` 只剩 `{min:22,max:24}`） | `capacity.js` 导入 `parseCapacity` / `parseCapacityRanges` / `classifyCapacityUnit`；源码（去注释）零自写数字/单位正则 | 符合 |
+| `cyclePath` 携带的口径 | `premiseRaw`、`condition`、`alternatives`、`warnings`、`capacityKind` 与数值同返 | 无前提字段；备选口径（Low-E 15~20）丢失 | `cyclePath.premiseRaw='白玻5mm,65%装载'`；`alternatives` 含 Low-E 15~20；顶层 `premiseRaw` 同源；节拍 `basis` 写出前提 | 符合 |
+| `capacityPerHour` 单位判定 | 读权威 `kind`（`FURNACE_PER_HOUR` / `SECONDS_PER_CYCLE` / `AREA_PER_HOUR` / `SHEETS_PER_HOUR`） | 自写正则识别 4 类，其中 `片/小时` 未被权威 `CAPACITY_KINDS` 收编 | `CAPACITY_KINDS.SHEETS_PER_HOUR` 收编，`cycleSeconds` 同步（120 片/h → 30 s/片） | 符合 |
+| 多值记录 `1640;1500` | 权威只采用主口径 `1640`，第二值 `1500` 标 `PREMISE_AMBIGUOUS` 不采用 | `capacity.js` 跨值取 min/max 得 1500~1640 | `capacityPerHour` 用 `primary.range`=1640；兼容导出 `parseCapacityValue` 仍返回聚合包络（等价对照，不参与换算） | 符合 |
+
+**判据与证据链（可证伪性）**
+
+| 判据 | 载体 | 结果 |
+| --- | --- | --- |
+| capacity 侧结果必须携带 `premiseRaw`（缺/空串即红）+ 源码零自写正则 + 旧片段反向自证 | `scripts/test-capacity-wired.mjs` ⑨ 段 | **105/0**（86 → 105） |
+| 真源码变异：`cyclePath.premiseRaw` → 空串 | wired 复跑（改后存档还原，sha256 一致） | **102/3 红** → 还原后 105/0 |
+| 兼容导出等价 + 77 条记录两侧交叉核对（42 带数值 / 42 带单位，0 差） | `scripts/test-capacity.mjs` ⑧ 段 | **75/0**（66 → 75） |
+| 权威原语与新 kind（片/小时） | `scripts/test-equipment-profile.mjs` | **142/0**（129 → 142） |
+| 厂商快照引用审计 | `scripts/test-vendor-params.mjs` | 47/0 |
+| 全量回归 | `bash scripts/run-all-tests.sh` | **299/299** |
+

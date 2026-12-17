@@ -16,8 +16,16 @@
 //     实际"这一方向,但两边差出一个量级就必须报警。
 //   · 分工序单位电耗来自节能审查意见(佛山高明/三水/南海),与厂商数据集的"装机容量"是
 //     **两类证据**,不得混为一谈:前者是"运行能耗",后者是"铭牌上限"。
+//   · F-27 口径委托(2026-12-17):「原始记录 → 可用产能」的解析(单位分类 kind、主口径 primary、
+//     前提 premiseRaw/condition、备选口径 alternatives、警告 warnings)唯一事实源是
+//     src/twin/equipment-profile.js 的 parseCapacity。本模块此前自己又写了一套数字/单位正则,
+//     把括号里的前提整段丢掉("22-24 炉/小时(白玻5mm,65%装载)" 只剩 22~24)——与"跨口径永不共表"
+//     红线冲突。现在本模块只保留「按品类汇总 / 瓶颈排序」这一层,解析全部委托 equipment-profile。
 import { VENDOR_PARAMS } from '../config/vendor-params.generated.js';
 import { POWER_FACTOR, equipmentPowerKw, vendorCandidates, resolveCategory } from './energy-model.js';
+import {
+  CAPACITY_KINDS, parseCapacity, parseCapacityRanges, classifyCapacityUnit,
+} from '../twin/equipment-profile.js';
 
 /**
  * 分工序单位电耗区间(kWh/m²)—— 来源:佛山高明/三水/南海玻璃深加工项目节能审查意见
@@ -94,27 +102,41 @@ export function energyPerM2ByCategory(category, opts = {}) {
   };
 }
 
-/** 厂商产能字段解析:把 "22-24"、"15"、"1640;1500" 解析为数值范围 */
+// 本轮口径解析已全部委托 equipment-profile(F-27);这里只做"权威 kind → 本模块旧字段名"的映射。
+const UNIT_KIND_BY_CAPACITY_KIND = Object.freeze({
+  [CAPACITY_KINDS.FURNACE_PER_HOUR]: 'cyclesPerHour',
+  [CAPACITY_KINDS.SECONDS_PER_CYCLE]: 'secondsPerCycle',
+  [CAPACITY_KINDS.AREA_PER_HOUR]: 'm2PerHour',
+  [CAPACITY_KINDS.SHEETS_PER_HOUR]: 'sheetsPerHour',
+});
+
+/**
+ * 厂商产能数值解析(兼容导出):返回数值包络 {min,max,mid,raw}。
+ * 委托 equipment-profile 的 parseCapacityRanges(与 parseCapacity 同一套数值段解析),
+ * 本模块不再自带数字正则。⚠ 跨段聚合只用于兼容旧调用方;产能换算(capacityPerHour)
+ * 只用权威 parseCapacity 的 primary(带前提),不得拿本函数的聚合包络做跨口径比较。
+ */
 export function parseCapacityValue(capacityValue) {
   if (capacityValue == null) return null;
-  const nums = String(capacityValue).match(/\d+(?:\.\d+)?/g);
-  if (!nums || nums.length === 0) return null;
-  const vals = nums.map(Number).filter((n) => Number.isFinite(n) && n > 0);
-  if (vals.length === 0) return null;
-  return { min: Math.min(...vals), max: Math.max(...vals), mid: (Math.min(...vals) + Math.max(...vals)) / 2, raw: capacityValue };
+  const segs = parseCapacityRanges(capacityValue);
+  if (segs.length === 0) return null;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const seg of segs) {
+    if (seg.range.min < min) min = seg.range.min;
+    if (seg.range.max > max) max = seg.range.max;
+  }
+  return { min, max, mid: (min + max) / 2, raw: capacityValue };
 }
 
 /**
  * 把厂商 capacity_unit 归一化为"周期/小时"或"m²/h"。
+ * 委托 equipment-profile 的 classifyCapacityUnit(同一套 CAPACITY_KINDS 分类),本模块不再自写单位正则。
  * 单位**不互换**(数据集 README §2):秒/炉 → 3600/秒 = 炉/h;炉/h → 原值;m²/h → 直接给面积。
  */
 export function parseCapacityUnit(capacityUnit) {
-  const u = String(capacityUnit || '');
-  if (/平方米\/小时|m²\/h|m2\/h/.test(u)) return 'm2PerHour';
-  if (/秒\/炉|秒\/周期|秒/.test(u)) return 'secondsPerCycle';
-  if (/炉\/小时|炉次\/小时|炉\/h/.test(u)) return 'cyclesPerHour';
-  if (/片\/小时/.test(u)) return 'sheetsPerHour';
-  return null;
+  if (capacityUnit == null) return null;
+  return UNIT_KIND_BY_CAPACITY_KIND[classifyCapacityUnit(String(capacityUnit))] || null;
 }
 
 /**
@@ -134,6 +156,9 @@ export function parseCapacityUnit(capacityUnit) {
  * @param {number} [opts.tolerance]    一致性容差(比值带 [1/tol, tol],默认 1.5)
  * @param {number} [opts.powerFactor]  功率因数假设(仅 kVA→kW 用)
  * @param {Array}  [opts.records]      记录源(测试注入)
+ *
+ * 返回的 cyclePath 携带权威口径(F-27):capacityKind(口径类型)、premiseRaw(厂商前提原文)、
+ *   condition(结构化前提)、alternatives(备选口径,如 Low-E)、warnings;顶层 premiseRaw 与之同源。
  */
 export function capacityPerHour(category, opts = {}) {
   const {
@@ -178,7 +203,8 @@ export function capacityPerHour(category, opts = {}) {
   const pool = vc.pool;
   let rec = null;
   if (equipmentId) rec = pool.find((r) => r.equipmentId === equipmentId) || null;
-  if (!rec) rec = pool.find((r) => parseCapacityValue(r.capacityValue)) || null; // 默认:产能字段最全的一条
+  // 默认:产能口径经权威 parseCapacity 可解析(单位已识别且主口径有数值)的一条
+  if (!rec) rec = pool.find((r) => parseCapacity(r).primary !== null) || null;
   if (!rec && eq.candidates.length > 0) rec = pool.find((r) => r.equipmentId === eq.candidates[0].equipmentId) || null;
 
   let bed = bedAreaM2;
@@ -202,22 +228,35 @@ export function capacityPerHour(category, opts = {}) {
       usable: true,
     };
 
-  // ④ 路径 B:节拍 → 产能
-  const cap = rec ? parseCapacityValue(rec.capacityValue) : null;
-  const unitKind = rec ? parseCapacityUnit(rec.capacityUnit) : null;
+  // ④ 路径 B:节拍 → 产能(口径解析全部委托 equipment-profile.parseCapacity,本模块不复写解析)
+  const parsed = rec ? parseCapacity(rec) : null;
+  const cap = parsed && parsed.primary ? parsed.primary.range : null;
+  const unitKind = parsed ? (UNIT_KIND_BY_CAPACITY_KIND[parsed.kind] || null) : null;
+  const premiseRaw = parsed ? parsed.premiseRaw : '';
+  const condition = parsed && parsed.primary ? parsed.primary.condition : null;
   let cyclePath = {
     equipmentId: rec ? rec.equipmentId : null,
     capacityValue: rec ? rec.capacityValue ?? null : null,
     capacityUnit: rec ? rec.capacityUnit ?? null : null,
     unitKind,
+    capacityKind: parsed ? parsed.kind : null,
+    premiseRaw,
+    condition,
+    alternatives: parsed ? parsed.alternatives : [],
+    warnings: parsed ? parsed.warnings : [],
     cyclesPerH: null,
     m2PerH: null,
     sheetsPerH: null,
     basis: rec ? '厂商记录无可用产能字段' : '该工序无可比厂商记录',
     usable: false,
   };
+  if (rec && !cap && parsed.kind === CAPACITY_KINDS.UNKNOWN && rec.capacityUnit) {
+    // 有数值也有单位,但单位不在权威 CAPACITY_KINDS 内 → 明确说"单位未识别",不冒充"无产能字段"
+    cyclePath.basis = `节拍路径:capacity_unit 未识别为可换算单位(${rec.capacityUnit})`;
+  }
   if (rec && cap) {
-    const v = cycleBasis === 'min' ? cap.min : cycleBasis === 'max' ? cap.max : cap.mid;
+    const v = cycleBasis === 'min' ? cap.min : cycleBasis === 'max' ? cap.max : cap.nominal;
+    const premiseNote = premiseRaw ? `(前提:${premiseRaw})` : '';
     let cyclesPerH = null;
     let m2PerH = null;
     let sheetsPerH = null;
@@ -225,21 +264,21 @@ export function capacityPerHour(category, opts = {}) {
     if (unitKind === 'cyclesPerHour') {
       cyclesPerH = v;
       m2PerH = bed > 0 ? round(v * bed * loadingRatio, 2) : null;
-      basis = `节拍路径:${v} 炉/h × 满炉 ${bed == null ? '?' : round(bed, 3)} m² × 装载率 ${loadingRatio}`;
+      basis = `节拍路径:${v} 炉/h${premiseNote} × 满炉 ${bed == null ? '?' : round(bed, 3)} m² × 装载率 ${loadingRatio}`;
     } else if (unitKind === 'secondsPerCycle') {
       cyclesPerH = round(3600 / v, 3);
       const perCycle = areaPerCycleM2 > 0 ? areaPerCycleM2 : (bed > 0 ? bed : null);
       m2PerH = perCycle > 0 ? round(cyclesPerH * perCycle * loadingRatio, 2) : null;
-      basis = `节拍路径:${v} 秒/周期 → ${cyclesPerH} 周期/h × ${perCycle == null ? '?' : round(perCycle, 3)} m²/周期`
+      basis = `节拍路径:${v} 秒/周期${premiseNote} → ${cyclesPerH} 周期/h × ${perCycle == null ? '?' : round(perCycle, 3)} m²/周期`
         + (areaPerCycleM2 > 0 ? '' : '(周期面积按满炉面积估计,厂商未公布 → 精度受限)');
     } else if (unitKind === 'm2PerHour') {
       m2PerH = round(v * loadingRatio, 2);
       cyclesPerH = null;
-      basis = `节拍路径:厂商直接给出 ${v} m²/h × 装载率 ${loadingRatio}`;
+      basis = `节拍路径:厂商直接给出 ${v} m²/h${premiseNote} × 装载率 ${loadingRatio}`;
     } else if (unitKind === 'sheetsPerHour') {
       sheetsPerH = round(v, 2);
       m2PerH = glassAreaM2 > 0 ? round(v * glassAreaM2, 2) : null;
-      basis = `节拍路径:厂商给出 ${v} 片/h`;
+      basis = `节拍路径:厂商给出 ${v} 片/h${premiseNote}`;
     } else {
       basis = `节拍路径:capacity_unit 未识别为可换算单位(${rec.capacityUnit})`;
     }
@@ -250,6 +289,11 @@ export function capacityPerHour(category, opts = {}) {
       capacityValue: rec.capacityValue ?? null,
       capacityUnit: rec.capacityUnit ?? null,
       unitKind,
+      capacityKind: parsed.kind,
+      premiseRaw,
+      condition,
+      alternatives: parsed.alternatives || [],
+      warnings: parsed.warnings || [],
       cyclesPerH: cyclesPerH == null ? null : round(cyclesPerH, 3),
       m2PerH,
       sheetsPerH,
@@ -284,6 +328,8 @@ export function capacityPerHour(category, opts = {}) {
     glassAreaM2: glassAreaM2 == null ? null : glassAreaM2,
     energyPerM2: epm,
     wattsBasis: '装机容量 = 铭牌上限(非实测运行功率);功率路径产能据此为上限参考',
+    // 厂商节拍口径前提原文(与 cyclePath.premiseRaw 同源;'' 表示该记录无前提说明 → 不得当"通用值"横比)
+    premiseRaw: cyclePath.premiseRaw,
     powerPath,
     cyclePath,
     consistent,

@@ -35,11 +35,12 @@ export const DEFAULT_POWER_FACTOR = 0.8;
 export const DEFAULT_TYPICAL_SHEET_LENGTH_MM = 3660;
 export const DEFAULT_TYPICAL_SHEET_WIDTH_MM = 2440;
 
-// 产能口径类型。厂商资料里出现三种写法，换算规则完全不同，必须先分类再换算。
+// 产能口径类型。厂商资料里出现四种写法，换算规则完全不同，必须先分类再换算。
 export const CAPACITY_KINDS = Object.freeze({
   FURNACE_PER_HOUR: 'FURNACE_PER_HOUR', // 炉/小时、炉次/小时
   SECONDS_PER_CYCLE: 'SECONDS_PER_CYCLE', // 秒/炉、秒/周期
   AREA_PER_HOUR: 'AREA_PER_HOUR', // 平方米/小时
+  SHEETS_PER_HOUR: 'SHEETS_PER_HOUR', // 片/小时（数据集口径表列明的第三类；F-27 收编，见 capacity.js 委托）
   UNKNOWN: 'UNKNOWN',
 });
 
@@ -181,8 +182,33 @@ const classifyKind = (head) => {
   if (/^(炉|炉次)\/小时|^(炉|炉次)\/h$/i.test(text)) return CAPACITY_KINDS.FURNACE_PER_HOUR;
   if (/^秒\/(周期|炉|件|片)/.test(text)) return CAPACITY_KINDS.SECONDS_PER_CYCLE;
   if (/^(平方米|平方|㎡|m2|m²)\/小时/i.test(text)) return CAPACITY_KINDS.AREA_PER_HOUR;
+  if (/^片\/(小时|h)$/i.test(text)) return CAPACITY_KINDS.SHEETS_PER_HOUR;
   return CAPACITY_KINDS.UNKNOWN;
 };
+
+// 取单位串的首段（分号分段）并去掉括号前提，只留"单位头"。
+const splitUnitHead = (rawUnit) => (splitTopLevel(rawUnit, ';')[0] || '').replace(/[(（][\s\S]*$/, '').trim();
+
+// 只做单位分类（不看数值）：容量单位 → CAPACITY_KINDS。
+// parseCapacity 与下游 capacity.js（F-27 委托）共用这一套分类，避免"capacity 侧再写一遍单位正则"。
+export function classifyCapacityUnit(capacityUnit) {
+  const raw = typeof capacityUnit === 'string' ? capacityUnit.trim() : '';
+  if (raw === '') return CAPACITY_KINDS.UNKNOWN;
+  return classifyKind(splitUnitHead(raw));
+}
+
+// 把 capacityValue 的顶层数值段逐段解析成区间（与 parseCapacity 共用 splitTopLevel/parseRange 原语）。
+// 供只需要数值包络的旧调用方（capacity.js 的 parseCapacityValue 兼容层）委托，避免第二套数字解析。
+export function parseCapacityRanges(capacityValue) {
+  const raw = capacityValue === undefined || capacityValue === null ? '' : String(capacityValue).trim();
+  if (raw === '') return [];
+  const out = [];
+  for (const seg of splitTopLevel(raw, ';')) {
+    const range = parseRange(seg);
+    if (range !== null) out.push({ raw: seg, range });
+  }
+  return out;
+}
 
 // 把一条快照记录的 capacityValue / capacityUnit 解析成结构化口径。
 // 例：capacityValue="22-24"，capacityUnit="炉/小时(白玻5mm,65%装载);15-20(Low-E5mm)"
@@ -211,7 +237,7 @@ export function parseCapacity(record) {
   }
 
   const unitSegments = splitTopLevel(rawUnit, ';');
-  result.head = (unitSegments[0] || '').replace(/[(（][\s\S]*$/, '').trim();
+  result.head = splitUnitHead(rawUnit);
   result.kind = classifyKind(result.head);
   result.premiseRaw = extractParen(unitSegments[0] || '');
   result.valueSegments = splitTopLevel(rawValue, ';');
@@ -237,6 +263,7 @@ export function parseCapacity(record) {
   if (result.kind === CAPACITY_KINDS.FURNACE_PER_HOUR) result.primary.perHour = primaryRange;
   if (result.kind === CAPACITY_KINDS.SECONDS_PER_CYCLE) result.primary.seconds = primaryRange;
   if (result.kind === CAPACITY_KINDS.AREA_PER_HOUR) result.primary.areaPerHour = primaryRange;
+  if (result.kind === CAPACITY_KINDS.SHEETS_PER_HOUR) result.primary.sheetsPerHour = primaryRange;
 
   // 备选口径：单位里的第二段起（形如 "15-20(Low-E5mm)"），每段自带数值与前提。
   const unitAlternatives = unitSegments.slice(1);
@@ -261,6 +288,7 @@ export function parseCapacity(record) {
     if (result.kind === CAPACITY_KINDS.FURNACE_PER_HOUR) alt.perHour = range;
     if (result.kind === CAPACITY_KINDS.SECONDS_PER_CYCLE) alt.seconds = range;
     if (result.kind === CAPACITY_KINDS.AREA_PER_HOUR) alt.areaPerHour = range;
+    if (result.kind === CAPACITY_KINDS.SHEETS_PER_HOUR) alt.sheetsPerHour = range;
     result.alternatives.push(alt);
   }
 
@@ -702,6 +730,32 @@ export function cycleSeconds(profileOrId, opts = {}) {
       assumptionCodes: ['AREA_PER_HOUR'],
       warnings,
       formula: '单片面积 × 3600 / ㎡每小时',
+      message: null,
+    });
+  }
+
+  if (cap.kind === CAPACITY_KINDS.SHEETS_PER_HOUR) {
+    const sheets = cap.primary.sheetsPerHour;
+    const nom = round(3600 / sheets.nominal, 1);
+    const min = round(3600 / sheets.max, 1);
+    const max = round(3600 / sheets.min, 1);
+    return cycleResult(profile, {
+      available: true,
+      value: nom,
+      unit: 's/片',
+      valueRange: { min, max },
+      perCycleS: { min, nominal: nom, max },
+      sheetsPerCycle: 1,
+      capacityPerHour: sheets,
+      condition,
+      alternatives: cap.alternatives,
+      assumption: [
+        `厂商直接给出 ${sheets.min === sheets.max ? sheets.min : `${sheets.min}–${sheets.max}`} 片/h（${conditionText || '前提厂商未说明'}）`,
+        '换算：秒/片 = 3600 ÷ 片每小时',
+      ].join('；'),
+      assumptionCodes: ['SHEETS_PER_HOUR'],
+      warnings,
+      formula: '3600 / 片每小时',
       message: null,
     });
   }
