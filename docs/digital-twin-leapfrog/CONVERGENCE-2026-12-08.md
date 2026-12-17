@@ -84,3 +84,10 @@ A 8 / A- 13 / B+ 6 / B 2，**无 C/D**。大幅路径（glTF / 3DGS / 照片贴�
 - DT-308 的 `replay.js` 产品侧零消费是**事实**，不是本轮遗漏；接线需要真实班次数据才有意义。
 - 油污贴面仍是无 alpha 渐变的纯色椭圆；`concrete_floor` / `aluminum` / `glass_coated` 三槽仍零消费。
 - M2 独立红队已连续多轮建议未派 —— 维护态下不再强制派发，如实登记。
+
+## 附：后续更新（2026-12-17 第 7～8 轮）—— 第五节中 PBR 槽「零消费」状态已部分变化
+
+> 原文不改写（第五节记的是 2026-12-08 时点事实）。此处仅追加后续状态。
+
+- **第 7 轮（2026-12-17 12:15）**：`glass_coated` 接入 `src/factory/equipment/edge-defilm.js`（Low-E 除膜机玻璃工件）；`aluminum` 接入 `src/factory/equipment/butyl-coater.js` 与 `src/factory/equipment/frame-bender.js`（待涂铝间隔框 / 进料铝条与成型铝框）。两槽不再零消费；**仅 `concrete_floor` 仍零消费**（现有环氧地坪带程序化纹理 + bumpMap + 环境反射，接入会降级，保留原判）。油污贴面的「无 alpha 渐变的纯色椭圆」状态未变。
+- **第 8 轮（2026-12-17 12:20）**：`scripts/test-pbr-slots-consumption.mjs` 新增 ⑥ **全表审计**（59/0）—— 12 槽逐一归属台账：消费槽 = `glass_coated` / `aluminum` / `oil_stain`（消费文件清单精确相等），其余 9 槽为白名单 + 零消费理由（缺理由 / 新增未登记消费 / 消费槽丢失均判红）。真机探针 `scripts/probe-pbr-slots.mjs` 14/0。详见 `docs/authenticity-params.md` §57。

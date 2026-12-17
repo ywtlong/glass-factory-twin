@@ -1,4 +1,5 @@
-// PBR 材质槽产品侧消费守卫（2026-12-17 第 7 轮 · glass_coated / aluminum 接入）
+// PBR 材质槽产品侧消费守卫（2026-12-17 第 7 轮 · glass_coated / aluminum 接入；
+//   第 8 轮补 ⑥ 全表审计：12 槽逐一归属 = 消费文件清单 或 零消费理由白名单）
 // ---------------------------------------------------------------------------
 // 背景（纪律 E：有模块无消费 = 缺陷）：
 //   src/core/pbr-materials.js 的 12 个材质槽里，此前产品侧只有 floor-stains.js 消费
@@ -33,7 +34,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import * as THREE from 'three';
-import { createMaterialDescriptor } from '../src/core/pbr-materials.js';
+import { createMaterialDescriptor, MATERIAL_SLOTS } from '../src/core/pbr-materials.js';
 import { createThreeMaterial } from '../src/core/pbr-three-bridge.js';
 import { createGlassRefractionToggle } from '../src/fx/glass-refraction.js';
 
@@ -232,6 +233,118 @@ ok('空源码喂 verdict 必判红（非恒空判据）',
     const got = verdict(t, 'export const x = 1;\n');
     return got.includes('B1') && got.includes('B2');
   }));
+
+// ── ⑥ 全表审计：12 槽逐一有归属（消费文件清单 或 零消费理由） ───────────────
+// (2026-12-17 第 8 轮) 第 7 轮只钉了 glass_coated / aluminum 两槽的落地；本节把
+// 「12 槽每一个都必须在台账里出现一次」变成可判红的不变量：
+//   · 消费槽 → 文件清单精确相等（多一处/少一处都判红）；
+//   · 零消费槽 → 必须有非空理由（白名单显式列出，不允许悄悄多出第 4 个消费槽）；
+//   · 扫描源码剥注释、槽名不在 MATERIAL_SLOTS 内的调用按「未知槽」判红。
+// 判据的 oracle 是 src/core/pbr-materials.js 的 MATERIAL_SLOTS（不手抄 12 个名字）。
+console.log('\n⑥ 全表审计（12 槽消费台账）');
+const CALL_RE = /createThreeMaterial\(\s*'([a-z_]+)'\s*\)/g;
+function scanConsumption(fileSources) {
+  // fileSources: [[relPath, src], ...] → { map: Map<slot, string[]>, unknown: string[] }
+  const acc = new Map();
+  const unknown = [];
+  for (const [rel, src] of fileSources) {
+    const code = stripComments(src);
+    CALL_RE.lastIndex = 0;
+    let m;
+    while ((m = CALL_RE.exec(code)) !== null) {
+      const slot = m[1];
+      if (!MATERIAL_SLOTS.includes(slot)) { unknown.push(`${rel}:${slot}`); continue; }
+      if (!acc.has(slot)) acc.set(slot, []);
+      if (!acc.get(slot).includes(rel)) acc.get(slot).push(rel);
+    }
+  }
+  for (const v of acc.values()) v.sort();
+  return { map: acc, unknown };
+}
+// 消费台账（2026-12-17 第 7 轮落地后的事实；改这里＝改口径，须同步文档与 BACKLOG）
+const EXPECT_CONSUMED = {
+  glass_coated: ['src/factory/equipment/edge-defilm.js'],
+  aluminum: ['src/factory/equipment/butyl-coater.js', 'src/factory/equipment/frame-bender.js'],
+  oil_stain: ['src/factory/floor-stains.js'],
+};
+// 零消费槽白名单：每一个都必须写明「为什么还不接」——不是「暂时没有」，是具体原因
+const ZERO_CONSUMED_REASONS = {
+  glass: '产品侧玻璃走 factory/materials.js#glassMaterial（含程序化法线纹理 + 透射档位台账），整槽替换需跨层口径统一，未立项',
+  stainless_steel: '现由 factory/materials.js#brushedMetal 消费（程序化拉丝纹理作 roughnessMap + bumpMap），接入会丢纹理',
+  rubber: '现由 factory/materials.js#rubberMaterial 消费（带程序化纹理与逐设备参数覆盖），替换会降级',
+  concrete_floor: '现有环氧地坪已带程序化纹理 + bumpMap + 环境反射，接入会降级（CONVERGENCE 记录保留意见）',
+  signage: '标识/警示牌现有实现不在 PBR 槽体系内，未接线',
+  paint_body: '设备喷漆外罩现走 factory/materials.js#paintedMetal（逐设备配色覆盖），整槽替换需改全部设备配色入口',
+  status_lamp: '可变槽（MUTABLE_SLOTS），现由设备级状态灯 emissive 逻辑维护，接线需改 device-fault 链路',
+  fault_glow: '可变槽（MUTABLE_SLOTS），现由设备级故障发光逻辑维护，接线需改 device-fault 链路',
+  screen: '可变槽（MUTABLE_SLOTS），数显屏现由设备级 canvas 动态贴图维护，接线需改数显屏链路',
+};
+const allSrcFiles = walkSrc(path.join(ROOT, 'src')).map((p) => [path.relative(ROOT, p).replace(/\\/g, '/'), readFileSync(p, 'utf8')]);
+const scan = scanConsumption(allSrcFiles);
+const shippedFiles = allSrcFiles.filter(([, s]) => /createThreeMaterial\(/.test(stripComments(s))).map(([f]) => f);
+ok('扫描到产品侧确实有 createThreeMaterial 调用（非空集合）', shippedFiles.length >= 3, `${shippedFiles.length} 个文件`);
+ok('MATERIAL_SLOTS 恰 12 槽（oracle 非空）', MATERIAL_SLOTS.length === 12, `实际 ${MATERIAL_SLOTS.length}`);
+const consumedSlots = [...scan.map.keys()].sort();
+const expectConsumedSlots = Object.keys(EXPECT_CONSUMED).sort();
+ok('消费槽全集 === 台账（多/少一槽都判红）',
+  JSON.stringify(consumedSlots) === JSON.stringify(expectConsumedSlots),
+  `实际 [${consumedSlots.join(',')}] 期望 [${expectConsumedSlots.join(',')}]`);
+for (const [slot, files] of Object.entries(EXPECT_CONSUMED)) {
+  const got = scan.map.get(slot) || [];
+  ok(`消费槽 ${slot} 文件清单精确相等`, JSON.stringify(got) === JSON.stringify([...files].sort()),
+    `实际 [${got.join(',')}] 期望 [${[...files].sort().join(',')}]`);
+}
+const zeroSlots = MATERIAL_SLOTS.filter((s) => !scan.map.has(s)).sort();
+const expectZero = Object.keys(ZERO_CONSUMED_REASONS).sort();
+ok('零消费槽全集 === 白名单（9 槽）', JSON.stringify(zeroSlots) === JSON.stringify(expectZero),
+  `实际 [${zeroSlots.join(',')}]`);
+ok('台账完整划分 12 槽（消费 ∪ 零消费 = 全集且不交）',
+  zeroSlots.length + consumedSlots.length === MATERIAL_SLOTS.length
+  && zeroSlots.every((s) => !consumedSlots.includes(s))
+  && MATERIAL_SLOTS.every((s) => zeroSlots.includes(s) || consumedSlots.includes(s)));
+ok('每个零消费槽都有具体理由（非空 ≥ 12 字）',
+  Object.values(ZERO_CONSUMED_REASONS).every((r) => typeof r === 'string' && r.length >= 12));
+ok('concrete_floor 理由写明「接入会降级」', /降级/.test(ZERO_CONSUMED_REASONS.concrete_floor || ''));
+ok('产品源码无未知槽名的 createThreeMaterial 调用', scan.unknown.length === 0, scan.unknown.join(','));
+
+// 变异体（内存，改扫描输入不改盘）：台账判据必须能抓到「少接 / 换槽 / 新增未登记消费」
+const AUDIT_MUTANTS = [
+  {
+    id: 'A1', name: 'edge-defilm 的 glass_coated 改回不调用（消费槽丢失）',
+    file: 'src/factory/equipment/edge-defilm.js',
+    from: "glass: createThreeMaterial('glass_coated'),",
+    to: 'glass: null,',
+  },
+  {
+    id: 'A2', name: 'floor-stains 的 oil_stain 换成 glass（消费集合漂移）',
+    file: 'src/factory/floor-stains.js',
+    from: "const material = createThreeMaterial('oil_stain');",
+    to: "const material = createThreeMaterial('glass');",
+  },
+  {
+    id: 'A3', name: 'butyl-coater 额外消费 concrete_floor（白名单外新增消费）',
+    file: 'src/factory/equipment/butyl-coater.js',
+    from: "alu: createThreeMaterial('aluminum'),",
+    to: "alu: createThreeMaterial('aluminum'),\n    _floor: createThreeMaterial('concrete_floor'),",
+  },
+];
+const auditKilled = [];
+for (const m of AUDIT_MUTANTS) {
+  const f = allSrcFiles.find(([p]) => p === m.file);
+  ok(`${m.id} 变异靶点存在`, !!f && f[1].includes(m.from));
+  if (!f || !f[1].includes(m.from)) continue;
+  const mutated = allSrcFiles.map(([p, s]) => (p === m.file ? [p, s.replace(m.from, m.to)] : [p, s]));
+  const got = scanConsumption(mutated);
+  const gotSlots = [...got.map.keys()].sort();
+  const detected = JSON.stringify(gotSlots) !== JSON.stringify(expectConsumedSlots)
+    || Object.entries(EXPECT_CONSUMED).some(([slot, files]) => JSON.stringify(got.map.get(slot) || []) !== JSON.stringify([...files].sort()));
+  ok(`${m.id} 被全表审计判红（${m.name}）`, detected, `变异后消费槽 [${gotSlots.join(',')}]`);
+  if (detected) auditKilled.push(m.id);
+}
+ok('全表审计变异体全部被杀且归因互异', new Set(auditKilled).size === AUDIT_MUTANTS.length && auditKilled.length === AUDIT_MUTANTS.length,
+  `${auditKilled.length}/${AUDIT_MUTANTS.length}`);
+ok('恒空反证：扫描空文件集 → 消费槽为空、与台账不等（判据非恒真）',
+  scanConsumption([]).map.size === 0 && JSON.stringify([...scanConsumption([]).map.keys()]) !== JSON.stringify(expectConsumedSlots));
 
 console.log(`\n[test-pbr-slots-consumption] 通过 ${pass} · 失败 ${failures.length}`);
 if (failures.length) { console.log('失败项: ' + failures.join(' / ')); process.exit(1); }

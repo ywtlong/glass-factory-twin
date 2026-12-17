@@ -341,6 +341,7 @@ WBS 验收句是「三档加载、joint 一致、落地正确」。**已落地�
 | 日期 | 项 | 说明 |
 |---|---|---|
 | 2026-12-08 | DT-208「油污」 | WBS 验收句「玻璃/金属/橡胶/地面/油污/标识」中的「油污」此前产品侧零消费；本轮补 `src/core/pbr-three-bridge.js`（描述符→three 材质映射）+ `src/factory/floor-stains.js`（1 个 InstancedMesh / 5 实例，锚在设备占地外侧）+ `src/stain-boot.js`（旁路入口）。守卫 `scripts/test-pbr-consumption.mjs` 48/0 + 变异体 6/6；真机取证 27/0（真射线）+ 17/0（逐实例像素）。仍零消费：`concrete_floor`（现有地坪更精细，接入会降级）/ `aluminum` / `glass_coated`。 |
+| 2026-12-17 | DT-208「玻璃/金属」 | 第 7 轮接入 `glass_coated`（`edge-defilm.js`）+ `aluminum`（`butyl-coater.js` / `frame-bender.js`）；真机 `probe-pbr-slots.mjs` 14/0（改前基线 2/7）；守卫 `test-pbr-slots-consumption.mjs` 第 8 轮补 12 槽全表审计（消费槽 3 / 零消费白名单 9 含理由）**59/0**。**仅 `concrete_floor` 仍零消费**（接入会降级，保留）。 |
 
 ## 收敛判定（2026-12-08）
 

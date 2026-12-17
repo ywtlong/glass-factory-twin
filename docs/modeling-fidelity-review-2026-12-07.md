@@ -170,3 +170,11 @@ BACKLOG 第 30-31 行（2026-09-19 U-13 收官时的原文诊断）已经给出�
 - 外部资产 / 扫描 / 现场照片贴图：未提供，阻塞
 - `evidence/final-2026-12-04/FINAL-REPORT.md` 仍 **fail**（4 类阻断）
 - 5 人盲评 / 真人任务 / 真机 fps：未提供
+
+## 后续更新（2026-12-17）
+
+> 原文不改写（报告记的是 2026-12-07 时点事实）。上文「PBR 材质库产品侧零消费」（第 16 / 111~114 / 152 行）已由 2026-12-17 第 7～8 轮处理：
+
+- 第 7 轮：`glass_coated` / `aluminum` 两槽接入三台设备（`src/factory/equipment/edge-defilm.js` / `butyl-coater.js` / `frame-bender.js`）；真机探针 `scripts/probe-pbr-slots.mjs` 14/0（改前基线 2 通过 / 7 失败）。
+- 第 8 轮：`scripts/test-pbr-slots-consumption.mjs` 补 ⑥ 12 槽全表审计（消费槽 3 个：`glass_coated` / `aluminum` / `oil_stain`；其余 9 槽白名单 + 零消费理由）**59/0**。
+- 仍零消费：`concrete_floor`（现有环氧地坪带程序化纹理 + bumpMap + 环境反射，接入会降级）。详见 `docs/authenticity-params.md` §57 与 `PROGRESS.md` 2026-12-17 12:15 / 12:20 条。

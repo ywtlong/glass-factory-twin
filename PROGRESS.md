@@ -1,3 +1,11 @@
+## 2026-12-17 12:20 纪律 E 全表收口 · PBR 12 槽消费台账守卫 + 过时文档同步（USER 区 · 用户「迭代至少10轮后给出预览地址」第 8 轮）
+
+- **问题**：第 7 轮只钉了 `glass_coated` / `aluminum` 两槽的落地；12 槽中已消费 vs 零消费的边界无守卫（有人删掉一处 `createThreeMaterial` 或新增未登记消费，只有零散断言，没有全表判据）。同时三份文档仍写着「`concrete_floor` / `aluminum` / `glass_coated` 三槽仍零消费」（`CONVERGENCE-2026-12-08.md` / `STATUS.md` / `modeling-fidelity-review-2026-12-07.md`），与代码现状不符。
+- **实现（零产品源码改动，只改 1 守卫 + 3 文档）**：`scripts/test-pbr-slots-consumption.mjs` 新增 ⑥ **全表审计**（40 → **59/0**）—— ① oracle 用 `MATERIAL_SLOTS`（不手抄 12 槽名）断言恰 12 槽；② 全 `src/**` 剥注释扫描 `createThreeMaterial('slot')`：消费槽全集 === 台账（`glass_coated` → `edge-defilm.js`；`aluminum` → `butyl-coater.js` + `frame-bender.js`；`oil_stain` → `floor-stains.js`），每槽文件清单精确相等；③ 其余 9 槽白名单 + 零消费理由（非空 ≥12 字，`concrete_floor` 须写明「降级」），消费 ∪ 零消费 = 12 且不交；④ 未知槽名调用判红、扫描非空集合前置断言；⑤ 3 个内存变异体（删调用 / 换槽 / 新增未登记消费）+ 恒空反证。**真源码变异**：`floor-stains.js` 的 `oil_stain` 改 `glass` → 守卫 **53/5 红**（消费槽全集 / oil_stain 清单 / 零消费白名单 / A2 靶点 / 变异体全杀）→ 还原（sha256 `b8ec9b0b…` 一致）→ 59/0。注：A2 首版变异 `from` 命中了注释里的调用串（`replace` 只替换首处）导致未被抓 —— 改指向真实调用行后判红。
+- **文档同步（原文不改写、仅尾部追加；STATUS 表按「验收句补齐记录」追加一行）**：`CONVERGENCE-2026-12-08.md` 尾加「附：后续更新（第 7～8 轮）」—— 仅 `concrete_floor` 仍零消费；`STATUS.md` 验收句补齐记录加 2026-12-17 行（glass_coated / aluminum 已接入、59/0）；`modeling-fidelity-review-2026-12-07.md` 尾加「后续更新」。`docs/authenticity-params.md` §57 已在第 7 轮落盘。
+- **闸门**：全量 `test:all` **303/303**（守卫计数 59 含在 303 内）；零 src 改动 ⇒ 未重新 build（沿用 `index-BVKdiSco.js`）、未部署（收尾轮统一 push / 等 Pages / `test:live`）。
+- **未做（如实）**：`concrete_floor` 仍零消费（接现有地坪会降级，不接）；9 个零消费槽的理由仅登记在守卫台账与文档，未立项逐一接线。
+
 ## 2026-12-17 12:15 材质单一事实源 · PBR 材质槽产品侧接入 `glass_coated` / `aluminum`（USER 区 · 用户「迭代至少10轮后给出预览地址」第 7 轮）
 
 - **问题（纪律 E 缺陷 · 建模复核第一优先）**：`src/core/pbr-materials.js` 12 槽里有 3 槽产品侧零消费（`concrete_floor` / `aluminum` / `glass_coated`，唯一消费者是守卫）⇒ DT-208 验收句「玻璃/金属/…」并未真正达成却标完成。设备层仍各自写 `new THREE.MeshStandardMaterial({ color, metalness, roughness })` 字面量（Low-E 除膜机玻璃、丁基胶涂布机铝框、铝框折弯机铝条），同一材质语义分散在设备文件里。
