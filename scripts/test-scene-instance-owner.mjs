@@ -265,7 +265,10 @@ console.log('④ 生产侧消费断言(防止"守卫绿、产品没改")');
 {
   const src = read('../src/core/auto-instance.js');
   const body = src.slice(src.indexOf('export function instanceStaticScene'));
-  ok(/const key = `\$\{owner\.uuid\}::/.test(body), '桶 key 含来源顶层组 uuid');
+  // F-23(2026-12-17):桶 key 改为 `base::阴影位` 两段构造(base 含 owner.uuid);判据随之
+  //   换据不削弱 —— 要求 base 仍以 `${owner.uuid}::` 开头,且 key 由 base 派生。
+  ok(/const base = `\$\{owner\.uuid\}::/.test(body) && /const key = `\$\{base\}::/.test(body),
+    '桶 key 由含来源顶层组 uuid 的 base 派生');
   ok(/b\.owner\.add\(im\)/.test(body), 'IM 挂回来源顶层组(b.owner.add)');
   ok(!/^\s*scene\.add\(im\);$/m.test(body), '不再把 IM 挂到 scene 根');
   ok(/multiplyMatrices\(_inv, m\.matrixWorld\)/.test(body), '实例矩阵乘 owner.matrixWorld⁻¹(组内局部量)');

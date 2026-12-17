@@ -50,18 +50,29 @@ export function autoInstanceGroup(group, opts = {}) {
     if (!gk || !o.material) return;
     const parent = o.parent;
     if (!parent) return;
-    const key = `${parent.uuid}::${gk}::${o.material.uuid}`;
+    // F-23(2026-12-17):桶 key 追加**阴影标志两位** + 产出 IM 逐桶继承。
+    //   旧实现键不含标志、输出也不设 castShadow/receiveShadow ⇒ 被实例化的投影件
+    //   (真机实测 619 件 castShadow / 56 件 receiveShadow)换皮成 IM 后**阴影凭空消失**;
+    //   若把同父+同几何+同材质里投影/非投影件混桶,更会整体丢或整体投影。
+    //   现按 (base, 阴影标志) 分桶,IM 两标志与桶内原件一致(既有 test-auto-instance 不受影响)。
+    const base = `${parent.uuid}::${gk}::${o.material.uuid}`;
+    const sb = `${o.castShadow ? 'c' : '-'}${o.receiveShadow ? 'r' : '-'}`;
+    const key = `${base}::${sb}`;
     let b = buckets.get(key);
     if (!b) {
-      b = { parent, mat: o.material, template: o.geometry, items: [] };
+      b = { parent, mat: o.material, template: o.geometry, items: [], base, sb, cast: !!o.castShadow, receive: !!o.receiveShadow };
       buckets.set(key, b);
     }
     b.items.push(o);
   });
 
-  let instanced = 0, removed = 0;
+  let instanced = 0, removed = 0, castSrc = 0, recvSrc = 0, shadowSplitGroups = 0, shadowSplitItems = 0;
+  const baseCombos = new Map();
   for (const b of buckets.values()) {
     if (b.items.length < minCount) continue;
+    let rec = baseCombos.get(b.base);
+    if (!rec) { rec = { combos: new Set(), total: 0 }; baseCombos.set(b.base, rec); }
+    rec.combos.add(b.sb); rec.total += b.items.length;
     const im = new THREE.InstancedMesh(b.template, b.mat, b.items.length);
     // 复制每个 mesh 的局部矩阵(同一 parent 下坐标体系一致,可直接复用)
     b.items.forEach((m, i) => {
@@ -69,28 +80,39 @@ export function autoInstanceGroup(group, opts = {}) {
       im.setMatrixAt(i, m.matrix);
     });
     im.instanceMatrix.needsUpdate = true;
+    im.castShadow = b.cast;       // F-23:桶内一致 → 取桶值(不再"实例化即丢阴影")
+    im.receiveShadow = b.receive;
     // 继承首 mesh 的 userData(保留 diagram 悬停辨识)
     im.userData = { ...(b.items[0].userData || {}) };
     b.parent.add(im);
     for (const m of b.items) {
+      if (m.castShadow) castSrc += 1;
+      if (m.receiveShadow) recvSrc += 1;
       b.parent.remove(m);
       if (m.geometry && m.geometry.dispose && m.geometry !== b.template) m.geometry.dispose();
     }
     removed += b.items.length;
     instanced += 1;
   }
-  return { instanced, removed };
+  for (const rec of baseCombos.values()) {
+    if (rec.combos.size > 1) { shadowSplitGroups += 1; shadowSplitItems += rec.total; }
+  }
+  return { instanced, removed, castSrc, recvSrc, shadowSplitGroups, shadowSplitItems };
 }
 
 // 对多个组批量实例化(供 main.js 一处调用);返回累计 { instanced, removed }
 export function autoInstanceGroups(groups, opts = {}) {
-  let instanced = 0, removed = 0;
+  let instanced = 0, removed = 0, castSrc = 0, recvSrc = 0, shadowSplitGroups = 0, shadowSplitItems = 0;
   for (const g of groups) {
     const r = autoInstanceGroup(g, opts);
     instanced += r.instanced;
     removed += r.removed;
+    castSrc += r.castSrc || 0;
+    recvSrc += r.recvSrc || 0;
+    shadowSplitGroups += r.shadowSplitGroups || 0;
+    shadowSplitItems += r.shadowSplitItems || 0;
   }
-  return { instanced, removed };
+  return { instanced, removed, castSrc, recvSrc, shadowSplitGroups, shadowSplitItems };
 }
 
 // ---------------------------------------------------------------------------
@@ -109,6 +131,8 @@ export function autoInstanceGroups(groups, opts = {}) {
 //   ⑤ 同 bucket 内几何属性签名必须完全一致(属性键集 + 索引形态),否则跳过;
 //   ⑥ mergeGeometries 失败即回滚(不删任何原 mesh),保证"合并不成也零损失";
 //   ⑦ minCount 阈值(默认 8):件数太少时合并收益不抵一次额外几何拷贝。
+//   ⑧ 阴影标志入桶(F-23,2026-12-17):同桶内 castShadow/receiveShadow 必须逐位一致,
+//      产出 mesh/IM 直接取桶值,不再 `some()` 混并(否则非投影件会随桶一起投影/受影)。
 // 视觉不变性:合并前把每个 mesh 的局部矩阵烘焙进几何副本(applyMatrix4 同时正确
 //   变换法线),顶点世界位置与原来逐位等价;材质引用原样复用。
 // 前置条件:**只能用于无逐件动画的组** —— 合并后原 mesh 对象消失,任何对具体
@@ -176,10 +200,15 @@ export function mergeStaticByMaterial(group, opts = {}) {
     const parent = o.parent;
     if (!parent) return;
     const owner = crossParent ? 'ROOT' : parent.uuid;
-    const key = `${owner}::${o.material.uuid}::${sig}`;
+    // F-23(2026-12-17):桶 key 追加阴影标志两位 —— 旧实现同材质桶里投影件与非投影件混并,
+    // 合并后 `some()` 使整桶投影 / 整桶受影(真机实测厂级白名单 1 桶 14 件、设备关节化
+    // 合并 13 桶 270 件受影响)。现按 (owner, 材质, 属性签名, 阴影标志) 分桶,产出逐桶取一致值。
+    const base = `${owner}::${o.material.uuid}::${sig}`;
+    const sb = `${o.castShadow ? 'c' : '-'}${o.receiveShadow ? 'r' : '-'}`;
+    const key = `${base}::${sb}`;
     let b = buckets.get(key);
     if (!b) {
-      b = { parent: crossParent ? group : parent, mat: o.material, sig, items: [] };
+      b = { parent: crossParent ? group : parent, mat: o.material, sig, items: [], base, sb, cast: !!o.castShadow, receive: !!o.receiveShadow };
       buckets.set(key, b);
     }
     b.items.push(o);
@@ -203,6 +232,18 @@ export function mergeStaticByMaterial(group, opts = {}) {
   const instMin = opts.instMin ?? 2;
   let instanced = 0;
   let merged = 0, removed = 0, bucketCount = 0;
+  let shadowSplitGroups = 0, shadowSplitItems = 0; // 诊断:F-23 拆桶影响面(base 合并口径)
+  {
+    const baseCombos = new Map();
+    for (const b of buckets.values()) {
+      let rec = baseCombos.get(b.base);
+      if (!rec) { rec = { combos: new Set(), total: 0 }; baseCombos.set(b.base, rec); }
+      rec.combos.add(b.sb); rec.total += b.items.length;
+    }
+    for (const rec of baseCombos.values()) {
+      if (rec.combos.size > 1 && rec.total >= minCount) { shadowSplitGroups += 1; shadowSplitItems += rec.total; }
+    }
+  }
   for (const b of buckets.values()) {
     if (b.sig === null) continue;
     // ① 先按 geometry.uuid 切子组:≥instMin 件且是可实例化图元 → InstancedMesh
@@ -225,8 +266,8 @@ export function mergeStaticByMaterial(group, opts = {}) {
         im.setMatrixAt(i, local);
       });
       im.instanceMatrix.needsUpdate = true;
-      im.castShadow = arr.some((m) => m.castShadow);
-      im.receiveShadow = arr.some((m) => m.receiveShadow);
+      im.castShadow = b.cast;
+      im.receiveShadow = b.receive;
       im.userData = { ...(arr[0].userData || {}), instancedCount: arr.length };
       b.parent.add(im);
       for (const m of arr) {
@@ -264,8 +305,8 @@ export function mergeStaticByMaterial(group, opts = {}) {
     if (!mergedGeo) continue;
     // ③ 用首件的 userData 建新 mesh(几何已烘焙,自身变换为单位阵)
     const mesh = new THREE.Mesh(mergedGeo, b.mat);
-    mesh.castShadow = b.items.some((m) => m.castShadow);
-    mesh.receiveShadow = b.items.some((m) => m.receiveShadow);
+    mesh.castShadow = b.cast;
+    mesh.receiveShadow = b.receive;
     mesh.userData = { ...(b.items[0].userData || {}), mergedCount: b.items.length };
     b.parent.add(mesh);
     // ④ 摘除并释放原件(注意:跨父合并时原件分散在各自原 parent 下)
@@ -285,20 +326,24 @@ export function mergeStaticByMaterial(group, opts = {}) {
     merged += 1;
     bucketCount += 1;
   }
-  return { merged, removed, buckets: bucketCount, instanced };
+  return { merged, removed, buckets: bucketCount, instanced, shadowSplitGroups, shadowSplitItems };
 }
 
 // 批量合并(供 main.js 一处调用)
 export function mergeStaticGroups(groups, opts = {}) {
   let merged = 0, removed = 0, buckets = 0, instanced = 0;
+  let shadowSplitGroups = 0, shadowSplitItems = 0;
   for (const g of groups) {
     if (!g || typeof g.traverse !== 'function') continue;
     const r = mergeStaticByMaterial(g, opts);
     merged += r.merged;
     removed += r.removed;
     buckets += r.buckets;
+    instanced += r.instanced || 0;
+    shadowSplitGroups += r.shadowSplitGroups || 0;
+    shadowSplitItems += r.shadowSplitItems || 0;
   }
-  return { merged, removed, buckets };
+  return { merged, removed, buckets, instanced, shadowSplitGroups, shadowSplitItems };
 }
 
 // ---------------------------------------------------------------------------
@@ -332,6 +377,7 @@ export function collectJointClosure(eqs) {
 export function mergeEquipmentStatic(eqs, opts = {}) {
   const minCount = opts.minCount ?? 8;
   let merged = 0, removed = 0, buckets = 0, instanced = 0;
+  let shadowSplitGroups = 0, shadowSplitItems = 0;
   const perEq = [];
   for (const eq of eqs) {
     const g = eq && (eq.devRoot || eq.root);
@@ -341,9 +387,10 @@ export function mergeEquipmentStatic(eqs, opts = {}) {
     closure.delete(g);
     const r = mergeStaticByMaterial(g, { minCount, crossParent: true, excluded: closure });
     merged += r.merged; removed += r.removed; buckets += r.buckets; instanced += r.instanced || 0;
+    shadowSplitGroups += r.shadowSplitGroups || 0; shadowSplitItems += r.shadowSplitItems || 0;
     perEq.push({ name: g.name || eq.name, ...r });
   }
-  return { merged, removed, buckets, instanced, perEq };
+  return { merged, removed, buckets, instanced, shadowSplitGroups, shadowSplitItems, perEq };
 }
 
 // ---------------------------------------------------------------------------
@@ -372,6 +419,9 @@ export function mergeEquipmentStatic(eqs, opts = {}) {
 //      换来的是**显隐语义按构造正确**(不依赖"哪个层会开关"的白名单,新增层自动生效)。
 //   ⑨ 直挂 scene 的散 mesh(自身即顶层节点)没有可继承的显隐祖先 → 不参与实例化。
 //   ⑩ 件与 owner 之间的**中间子组**已隐藏 → 不搬运(否则搬进 owner 级 IM 后会「越搬越可见」,开关失效)。
+//   ⑪ **阴影标志入桶**(F-23,2026-12-17):桶 key 含 castShadow/receiveShadow 两位,IM 的两个
+//      标志与桶内原件逐件一致 —— 旧实现键不含这两位、输出用 `some()` 合并,混桶里只要有一件
+//      投影整桶实例都投影(非投影件凭空投影、阴影 pass 多画整桶);受影同理被放大。
 // ---------------------------------------------------------------------------
 export function instanceStaticScene(scene, opts = {}) {
   if (!scene || typeof scene.traverse !== 'function') return { instanced: 0, removed: 0, buckets: 0 };
@@ -426,13 +476,37 @@ export function instanceStaticScene(scene, opts = {}) {
     const gk = geoInstanceKey(o.geometry);
     if (!gk) return;
     // F-22:桶 key 必须含来源顶层组 —— 否则跨层合并出的 IM 无处安放(挂 scene 会丢显隐)
-    const key = `${owner.uuid}::${gk}::${o.material.uuid}`;
+    // F-23(2026-12-17):桶 key 追加**阴影标志两位** —— 旧实现把 castShadow/receiveShadow
+    //   不同的件塞进同一桶,再用 `some()` 合并 ⇒ 桶里只要有一件投影,整桶实例全投影
+    //   (非投影件凭空长影子,阴影 pass 多画整桶几何);受影同理被放大。现改为按标志拆桶,
+    //   IM 的两个标志与桶内原件**逐件一致**(由构造保证,不再 some())。
+    const base = `${owner.uuid}::${gk}::${o.material.uuid}`;
+    const sb = `${o.castShadow ? 'c' : '-'}${o.receiveShadow ? 'r' : '-'}`;
+    const key = `${base}::${sb}`;
     let b = buckets.get(key);
-    if (!b) { b = { owner, mat: o.material, geo: o.geometry, items: [] }; buckets.set(key, b); }
+    if (!b) {
+      b = { owner, mat: o.material, geo: o.geometry, items: [], base, sb, cast: !!o.castShadow, receive: !!o.receiveShadow };
+      buckets.set(key, b);
+    }
     b.items.push(o);
   });
 
+  // 诊断统计(探针/守卫量化 F-23 影响面):同一 base(owner+几何+材质)因阴影标志不同被拆成多桶的组数/件数
+  const baseCombos = new Map();
+  for (const b of buckets.values()) {
+    let rec = baseCombos.get(b.base);
+    if (!rec) { rec = { combos: new Set(), total: 0, casters: 0 }; baseCombos.set(b.base, rec); }
+    rec.total += b.items.length;
+    rec.combos.add(b.sb);
+    if (b.cast) rec.casters += b.items.length;
+  }
+  let shadowSplitGroups = 0; let shadowSplitItems = 0;
+  for (const rec of baseCombos.values()) {
+    if (rec.combos.size > 1) { shadowSplitGroups += 1; shadowSplitItems += rec.total; }
+  }
+
   let instanced = 0, removed = 0;
+  let mergedMeshes = 0, mergedItems = 0; // F-26:残余单件组内几何合并(1 个 Mesh 画整组)
   scene.updateMatrixWorld(true);
   const _inv = new THREE.Matrix4();
   const _local = new THREE.Matrix4();
@@ -454,8 +528,9 @@ export function instanceStaticScene(scene, opts = {}) {
       ambKeys[i] = keyUp(m, 'ambientKey');
     });
     im.instanceMatrix.needsUpdate = true;
-    im.castShadow = b.items.some((m) => m.castShadow);
-    im.receiveShadow = b.items.some((m) => m.receiveShadow);
+    // F-23:桶 key 已含阴影标志两位 ⇒ 桶内逐件一致,直接取桶值(不再 some() 合并)
+    im.castShadow = b.cast;
+    im.receiveShadow = b.receive;
     im.userData = {
       ...(b.items[0].userData || {}),
       sceneInstanced: b.items.length,
@@ -470,5 +545,60 @@ export function instanceStaticScene(scene, opts = {}) {
     for (const m of b.items) { if (m.parent) m.parent.remove(m); removed += 1; }
     instanced += 1;
   }
-  return { instanced, removed, buckets: instanced, loose, hiddenSkip };
+
+  // ---------- F-26(2026-12-17):残余单件回收 —— 组内按 (owner, 材质, 阴影位, 属性签名) 合并几何 ----------
+  // 背景:F-22 把桶按顶层组归属后,cross-group 复用件退回组内分桶,落单的 1 件既不够 minCount=2
+  //   实例化、也不再被跨组合并 ⇒ 真机 drawCalls 比 P-28 时期高 ~359。实测残余里按上面的
+  //   (owner,材质,阴影位,属性签名) 仍能凑出 163 组 / 385 件 ⇒ 合并后 385 → 163 个 Mesh(省 222 draw)。
+  // 安全边界与实例化**完全同源**:进入 buckets 的件已经过 关节闭包排除 / noMerge·noInstance /
+  //   移动根组 skipRoots / 发光·透明·多材质 / 中间祖先隐藏 / 参数化图元 全部筛选,且实例化本就
+  //   在装配期把矩阵烘焙死(同样的静态假设) —— 这里只是把「同几何实例化」换成「异几何顶点合并」。
+  //   归属仍挂 owner(显隐语义不变);合并失败(属性不兼容等)整组回滚、原件一件不摘;不 dispose 任何几何。
+  const mergeGroups = new Map();
+  for (const b of buckets.values()) {
+    if (b.items.length >= minCount) continue;
+    for (const m of b.items) {
+      const sig = geoAttrSignature(m.geometry);
+      if (!sig) continue;
+      const k = `${b.owner.uuid}::${b.mat.uuid}::${b.sb}::${sig}`;
+      let g = mergeGroups.get(k);
+      if (!g) { g = { owner: b.owner, mat: b.mat, cast: b.cast, receive: b.receive, items: [] }; mergeGroups.set(k, g); }
+      g.items.push(m);
+    }
+  }
+  for (const g of mergeGroups.values()) {
+    if (g.items.length < 2) continue;
+    g.owner.updateWorldMatrix(true, false);
+    _inv.copy(g.owner.matrixWorld).invert();
+    const clones = [];
+    let bakeOk = true;
+    for (const m of g.items) {
+      try {
+        m.updateMatrixWorld(true);
+        _local.multiplyMatrices(_inv, m.matrixWorld);
+        const c = m.geometry.clone();
+        c.applyMatrix4(_local);
+        clones.push(c);
+      } catch (_) { bakeOk = false; break; }
+    }
+    let mergedGeo = null;
+    if (bakeOk) { try { mergedGeo = mergeGeometries(clones, false); } catch (_) { mergedGeo = null; } }
+    for (const c of clones) { if (c !== mergedGeo && c.dispose) c.dispose(); }
+    if (!mergedGeo) continue; // 合并失败:原件留在场景里,零损失
+    const mesh = new THREE.Mesh(mergedGeo, g.mat);
+    mesh.castShadow = g.cast;
+    mesh.receiveShadow = g.receive;
+    mesh.userData = {
+      ...(g.items[0].userData || {}),
+      mergedCount: g.items.length,
+      sceneMerged: true,
+      instanceOwner: g.owner.name || `(未命名:${g.owner.uuid.slice(0, 8)})`,
+      instanceOwnerUid: g.owner.uuid,
+    };
+    mesh.name = `场景合并:${g.mat.name || g.mat.uuid.slice(0, 6)}×${g.items.length}`;
+    g.owner.add(mesh);
+    for (const m of g.items) { if (m.parent) m.parent.remove(m); mergedItems += 1; }
+    mergedMeshes += 1;
+  }
+  return { instanced, removed, buckets: instanced, loose, hiddenSkip, shadowSplitGroups, shadowSplitItems, mergedMeshes, mergedItems };
 }
