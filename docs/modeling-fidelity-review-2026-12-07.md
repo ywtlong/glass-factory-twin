@@ -178,3 +178,4 @@ BACKLOG 第 30-31 行（2026-09-19 U-13 收官时的原文诊断）已经给出�
 - 第 7 轮：`glass_coated` / `aluminum` 两槽接入三台设备（`src/factory/equipment/edge-defilm.js` / `butyl-coater.js` / `frame-bender.js`）；真机探针 `scripts/probe-pbr-slots.mjs` 14/0（改前基线 2 通过 / 7 失败）。
 - 第 8 轮：`scripts/test-pbr-slots-consumption.mjs` 补 ⑥ 12 槽全表审计（消费槽 3 个：`glass_coated` / `aluminum` / `oil_stain`；其余 9 槽白名单 + 零消费理由）**59/0**。
 - 仍零消费：`concrete_floor`（现有环氧地坪带程序化纹理 + bumpMap + 环境反射，接入会降级）。详见 `docs/authenticity-params.md` §57 与 `PROGRESS.md` 2026-12-17 12:15 / 12:20 条。
+- 第 9 轮（2026-12-17 13:25）：DT-208「油污贴面边缘生硬」销账 —— `src/factory/floor-stains.js` 加程序化 `alphaMap` 径向柔边（`STAIN_EDGE` + `stainAlphaAt(u, v)` + 128×128 `CanvasTexture` 单例；只补形状，颜色/数值仍走 `oil_stain` 槽，mesh 增量 0）。守卫 `scripts/test-floor-stain-soft-edge.mjs` 37/0；真机探针 `scripts/probe-floor-stain-soft-edge.mjs` 改前基线 21/22（0/5）→ 改后 43/0（5/5）。详见 §58 与 `PROGRESS.md` 2026-12-17 13:25 条。

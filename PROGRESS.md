@@ -1,3 +1,12 @@
+## 2026-12-17 13:25 贴面柔边 · 地面油污/积水贴面程序化 alphaMap 径向柔化（USER 区 · 用户「迭代至少10轮后给出预览地址」第 9 轮）
+
+- **问题（DT-208 完成记录「未做」项）**：`src/factory/floor-stains.js` 的 5 张油污/积水贴面是「纯色椭圆、边缘生硬」—— 椭圆边界处 alpha 从 0.82 直接跌到 0（硬边），未挂 alphaMap。真实地坪上的油渍/水渍边缘是渗散的，不该有刀切一样的轮廓。
+- **实现（改 1 源码 `floor-stains.js`，零几何 / mesh 增量 0 / 仍 1 IM / 5 实例）**：新增 `STAIN_EDGE`（base 0.86 / amp3 0.05 / amp5 0.03 / band 0.40）与导出 `stainAlphaAt(u, v)` —— 边界半径 `edgeR = base + amp3·sin(3θ+0.7) + amp5·sin(5θ−1.3)`（3/5 次谐波打破正圆），`smoothstep((edgeR − r)/(edgeR·band))`；`makeStainAlphaTexture()` 128×128 canvas 灰度写 RGB → `THREE.CanvasTexture`（`colorSpace = NoColorSpace`、ClampToEdge、单例 `_stainAlphaTex`；node 无 DOM 返回 null）；`createFloorStains` 内 `material.alphaMap = softEdge; material.needsUpdate = true`。**只补「形状」**：颜色/粗糙度/金属度/opacity 仍来自 `oil_stain` 槽描述符（`test-pbr-consumption` 48/0 无回归）。从 ~0.52R 实心渐变到边界（0.86±0.08）归零。
+- **判据与证据**：守卫 `scripts/test-floor-stain-soft-edge.mjs` **37/0** —— ① 源码结构（仍走 `createThreeMaterial('oil_stain')` / 无 DOM 降级 / 单例 / 128 / 挂载 alphaMap / 无外部贴图与色字面量）；② 曲线数值（中心=1、r=1.05 全角度=0、r=0.97 ≤0.02、r=0.50 ≥0.9、16 角度单调不增、过渡带径向宽 ≥0.15、r50 起伏 ≥0.04）；③ 反向自证 S1~S5（硬边/全零/线性 1−r 伪实现归因互异）；④ 4 个源码内存变异体 C1~C4 + 恒空判红；⑤ node 冒烟。真机探针 `scripts/probe-floor-stain-soft-edge.mjs`：改前基线（旧 dist `index-BVKdiSco.js`）**21 通过 / 22 失败（0/5）** → 改后 **43/0（5/5）**。每实例 6 条剖面：peak≥1.5、f=0.45≥1.0、f=0.85≤0.25×peak、f=0.90≤0.20×peak、边界环 f=0.95/1.0/1.05 绝对差 ≤0.6/0.4/0.3、过渡带 f05−f50≥0.12。
+- **踩坑**：① 初版以 `interior=mean(f=0.15,0.30)` 归一 ⇒ #2 水渍 / #4 油渍假红（底面径向明暗带把「与内部比」带偏，`#2 f=0.75=0.91`、`#4 f=0.45=0.54`）；改**以剖面峰值 peak 归一**测外沿两环 + 过渡带，新构建 f=0.85 比 ≤0.036 / f=0.90 ≤0.002 / 带 0.15~0.55，旧构建 0.531~0.885 / 0.600~0.906 / 全 0.10，同判据双向分离；② 探针首跑 `FR.indexOf(0.92)` undefined 崩溃（步长 0.05 无 0.92）⇒ 判据点改 0.95/1.0/1.05。
+- **闸门**：build `dist/assets/index-C0et2nGU.js` 1,573.67 kB（gzip 482.22 kB，+0.73 kB）；全量 `test:all` **304/304**（303 + 1 新守卫）。
+- **未做（如实）**：贴面仍单色（柔边只补形状，未加颜色噪声/纹理）；未部署（收尾轮统一 push / 等 Pages / `test:live`）。
+
 ## 2026-12-17 12:20 纪律 E 全表收口 · PBR 12 槽消费台账守卫 + 过时文档同步（USER 区 · 用户「迭代至少10轮后给出预览地址」第 8 轮）
 
 - **问题**：第 7 轮只钉了 `glass_coated` / `aluminum` 两槽的落地；12 槽中已消费 vs 零消费的边界无守卫（有人删掉一处 `createThreeMaterial` 或新增未登记消费，只有零散断言，没有全表判据）。同时三份文档仍写着「`concrete_floor` / `aluminum` / `glass_coated` 三槽仍零消费」（`CONVERGENCE-2026-12-08.md` / `STATUS.md` / `modeling-fidelity-review-2026-12-07.md`），与代码现状不符。

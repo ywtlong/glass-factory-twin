@@ -1942,3 +1942,30 @@ instances **9230 → 9242**（+12 = 吸盘 6 + 唇口 6）、唯一几何 2005 �
 - **同类材质共用同一槽时，`uniqueMats` 应恒为 1**：若某槽出现多个不同材质（如设备各自 new），说明又出现了自写字面量；守卫 B2/B3 已在源码层拦住。
 - **EOL 陷阱**：本仓库 `.git/config` `core.autocrlf=false`，Git index 中设备文件为 LF；若盘上文件是 CRLF，改动后须归一为 LF，否则 `git diff` 变成整文件重写（`edge-defilm.js` 首改即遇此坑，归一后 diff 5/8）。
 
+## §58 地面油污/积水贴面柔边：程序化 alphaMap 径向衰减（第 9 轮，2026-12-17 13:25）
+
+> 本节的"参数"是 `src/factory/floor-stains.js` 的柔边曲线（`STAIN_EDGE` / `stainAlphaAt(u, v)`）。**只补形状**：颜色/粗糙度/金属度/opacity 仍来自 `pbr-materials.js` 的 `oil_stain` 槽描述符（`opacity 0.82`、`roughness 0.38`、`metalness 0.06`、`color 0x2b2622`），柔边只以 `alphaMap`（乘到 opacity 上）实现，不改描述符数值、不新增几何（仍 1 个 InstancedMesh / 5 实例）。
+
+| 参数 | 真实口径（应有的行为） | 改前实测 | 改后实测 | 判定 |
+| --- | --- | --- | --- | --- |
+| 边界形状 `STAIN_EDGE` | `base 0.86 / amp3 0.05 / amp5 0.03 / band 0.40`：边界半径 `edgeR = 0.86 + 0.05·sin(3θ+0.7) + 0.03·sin(5θ−1.3)`（单位圆；3/5 次谐波打破正圆） | 几何椭圆硬边（alpha 恒 1，边界一步归零） | 同上式；`edgeR ∈ [0.78, 0.94]` | 符合（形状） |
+| 径向衰减 `stainAlphaAt(u, v)` | `t = clamp((edgeR − r)/(edgeR·band))`，返回 `t²(3−2t)`（smoothstep）；r=0 → 1；r=1.05 → 0 | 无 alpha 曲线（硬边） | 中心 1；r=0.97 全角度 ≤0.02；r=0.50 全角度 ≥0.9；r=1.05 全角度 0；过渡带（0.9→0.1）径向宽 ≥0.15；16 角度单调不增；值域 [0,1]；r50 跨角度起伏 ≥0.04 | 符合 |
+| `alphaMap` 纹理 | 128×128 canvas 灰度写 RGB → `CanvasTexture`，`colorSpace = NoColorSpace`（线性数据，不做 sRGB 解码），ClampToEdge，单例 `_stainAlphaTex` | `alphaMap = null` | 真机 `alphaMap` 128×128；`material.alphaMap = softEdge; needsUpdate = true` | 符合 |
+| 无 DOM 降级 | node 守卫 / 仿真环境（`typeof document === 'undefined'`）返回 null、不抛错，贴面退化为原纯色椭圆 | — | `createFloorStains({add(){}}, footprints)` 建 5 实例，`alphaMap === null`，`pbrSlot === 'oil_stain'`，`depthWrite === false` | 符合 |
+| 真机径向剖面（5/5 实例，f=1.0 即几何边界） | 内部实 → 外沿渐隐 → 边界归零；硬边构建在 f=0.95 仍接近内部量级 | 旧 dist `index-BVKdiSco.js`：f=0.85 比 0.531~0.885、f=0.90 比 0.600~0.906、f=0.95 绝对差 7.42~72.12、过渡带全 0.10 ⇒ **0/5** | 新 dist `index-C0et2nGU.js`：f=0.85 比 0.000~0.036、f=0.90 比 ≤0.002、f=0.95/1.0/1.05 绝对差 ≤0.05、过渡带 0.15~0.55 ⇒ **5/5** | 符合 |
+
+**判据与证据链（可证伪性）**
+
+| 判据 | 载体 | 结果 |
+| --- | --- | --- |
+| 源码结构（仍走 `createThreeMaterial('oil_stain')` / 导出 `stainAlphaAt` / node 无 DOM 降级 / 单例 / `const size = 128` / `material.alphaMap = softEdge` / 无外部贴图 `TextureLoader|.png|.jpg` / 无 6 位色与 roughness/metalness 字面量）+ 曲线数值 7 类 + 反向自证 S1~S5（硬边阶跃 / 全零 / 线性 1−r 归因互异）+ 4 内存变异体 C1~C4 + 注释不误报 + 恒空判红 + node 冒烟 | `scripts/test-floor-stain-soft-edge.mjs` | **37/0** |
+| 真机像素剖面（逐实例 6 条 + 结构 6 条 + 汇总 + PAGEERROR 0）：peak≥1.5/255、f=0.45≥1.0/255、f=0.85≤0.25×peak、f=0.90≤0.20×peak、f=0.95/1.0/1.05 绝对差 ≤0.6/0.4/0.3、过渡带 f05−f50≥0.12 | `scripts/probe-floor-stain-soft-edge.mjs`（12 方向 × 23 个 f 步长，3×3 邻域，有/无贴面截图 A/B + 噪声帧 C） | 改前基线（旧构建）**21 通过 / 22 失败（0/5）** → 改后 **43/0（5/5）**；同判据双向分离 |
+| 真机字段：IM / count 5 / slot `oil_stain` / transparent / opacity 0.82 / depthWrite false / alphaMap 128×128 / 锚点 5 | 同上 ① 段 | 全通过 |
+| 全量回归 / 构建 | `bash scripts/run-all-tests.sh` / `npm run build` | **304/304**（+1 新守卫）；`dist/assets/index-C0et2nGU.js` 1,573.67 kB（gzip 482.22 kB）；`test-pbr-consumption` 48/0 无回归 |
+
+**口径纪律（本轮新增，长期有效）**
+- **贴面柔边只补「形状」，不碰材质数值**：`alphaMap` 是在描述符 opacity 上的乘法遮罩；颜色/粗糙度/金属度/opacity 只能来自 `oil_stain` 槽，禁止在 `floor-stains.js` 写色值或 roughness/metalness 字面量（`test-pbr-consumption` ④ 已有的断言，本轮新守卫再锁一遍）。
+- **像素剖面判据必须「绝对归零 + 相对峰」双口径**：底面明暗带/高光带会让「固定半径绝对差 ÷ 内部量（f=0.15/0.30）」把底面亮度当成 alpha —— 本轮首跑 `#2` 玻璃清洗机（底面在 f=0.6~0.65 有高光带，绝对差从 6.8 升到 14.0）与 `#4` 高压釜（中心底面与油渍色差仅 2.3、f=0.05 才 11.3）两处假红。正确做法：外沿衰减以**剖面峰值 peak** 归一（f=0.85/0.90 两环），边界以**绝对差**钉零，形状以**过渡带宽度**（f50 最后一个 ≥50% 峰 → f05 其后首个 ≤5% 峰）判宽窄；并用旧构建在同判据下反向自证 0/5。
+- **采样网格先查 `indexOf` 命中**：探针 `FR` 步长 0.05，取 `FR.indexOf(0.92)` 为 -1 ⇒ 读取 `undefined.toFixed` 崩溃；判据点只能用网格内取值（0.95/1.0/1.05）。
+- **`alphaMap` 必须 `NoColorSpace`**：灰度遮罩是线性数据，走默认 sRGB 解码会让边缘曲线非线性变形（守卫在源码层锁 `tex.colorSpace = THREE.NoColorSpace`）。
+

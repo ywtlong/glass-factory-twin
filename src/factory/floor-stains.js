@@ -28,6 +28,8 @@
 //      相对中心的偏移量隐含了「设备有多大」，设备一旦改尺寸贴面就会重新钻到设备底下，
 //      而画面上只会表现为「油污不见了」。改为「占地边界 + margin 外侧 + 沿边比例定位」，
 //      语义自解释，且与设备尺寸解耦。
+//   ⑥ 边缘柔化（第 9 轮）：程序化 alphaMap（径向 smoothstep + 3/5 次谐波起伏边界）
+//      让贴面边缘渐淡而非硬切；仍只补形状，材质数值全部来自 oil_stain 槽。
 import * as THREE from 'three';
 import { createThreeMaterial } from '../core/pbr-three-bridge.js';
 
@@ -50,6 +52,71 @@ export const STAIN_SITES = Object.freeze([
 
 // 贴面离地高度：略高于地坪避免 z-fighting（地坪 y=0）。
 const DECAL_Y = 0.004;
+
+// 贴面边缘柔化（2026-12-17 第 9 轮 · DT-208 遗留「纯色椭圆、边缘生硬」）：
+//   硬边椭圆（整张面 0.82 不透明、到几何边界一刀切）在俯视下像「贴纸」；
+//   真实油渍/积水的边缘是渐淡的。此处**只补形状**（alpha 衰减）：
+//   颜色 / 粗糙度 / 金属度 / 透明度仍全部来自 oil_stain 槽描述符，
+//   不在本文件另写一份材质数值（pbr-materials.js 仍是单一事实源）。
+//   衰减曲线抽成纯函数（node 无 DOM 也能直测）；画布像素生成见 makeStainAlphaTexture。
+const STAIN_EDGE = Object.freeze({
+  base: 0.86, // 基准边界半径（单位圆）
+  amp3: 0.05, // 3 次谐波起伏（打破正圆）
+  amp5: 0.03, // 5 次谐波起伏
+  band: 0.40, // 过渡带宽度（占边界半径的比例）：从 ~0.52R 实心渐变到边界归零
+});
+
+/**
+ * 贴面 alpha 衰减纯函数（单位圆坐标 u,v ∈ [-1,1]，返回不透明度系数 0~1）。
+ * u,v 由 CircleGeometry 的 UV 线性映射而来：(x/r + 1)/2, (y/r + 1)/2。
+ * @param {number} u
+ * @param {number} v
+ * @returns {number} 0~1（smoothstep 衰减；中心 = 1，边界外 = 0）
+ */
+export function stainAlphaAt(u, v) {
+  const r = Math.sqrt(u * u + v * v);
+  const ang = Math.atan2(v, u);
+  const edgeR = STAIN_EDGE.base
+    + STAIN_EDGE.amp3 * Math.sin(ang * 3 + 0.7)
+    + STAIN_EDGE.amp5 * Math.sin(ang * 5 - 1.3);
+  const t = Math.max(0, Math.min(1, (edgeR - r) / (edgeR * STAIN_EDGE.band)));
+  return t * t * (3 - 2 * t);
+}
+
+// 程序化 alpha 贴图单例缓存（与 factory/materials.js 的程序化纹理同思路：
+// 全厂 5 个实例共享 1 张 128×128 贴图，不额外增加网格）。
+let _stainAlphaTex = null;
+function makeStainAlphaTexture() {
+  if (_stainAlphaTex) return _stainAlphaTex;
+  if (typeof document === 'undefined') return null; // node 守卫/冒烟环境无 DOM：跳过贴图，材质仍可创建
+  const size = 128;
+  const cv = document.createElement('canvas');
+  cv.width = size;
+  cv.height = size;
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const u = ((x + 0.5) / size) * 2 - 1;
+      const v = ((y + 0.5) / size) * 2 - 1;
+      const g = Math.round(stainAlphaAt(u, v) * 255);
+      const i = (y * size + x) * 4;
+      data[i] = g;
+      data[i + 1] = g;
+      data[i + 2] = g;
+      data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.NoColorSpace; // alphaMap 是数据贴图（绿通道），不做 sRGB 解码
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.name = 'oil_stain_soft_edge';
+  _stainAlphaTex = tex;
+  return tex;
+}
 
 const SIDES = Object.freeze(['N', 'S', 'E', 'W']);
 
@@ -104,6 +171,13 @@ export function createFloorStains(scene, stationFootprints) {
   const material = createThreeMaterial('oil_stain');
   // 贴面必须不写深度：它与地坪共面，靠 DECAL_Y 与 polygonOffset 分离。
   material.depthWrite = false;
+  // 第 9 轮：柔边 —— alphaMap 只负责形状衰减（程序化径向渐变），
+  // 颜色/粗糙度/金属度/opacity 仍来自 oil_stain 槽描述符。
+  const softEdge = makeStainAlphaTexture();
+  if (softEdge) {
+    material.alphaMap = softEdge;
+    material.needsUpdate = true;
+  }
 
   // 圆片几何（单位半径），实例矩阵里做椭圆缩放 + 旋转。
   const geometry = new THREE.CircleGeometry(1, 24);
