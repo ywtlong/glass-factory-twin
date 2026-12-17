@@ -18,18 +18,19 @@ import { finishedCarryPaths } from '../simulation/world-model.js';
 import { FINISHEDGOODS } from '../config/factory-layout.js';
 
 // ---------- U-12 批② 库位网格派生(纯函数,node 可测) ----------
-// 从 FINISHEDGOODS.rack 配置派生货架库位网格(rows × xPos × tiers = 2×6×3 = 36 库位),
-// 世界坐标 = 区域中心 + 相对偏移;每层库位托盘底 y = baseY + (tier+1)×tierH + beamDepth/2(梁顶面),
-// 与 finished-goods.js addVerticalRack 的层板落位公式严格同源(单一数据源)。
+// 从 FINISHEDGOODS.rack 配置派生成品靠架库位网格(rows × xPos × tiers = 2 排 × 6 列 × 每架 3 个
+// 库位段 = 36 库位段),世界坐标 = 区域中心 + 相对偏移 + 段偏移 segPitch·(t−(tiers−1)/2);
+// y = 玻璃底坐面 pack.floorY(与 finished-goods.js addSegGlass / sheetFootprint 同源,单一数据源)。
 // 排序:x 升序(西→东)→ z 升序 → y 升序,保证遍历稳定可断言。
 export function deriveFinishedSlots() {
   const R = FINISHEDGOODS.rack;
   const cx = FINISHEDGOODS.pos.x, cz = FINISHEDGOODS.pos.z;
   const slots = [];
   for (let t = 0; t < R.tiers; t++) {
+    const segX = R.segPitch * (t - (R.tiers - 1) / 2);
     for (const rz of R.rows) {
       for (const rx of R.xPos) {
-        slots.push({ x: cx + rx, z: cz + rz, y: R.baseY + (t + 1) * R.tierH + R.beamDepth / 2 });
+        slots.push({ x: cx + rx + segX, z: cz + rz, y: FINISHEDGOODS.pack.floorY });
       }
     }
   }
@@ -140,7 +141,15 @@ export function createFinishedCarry(scene, cfg) {
   //   0 钢化/1 中空/2 夹胶;货架建列序 = R.xPos 顺序,即 col = xPos 索引)
   function slotPool(orderType) {
     const rem = orderType === '夹胶' ? 2 : 1; // 中空(含未知)→ 中空列;夹胶 → 夹胶列
-    const colOf = (x) => FINISHEDGOODS.rack.xPos.findIndex((rx) => Math.abs(x - (FINISHEDGOODS.pos.x + rx)) < 1e-6);
+    // 库位段 x = 列心 ± segPitch(或列心),故按「最近列心(容差 segPitch)」归列
+    const colOf = (x) => {
+      let best = -1, bd = Infinity;
+      FINISHEDGOODS.rack.xPos.forEach((rx, i) => {
+        const d = Math.abs(x - (FINISHEDGOODS.pos.x + rx));
+        if (d < bd) { bd = d; best = i; }
+      });
+      return bd <= FINISHEDGOODS.rack.segPitch + 1e-6 ? best : -1;
+    };
     return slots
       .map((s, i) => ({ s, i, col: colOf(s.x) }))
       .filter(({ col }) => col >= 0 && col % 3 === rem)

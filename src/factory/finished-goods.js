@@ -1,54 +1,49 @@
-// 成品区(T-034 → T-134 重建模):立式玻璃成品库
+// 成品区(2026-12-17 重构:落地式立式玻璃靠架)
 // 形态:厂区南侧成品区(夹胶线南、南主干道北)——
-//   完成生产的中空/夹胶/钢化玻璃经 AGV 转运至此,按真实建筑玻璃成品库形态
-//   立式分层存放待发货。依据(Web 搜索 2026-08-14):
-//     · 红升货架"重型横梁货架定制,适用于玻璃厂,可选防滑垫,层高按 50mm 倍数
-//       可调,单层承重 1-5 吨"—— 牛腿横梁立体货架;
-//     · 钢化玻璃专用货架"支撑框架方管/槽钢焊接 + 防震橡胶垫 + 调节装置,玻璃
-//       垂直放置且受力均匀,避免晃动倾倒"—— 玻璃斜立存放;
-//     · 玻璃厂 L/A 字架"玻璃斜立存放,既可用地牛/叉车移位,也可行车装卸"——
-//       叉车搬运;
-//     · 堆垛机线边立库/WMS"批次、效期追溯,库存准确率达 99.99%,无缝对接产线"——
-//       数字看板(呼应每片玻璃独立 ID 溯源)。
+//   完成生产的中空/夹胶/钢化玻璃经 AGV 转运至此,按玻璃深加工厂成品区的真实形态
+//   **单片立式斜靠**存放待发货。依据(用户 2026-12-17 点名 + 行业通行做法):
+//     · 玻璃深加工厂成品区是一排排落地式 L 型钢结构靠架(方管焊接:底框 + 后倾靠背立柱
+//       + 侧斜撑 + 靠背横档 + 通长托梁 + 前挡柱),不是托盘式货架的"木托盘 + 缠膜打包垛";
+//     · 架上玻璃**单片立放**:片间留 60mm 空隙(可数、可通风、便于逐片取放),片间四角
+//       夹 EVA 垫块,整体后倾 5.73°(AGWA 玻璃存放 3~6°)靠在靠背平面上,片底坐在托梁面;
+//     · 架上单片**不缠膜、不打打包带、无托盘**(打包只发生在出货装车/木箱);
+//     · 堆垛机线边立库/WMS 数字看板(批次/效期追溯,呼应每片玻璃独立 ID 溯源)。
 //   组成:
-//   ① 立式玻璃货架 ×N(牛腿横梁式:四立柱 + 每层前后牛腿横梁;玻璃斜立分层存放);
-//   ② 每库位 1 垛成品(木托盘 + 玻璃×n + EVA 垫片 + 缠绕膜 + 四角护角
-//      + 打包带 ×4 + 标签[含易碎/向上图形符号]);
+//   ① 落地式立式玻璃靠架 ×12(2 排 × 6 列;每座架长 5.0m、高 2.30m、深 0.95m,沿长分 3 个
+//      库位段 = 36 个库位段,与 WMS 库位数同源);
+//   ② 每库位段 5 片立放玻璃(钢化/中空/夹胶按列轮换品种,错落片高 1.5/1.35/1.6m)
+//      + 片间 EVA 垫块(每道间隙四角 4 块)+ 前挡柱 + 成品检验合格标签;
 //   ③ 叉车(平衡重式,成品区搬运/上架,去品牌化工业橙);
 //   ④ WMS 数字看板(库存/批次/效期追溯,每片玻璃独立 ID 扫码溯源);
-//   ⑤ 区域西缘"成品区"双面标识牌。
+//   ⑤ 区域西缘"成品区"双面标识牌 + 黄黑警示围挡线 + 四角警告牌。
 // 全部走 T-021 材质库;坐标均为相对成品区中心(34,36)偏移。
 // MP-22(U-13 溯源 §3.3 P3,台账 docs/modeling-provenance.md)—— 本模块为**环境/建筑/标识类**构件,
-// 本轮仅补溯源注释,不改几何。官方依据:
+// 官方依据:
 // · **GB 2894-2025《安全色和安全标志》**(2025-05-30 发布、**2026-03-01 实施**;**整合替代**
 //   GB 2893-2008《安全色》、GB 2894-2008《安全标志及其使用导则》、GB 7231-2003《工业管道
 //   的基本识别色、识别符号和安全标识》):安全色含义 —— **红=禁止/停止/危险**(及消防设备
 //   设施;**黄=注意/警告**;蓝=指令/必须遵守;绿=通行/安全/提示;对比色红蓝绿用白、黄用黑;
 //   标志分禁止/警告/指令/提示四类。
-// · **GB 50016-2014(2018 版)《建筑设计防火规范》**:3.7.1 厂房安全出口应分散布置(相邻
-//   2 个安全出口最近边缘水平距离≥5m);3.7.2 每个防火分区安全出口不应少于 2 个(强制性
-//   条文);3.7.4 厂房内任一点至最近安全出口的直线距离限值;3.7.5 疏散门最小净宽≥0.90m、
-//   疏散走道≥1.40m、疏散楼梯≥1.10m;6.1.1 消防应急照明、防火分区与防火门设置要求。
+// · **GB 50016-2014(2018 版)《建筑设计防火规范》**:3.7.1 厂房安全出口应分散布置;3.7.2 每个
+//   防火分区安全出口不应少于 2 个;3.7.4 厂房内任一点至最近安全出口的直线距离限值;3.7.5 疏散
+//   门最小净宽≥0.90m、疏散走道≥1.40m、疏散楼梯≥1.10m;6.1.1 消防应急照明、防火分区与防火门设置要求。
 // · `docs/reality-upgrade-plan.md` §1.2(真实工厂布局核心规律:产线长轴平行排列、以输送
 //   过桥与缓存架连接、物流主干道贯通)与 §2(存储/环境细节批次)。
-// 本模块定位:**成品存放区**,依据 reality-plan §2 存储批次;**玻璃立放**(L 型/井字托架)
-//   以避免长期平放产生应力与划伤,与 AS/RS 托盘立放同族(§2.5);区划通道按 GB 50016 3.7.4
-//   疏散距离预留。
-
+// 几何/限位/荷载事实源:src/sim/finished-rack.js(纯函数,建模与判据同源)。
 import * as THREE from 'three';
 import { FINISHEDGOODS } from '../config/factory-layout.js';
 import { SIM } from '../config/simulation-config.js';
 import { paintedMetal, glassMaterial, plasticMaterial, brushedMetal, rubberMaterial } from './materials.js';
-// U-19-C 立放限位几何事实源(纯函数:靠背斜梁/横撑/前挡脚/侧挡柱的行坐标与库位荷载)
-import { rackFrameRows, packFootprint } from '../sim/finished-rack.js';
+// 落地立式靠架几何事实源(纯函数:片位姿/垫块/架体构件行与库位段荷载)
+import { rackFrameRows, segCentersOf, segSheetRows, segPadRows, sheetFootprint } from '../sim/finished-rack.js';
 
-// 限位件几何按「件型 × 规格」键复用 —— 12 座架 × 4 类限位件只产生 **8 套**几何
-// (斜梁 / 挡柱各随 3 种垛高 = 3+3,横撑 / 挡脚各 1),避免逐架 new BoxGeometry
-// 把「唯一几何」计数抬高(M3 基线口径;真机探针 probe-finished-rack 另核)。
-const _u19cGeo = new Map();
+// 架体/片组几何按「件型 × 规格」键复用 —— 12 座架 × 7 类构件 + 3 品种片 + 1 垫块 + 1 标签
+// 只产生 12 套几何(不逐架/逐段 new BoxGeometry,避免「唯一几何」计数被抬高;
+// M3 基线口径,真机探针 probe-finished-rack 另核)。
+const _fgGeo = new Map();
 function geoOf(key, make) {
-  let g = _u19cGeo.get(key);
-  if (!g) { g = make(); _u19cGeo.set(key, g); }
+  let g = _fgGeo.get(key);
+  if (!g) { g = make(); _fgGeo.set(key, g); }
   return g;
 }
 // 把「行」批量灌进 InstancedMesh(行由 finished-rack 派生,建模侧零二次推导)
@@ -251,204 +246,110 @@ function makeWmsTexture() {
   return tex;
 }
 
-// ---------- ② 单垛包装成品(木托盘 + 玻璃垛 + EVA 垫片 + 缠绕膜 + 护角 + 打包带 + 标签) ----------
-function addOnePack(parent, lx, ly, lz, pi, packIdx) {
+// ---------- ② 单库位段玻璃(5 片单片立放 + EVA 片间垫块;无托盘 / 无膜 / 无带) ----------
+// 2026-12-17 重构:原 addOnePack 是「木托盘 + 5 片紧贴叠摞(片距 12mm)+ 缠绕膜 + 四角护角
+//   + 4 条打包带」的托盘成品垛 —— 用户点名「不是这样叠摞放置的」。现改为真实成品靠架的
+//   单片立放:5 片各按 −backTilt 后倾、片间 60mm 净距(可见空隙)、四角夹 EVA 垫块,
+//   片底坐托梁面、背面贴靠背平面;位姿全部来自 finished-rack(与判据同源)。
+function addSegGlass(parent, segX, pi, packIdx) {
   const P = FINISHEDGOODS.pack;
   const L = FINISHEDGOODS.label;
-  const woodMat = paintedMetal({ color: P.pallet.color, roughness: 0.65 });
-  const palletTop = ly + P.pallet.block + P.pallet.h;
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(P.pallet.w, P.pallet.h, P.pallet.d), woodMat);
-  // U-19-C 修(M2 P1-1):面板原画在 ly..ly+0.04、垫块占 ly..ly+0.08 → 面板反而比垫块低,
-  //   而 palletTop 按 block+h 声明为 ly+0.12 → 垛/靠背/挡脚/挡柱整体虚浮 40mm。真实木托盘是
-  //   「垫块在下、上铺板在上」,面板必须坐落在垫块顶面。
-  panel.position.set(lx, ly + P.pallet.block + P.pallet.h / 2, lz);
-  panel.name = `成品托盘面板${packIdx + 1}`;
-  panel.receiveShadow = true;
-  parent.add(panel);
-  for (const sz of [-1, 1]) {
-    const block = new THREE.Mesh(new THREE.BoxGeometry(0.08, P.pallet.block, P.pallet.block), woodMat);
-    block.position.set(lx, ly + P.pallet.block / 2, lz + sz * (P.pallet.d / 2 - 0.08));
-    block.name = `成品托盘垫块${packIdx + 1}`;
-    parent.add(block);
-  }
-  // 玻璃垛组(玻璃/EVA 垫片/膜/护角/带/标签,整体按 backTilt 倾角斜立)
-  const pile = new THREE.Group();
-  pile.name = `成品玻璃垛${packIdx + 1}`;
-  const gh = P.gh[pi];
-  // 垛心高度与判据同源(倾斜后最低角恰落托盘顶面,不沉不浮)
-  pile.position.set(lx, packFootprint(FINISHEDGOODS, pi, ly).yc, lz);
-  pile.rotation.x = -FINISHEDGOODS.rack.backTilt;
-  const glassMat = glassMaterial({ color: P.tints[pi], opacity: 0.6 });
-  const padMat = plasticMaterial({ color: 0xcfd6dc, roughness: 0.7 }); // EVA 垫片(浅灰哑光)
-  const stepZ = P.t + P.gap;
-  const halfN = (P.n - 1) / 2;
-  // 玻璃片:同几何同材质,合并为单 InstancedMesh(视觉/位置/材质完全不变,消除 P.n 次 draw call)
-  const sheetIM = new THREE.InstancedMesh(new THREE.BoxGeometry(P.w, gh, P.t), glassMat, P.n);
+  const f = sheetFootprint(FINISHEDGOODS, pi, segX);
+  const glassMat = glassMaterial({ color: P.tints[pi], opacity: 0.58 });
+  const padMat = plasticMaterial({ color: 0xcfd6dc, roughness: 0.7 }); // EVA 垫块(浅灰哑光)
+  const _d = new THREE.Object3D();
+  // 玻璃片:5 片同规格,合并为单 InstancedMesh(逐实例位姿由 segSheetRows 派生)
+  const sheetRows = segSheetRows(FINISHEDGOODS, pi, segX);
+  const sheetGeo = geoOf(`sheet:${pi}`, () => new THREE.BoxGeometry(P.w, f.gh, P.t));
+  const sheetIM = new THREE.InstancedMesh(sheetGeo, glassMat, sheetRows.length);
   sheetIM.name = `成品玻璃片阵${packIdx + 1}`;
   sheetIM.castShadow = true;
-  const _d = new THREE.Object3D();
-  for (let i = 0; i < P.n; i++) {
-    _d.position.set(0, 0, (i - halfN) * stepZ);
-    _d.rotation.set(0, 0, 0);
+  sheetRows.forEach((r, i) => {
+    _d.position.set(r.x, r.y, r.z);
+    _d.rotation.set(r.rx || 0, 0, 0);
     _d.scale.set(1, 1, 1);
     _d.updateMatrix();
     sheetIM.setMatrixAt(i, _d.matrix);
-  }
+  });
   sheetIM.instanceMatrix.needsUpdate = true;
-  pile.add(sheetIM);
-  // 片间 EVA 小方块垫片阵列(GB/T 22868-2020:玻璃包装片间以 EVA/软木小方块垫片隔离,
-  //   **非整片垫纸**)—— 每层 6 块 = 沿 X 3 位(左/中/右) × 沿 Y 2 位(上/下),
-  //   即四角 4 块 + 中部 2 块;尺寸 18×18×2mm(取规范 15/18/20mm 之中档,厚 2mm),
-  //   内缩 60mm 避让玻璃边角。相邻垫片间隔:左右角块 ≈2×0.79−0.018 ≈ 1.56m、
-  //   中列↔角块 ≈0.79−0.018 ≈ 0.77m、上下两排 ≈ 2×(gh/2−0.06)−0.018 ≈ 1.2m,
-  //   均 ≫ 规范下限 2mm(垫片为点状隔离,非连续遮挡)。
-  //   垫片落在第 i 与 i+1 片之间的间隙内(原整片垫纸位置),合并为单 InstancedMesh。
-  if (P.n > 1) {
-    const px = P.w / 2 - P.padInset;   // 角块中心 X(左/右)
-    const py = gh / 2 - P.padInset;    // 角块中心 Y(上/下)
-    const padSpots = [ // [x, y] 3×2 阵列:四角 + 中部(上/下各一列中点)
-      [-px, -py], [0, -py], [px, -py],
-      [-px, py], [0, py], [px, py],
-    ];
-    const perLayer = padSpots.length; // 6 块/层
-    const padIM = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(P.padSize, P.padSize, P.padT), padMat, (P.n - 1) * perLayer
-    );
-    padIM.name = `成品垫片阵${packIdx + 1}`;
-    let _pi = 0;
-    for (let i = 0; i < P.n - 1; i++) {
-      const zc = (i - halfN) * stepZ + P.t / 2 + P.padT / 2; // 片间间隙内
-      for (const [sx, sy] of padSpots) {
-        _d.position.set(sx, sy, zc);
-        _d.rotation.set(0, 0, 0);
-        _d.scale.set(1, 1, 1);
-        _d.updateMatrix();
-        padIM.setMatrixAt(_pi++, _d.matrix);
-      }
-    }
-    padIM.instanceMatrix.needsUpdate = true;
-    pile.add(padIM);
-  }
-  const filmW = P.w + 0.06;
-  const filmD = P.n * stepZ + 0.05;
-  const film = new THREE.Mesh(
-    new THREE.BoxGeometry(filmW, gh, filmD),
-    glassMaterial({ color: P.film.color, opacity: P.film.opacity, metalness: 0, roughness: P.film.roughness, transmission: 0 })
-  );
-  pile.add(film);
-  const cw = P.corner.w;
-  const cx = filmW / 2 - cw / 2, cz = filmD / 2 - cw / 2;
-  for (const sx2 of [-1, 1]) {
-    for (const sz2 of [-1, 1]) {
-      const corner = new THREE.Mesh(new THREE.BoxGeometry(cw, gh, cw), paintedMetal({ color: P.corner.color, roughness: 0.8 }));
-      corner.position.set(sx2 * cx, 0, sz2 * cz);
-      pile.add(corner);
-    }
-  }
-  const strapMat = plasticMaterial({ color: P.strap.color, roughness: 0.6 });
-  // 打包带 ×4(GB/T 22868-2020:玻璃每托 4 条打包带),沿垛高比例 frac 均布
-  // (0.22/0.44/0.66/0.88),置于缠绕膜外表面(filmD/2 + 带半厚 + 微间隙),不穿模
-  for (const f of P.strap.frac) {
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(P.strap.w, P.strap.h, P.strap.d), strapMat);
-    strap.position.set(0, -gh / 2 + gh * f, filmD / 2 + P.strap.d / 2 + 0.002);
-    pile.add(strap);
-  }
+  parent.add(sheetIM);
+  // 片间 EVA 垫块:每道片间四角各 1 块(内缩 padInset),厚 50mm 填 60mm 净距;合并为单 InstancedMesh
+  const padRows = segPadRows(FINISHEDGOODS, pi, segX);
+  const padGeo = geoOf('pad', () => new THREE.BoxGeometry(P.padSize, P.padSize, P.padT));
+  const padIM = new THREE.InstancedMesh(padGeo, padMat, padRows.length);
+  padIM.name = `成品垫片阵${packIdx + 1}`;
+  padRows.forEach((r, i) => {
+    _d.position.set(r.x, r.y, r.z);
+    _d.rotation.set(r.rx || 0, 0, 0);
+    _d.scale.set(1, 1, 1);
+    _d.updateMatrix();
+    padIM.setMatrixAt(i, _d.matrix);
+  });
+  padIM.instanceMatrix.needsUpdate = true;
+  parent.add(padIM);
+  // 成品检验合格标签:挂最前一片玻璃正面(沿片面上移 topGap),白底蓝条 + GB/T 191 易碎/向上符号
   const product = FINISHEDGOODS.product[pi];
   const orderNo = L.orderPre + String(packIdx + 1).padStart(3, '0');
+  const last = sheetRows[sheetRows.length - 1];
+  const yl = f.gh / 2 - L.topGap;
+  const zl = f.t / 2 + 0.004;
   const label = new THREE.Mesh(
-    new THREE.PlaneGeometry(L.w, L.h),
+    geoOf('label', () => new THREE.PlaneGeometry(L.w, L.h)),
     new THREE.MeshBasicMaterial({ map: makeLabelTexture(product, product.spec, orderNo), toneMapped: false, side: THREE.DoubleSide, transparent: true })
   );
   label.name = `成品标签${packIdx + 1}`;
-  label.position.set(0, gh / 2 - L.topGap, filmD / 2 + 0.005);
-  pile.add(label);
-  parent.add(pile);
+  label.rotation.x = -f.tilt;
+  label.position.set(segX, f.yc + yl * f.c + zl * f.s, last.z - yl * f.s + zl * f.c);
+  parent.add(label);
 }
 
-// ---------- ① 单座立式玻璃货架(牛腿横梁式) + 各层成品垛 ----------
-function addVerticalRack(group, x, z, idx) {
+// ---------- ① 单座落地式立式玻璃靠架(L 型) + 3 个库位段 × 5 片 ----------
+// 架体构件(底框纵/横梁、后倾靠背立柱、侧斜撑、靠背横档、通长托梁、前挡柱)的行坐标
+// 全部由 rackFrameRows(FINISHEDGOODS) 派生 —— 与 c1~c12 判据同一事实源,建模侧零二次推导。
+function addVerticalRack(group, x, z, idx, col) {
   const R = FINISHEDGOODS.rack;
-  const P = FINISHEDGOODS.pack;
+  const F = R.frame;
   const g = new THREE.Group();
   g.name = `立式玻璃货架${idx + 1}`;
   g.position.set(x, 0, z);
   const postMat = paintedMetal({ color: R.postColor });
   const beamMat = paintedMetal({ color: R.beamColor });
-  // U-19-C(M2 P2-13):立柱须高出顶层梁 —— 顶层垛(1.35~1.6m)+ 靠背斜梁顶伸 0.10 全部位于
-  //   顶层梁之上,立柱若止于顶层梁则「货架托不住」;加高量 postExtra = 最大垛高 + 顶伸 + 余量。
-  const totalH = R.baseY + R.tiers * R.tierH + R.postExtra;
-  const halfW = R.bayW / 2;
-  // 四立柱(前/后各二)→ 合并为单 InstancedMesh(几何/材质/坐标/投影不变,消除 4 次 draw call)
-  const postIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, totalH, 0.12), postMat, 4);
-  postIM.name = `货架立柱阵${idx + 1}`;
-  postIM.castShadow = true;
-  const _pd = new THREE.Object3D();
-  let _pi = 0;
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      _pd.position.set(sx * halfW, totalH / 2, sz * R.depthZ);
-      _pd.rotation.set(0, 0, 0);
-      _pd.scale.set(1, 1, 1);
-      _pd.updateMatrix();
-      postIM.setMatrixAt(_pi++, _pd.matrix);
-    }
-  }
-  postIM.instanceMatrix.needsUpdate = true;
-  g.add(postIM);
-  // 顶部连接梁(前/后,沿 X)→ 合并为单 InstancedMesh
-  const topIM = new THREE.InstancedMesh(new THREE.BoxGeometry(R.bayW + 0.24, 0.1, 0.1), beamMat, 2);
-  topIM.name = `货架顶梁阵${idx + 1}`;
-  let _ti = 0;
-  for (const sz of [-1, 1]) {
-    _pd.position.set(0, R.baseY + R.tiers * R.tierH - 0.05, sz * R.depthZ);
-    _pd.rotation.set(0, 0, 0);
-    _pd.scale.set(1, 1, 1);
-    _pd.updateMatrix();
-    topIM.setMatrixAt(_ti++, _pd.matrix);
-  }
-  topIM.instanceMatrix.needsUpdate = true;
-  g.add(topIM);
-  // 每层牛腿横梁(前/后)→ 合并为单 InstancedMesh(depth 0.12,与改造前一致)
-  const tierIM = new THREE.InstancedMesh(new THREE.BoxGeometry(R.bayW + 0.24, 0.1, 0.12), beamMat, R.tiers * 2);
-  tierIM.name = `货架层梁阵${idx + 1}`;
-  tierIM.castShadow = true;
-  let _bi = 0;
-  for (let t = 0; t < R.tiers; t++) {
-    const y = R.baseY + (t + 1) * R.tierH;
-    for (const sz of [-1, 1]) {
-      _pd.position.set(0, y, sz * R.depthZ);
-      _pd.rotation.set(0, 0, 0);
-      _pd.scale.set(1, 1, 1);
-      _pd.updateMatrix();
-      tierIM.setMatrixAt(_bi++, _pd.matrix);
-    }
-  }
-  tierIM.instanceMatrix.needsUpdate = true;
-  g.add(tierIM);
-  // 各层放成品包装垛(玻璃立排 + 微倾靠立),品种按列轮换
-  const pi = idx % FINISHEDGOODS.product.length;
-  const frames = [];
-  for (let t = 0; t < R.tiers; t++) {
-    const ly = R.baseY + (t + 1) * R.tierH + R.beamDepth / 2; // 托盘底坐落**梁顶面**(U-19-C2 M2 收口:原 +0.06 悬空 10mm)
-    addOnePack(g, 0, ly, R.leanZ, pi, idx * R.tiers + t);
-    frames.push(rackFrameRows(FINISHEDGOODS, pi, ly)); // 限位构件行(与判据同源)
-  }
-  // ④ A 字架式限位(每库位一套):靠背斜梁 ×2 + 横撑 ×2 + 前挡脚 ×1 + 侧挡柱 ×2。
-  //    —— 真实成品玻璃是「托盘 + A 字架 + 立排片材」成套存放/转运;5.5° 靠立必须有靠背,
-  //    否则只是把平叠垛斜过来放(改前垛体还整体悬在架体前沿外 0.13m,U-19-C 修)。
-  const B = R.backrest;
-  const railLen = frames[0].rails[0].len;
-  const railGeo = geoOf(`rail:${railLen.toFixed(3)}`, () => new THREE.BoxGeometry(B.rail, railLen, B.rail));
-  const bars = frames.flatMap((f) => f.bars);
-  const barGeo = geoOf(`bar:${bars[0].len.toFixed(3)}`, () => new THREE.BoxGeometry(bars[0].len, B.bar, B.bar));
-  const stops = frames.map((f) => f.stop);
-  const stopGeo = geoOf(`stop:${stops[0].w.toFixed(3)}`, () => new THREE.BoxGeometry(stops[0].w, stops[0].h, stops[0].d));
-  const divs = frames.flatMap((f) => f.dividers);
-  const divGeo = geoOf(`div:${divs[0].len.toFixed(3)}`, () => new THREE.BoxGeometry(R.divider.size, divs[0].len, R.divider.size));
-  g.add(rowsIM(`货架靠背斜梁阵${idx + 1}`, railGeo, postMat, frames.flatMap((f) => f.rails)));
-  g.add(rowsIM(`货架横撑阵${idx + 1}`, barGeo, beamMat, bars));
-  g.add(rowsIM(`货架前挡脚阵${idx + 1}`, stopGeo, beamMat, stops));
-  g.add(rowsIM(`货架侧挡柱阵${idx + 1}`, divGeo, postMat, divs));
+  const fr = rackFrameRows(FINISHEDGOODS);
+  // 底框:2 纵梁(沿 X)+ 2 端横梁(沿 Z)
+  g.add(rowsIM(`货架底梁阵${idx + 1}`,
+    geoOf(`long:${fr.innerLen.toFixed(3)}:${F.rail.toFixed(3)}`, () => new THREE.BoxGeometry(fr.innerLen, F.rail, F.rail)),
+    beamMat, fr.bottomLong));
+  g.add(rowsIM(`货架端梁阵${idx + 1}`,
+    geoOf(`cross:${F.depth.toFixed(3)}:${F.rail.toFixed(3)}`, () => new THREE.BoxGeometry(F.rail, F.rail, F.depth)),
+    beamMat, fr.bottomCross));
+  // 靠背立柱(后倾 backTilt;下端坐端横梁顶、上端 = 立柱顶高 h)
+  g.add(rowsIM(`货架靠背立柱阵${idx + 1}`,
+    geoOf(`post:${F.rail.toFixed(3)}:${fr.postLen.toFixed(3)}`, () => new THREE.BoxGeometry(F.rail, fr.postLen, F.rail)),
+    postMat, fr.posts));
+  // 侧斜撑(端框 YZ 平面:前端底梁 → 靠背立柱 braceTopY)
+  g.add(rowsIM(`货架侧斜撑阵${idx + 1}`,
+    geoOf(`brace:${F.brace.toFixed(3)}:${fr.braceLen.toFixed(3)}`, () => new THREE.BoxGeometry(F.brace, fr.braceLen, F.brace)),
+    postMat, fr.braces));
+  // 靠背横档(沿斜面 2 道;前表面即玻璃背面接触平面)
+  g.add(rowsIM(`货架靠背横档阵${idx + 1}`,
+    geoOf(`rail:${fr.backRails[0].len.toFixed(3)}:${F.backRail.toFixed(3)}`, () => new THREE.BoxGeometry(fr.backRails[0].len, F.backRail, F.backRail)),
+    beamMat, fr.backRails));
+  // 通长托梁(玻璃底坐面 = 托梁顶 floorY)
+  const tray = new THREE.Mesh(
+    geoOf(`tray:${fr.tray.len.toFixed(3)}:${F.trayH.toFixed(3)}:${F.trayD.toFixed(3)}`, () => new THREE.BoxGeometry(fr.tray.len, F.trayH, F.trayD)),
+    beamMat
+  );
+  tray.name = `货架托梁${idx + 1}`;
+  tray.position.set(fr.tray.x, fr.tray.y, fr.tray.z);
+  tray.receiveShadow = true;
+  g.add(tray);
+  // 前挡柱(每段 2 根,立于托梁前缘,防片材沿斜面下滑)
+  g.add(rowsIM(`货架前挡柱阵${idx + 1}`,
+    geoOf(`stop:${F.stopW.toFixed(3)}:${F.stopH.toFixed(3)}`, () => new THREE.BoxGeometry(F.stopW, F.stopH, F.stopW)),
+    postMat, fr.stops));
+  // 3 个库位段各立放 5 片(品种按列轮换:pi = col % product.length,与 finished-carry 品种列一致)
+  const pi = col % FINISHEDGOODS.product.length;
+  segCentersOf(FINISHEDGOODS).forEach((sx, t) => addSegGlass(g, sx, pi, idx * R.tiers + t));
   group.add(g);
 }
 
@@ -508,7 +409,7 @@ function addForklift(group, c) {
 //     本轮以表体为准,消除"头部与明细不自洽"这一隐蔽矛盾。)
 // ② **件/片双口径** —— 表体每行同时给"片数 / 件数",中空按 SIM.kitting.INSULATING.panes(=2)
 //    折算(与状态机成组投料**同源**,不另立规则),其余品种 1 片 = 1 件。
-// ③ 库位数 36 仍由场景货架派生(与看板"库位 36"同源);每库位容量参考值 36 片
+// ③ 库位数 36 仍由场景库位段派生(与看板"库位 36"同源);每库位容量参考值 36 片
 //    (玻璃垛存厚 220mm ÷ 6mm 钢化,见 docs/authenticity-params.md §6.4)。
 const WMS_BAYS = FINISHEDGOODS.rack.rows.length * FINISHEDGOODS.rack.xPos.length * FINISHEDGOODS.rack.tiers;
 
@@ -755,7 +656,7 @@ function addWarnSigns(group, warn) {
   }
 }
 
-// ---------- 入口:构建成品区(立式玻璃成品库) ----------
+// ---------- 入口:构建成品区(落地式立式玻璃靠架成品库) ----------
 // U-12 批①⑥:WMS 看板动态化 —— createFinishedGoods 返回值从 Group 扩展为
 // { group, wms } 接口(wms.delivered 累计 / wms.pushFeed 喂入 / wms.reset 清零);
 // main.js 以 finished.group 入系统组,finished.wms 与成品承运 delivered 对账。
@@ -767,8 +668,8 @@ export function createFinishedGoods(scene) {
   const R = FINISHEDGOODS.rack;
   let idx = 0;
   for (const rz of R.rows) {
-    for (const rx of R.xPos) {
-      addVerticalRack(group, rx, rz, idx);
+    for (let col = 0; col < R.xPos.length; col++) {
+      addVerticalRack(group, R.xPos[col], rz, idx, col);
       idx++;
     }
   }

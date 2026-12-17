@@ -1,3 +1,11 @@
+## 2026-12-17 15:05 第 11 轮 · 成品区重构为落地式立式玻璃靠架（USER 区 · 用户点名「玻璃架和玻璃架上放置的玻璃都是错的…成品区域也不是这样叠摞放置的」）
+
+- **问题**：成品区是「3 层牛腿横梁货架 + 每库位 1 垛（木托盘 + 5 片沿厚度 20mm 叠排 + 缠绕膜 + 护角 + 打包带 ×4）」，与玻璃深加工厂真实成品库不符。真实形态 = **落地式 L 型立式玻璃靠架**（底框 + 后倾靠背 + 侧斜撑），玻璃**单片立放**、片间四角 EVA 垫块、前挡柱限位、通长托梁承托，无托盘/膜/护角/打包带。
+- **实现（4 源码 + 1 守卫 + 1 探针）**：`factory-layout.js` `rack` 新 schema（`rows/xPos` 2×6、`tiers:3`、`segPitch:1.6`、`backTilt:0.10`、`depthZ:0.475`、`frame{len 5.0/h 2.30/depth 0.95/rail 0.08/baseY 0.06/backFaceZ −0.30/backRail 0.06×2/tray 0.06×0.42/stop 0.28×0.05×6}`、`ratedKgPerSeg 400`）与 `pack` 新 schema（`n:5/w:1.5/t:0.008/gap:0.06/padSize,T:0.05/padInset:0.08/floorY:0.16/gh/faceDensity`；删 `pallet/film/corner/strap`）；`sim/finished-rack.js` 重写（`backPlaneOf/segCentersOf/sheetFootprint/segSheetRows/segPadRows/rackFrameRows/segLoadKg/rowClearance` + 14 类 24 行判据）；`factory/finished-goods.js` 架体段重写（12 座 × 3 段 × 5 片立放，6 类构件走 `rowsIM` + 托梁单 Mesh + 片/垫 IM + 标签，几何 12 套）；`fx/finished-carry.js` 36 槽（y=0.16 单层、x 18 位、z 2 排）、`slotPool` 最近列心。
+- **判据**：`test-finished-carry.mjs` 6.1/6.3/L2/7.1~7.5 全段改写 —— 14 类判据基准 0 失败、**28 变异体 28/28 首败归因互异覆盖 14 类**、三品种荷载手算一致（168.75 / 253.125 / 366.0 kg）、7.3b node 真构造 Box3 7 类（托梁顶 0.160 = floorY、末片顶背角贴 `z(y)`、前挡柱净隙 25.3mm、横档前表面、整架包络）、建模消费与无旧残留、文档 §59 + 第 11 轮。`probe-finished-rack.mjs` 重写（新对象名、`limitGeo===12`、新机位）。
+- **口径**：靠背接触平面以最高片（1.6m）顶背角贴 `backFaceZ=−0.30` 为唯一基准 `z(y)=backFaceZ+(yTopMax−y)·tanθ`；托梁顶 = 片底 = `floorY`；配置缺 `pallet/film/corner/strap` 四字段断言不存在（fail-closed）；额定 400kg/段 与旧 §36 的 500kg/库位不可互引。
+- **闸门（2026-12-17 收口实跑）**：全量 `test:all` **304/304**；`test-finished-carry` **164/0**；`probe-finished-rack.mjs` 本地 **41/0**（截图 1,469,287 B）；build `dist/assets/index-44vpToZ6.js` 1,572.84 kB（gzip 482.02 kB）；9 机位截图 `tmp-r10/new-*.png`。线上：ONLINE_PLACEHOLDER
+
 ## 2026-12-17 13:40 第 10 轮 · 收尾：9 个提交推送 + GitHub Pages 部署验证（USER 区 · 用户「迭代至少10轮后给出预览地址」收尾）
 
 - **推送**：`origin main` `556da2c..2b68caf`（第 1~9 轮累计 9 个提交，含 Round 9 `2b68caf` 贴面柔边）。

@@ -1,278 +1,399 @@
-// U-19-C 成品库「立放 + 限位」几何与荷载事实源(纯函数区:零 THREE / 零 DOM,可 node 直测)
+// 成品区「落地式立式玻璃靠架」几何与荷载事实源(纯函数区:零 THREE / 零 DOM,可 node 直测)
 //
-// 立项依据(用户 2026-11-27 08:09 点名「成品仓库…仍存在较大的与实际的偏离」):
-//   审计 `docs/2026-11-27-0810-流转与仓储真实性审计.md` §3.3 C1/C2/C3。
-//   本轮遗留复核(以代码为准)发现两处文档滞后于代码、一处未登记的物理缺陷:
-//     ① **C1「5 片水平叠放」与代码不符** —— `addOnePack()` 的片体是
-//        `BoxGeometry(P.w, gh, P.t)` = 1.7m 宽 × 1.35~1.6m 高 × 8mm 厚,沿 **Z(厚度方向)**
-//        按 `stepZ` 步距排开 → 本来就是「片与片沿厚度方向立排」,不是平叠。故 C1 判定
-//        应由「偏离」订正为「符合(描述有误)」,审计原文按纪律只在尾部追加订正节。
-//     ② **C2「无前挡块/分隔柱」成立**,且真实立放的 5.5° 靠立必须有靠背依托。
-//     ③ **未登记缺陷 C5**:改前 `rax.leanZ = 0.45` 使垛体 z∈[0.37, 0.53],而货架前梁外
-//        表面仅 z=0.24 → **整垛悬在架体前沿之外 0.13m**,托盘 0.55m 深有 0.49m 悬挑,
-//        5.5° 倾斜没有任何靠背生根处("假倾斜")。修法 = 垛位回到层梁支承区正上方
-//        (组合重心投影落在牛腿横梁支承面内),并给每垛补 A 字架式靠背斜梁 + 前挡脚
-//        + 侧挡柱 —— 真实成品玻璃就是「托盘 + A 字架 + 立排片材 + 限位」成套存放/转运。
+// 2026-12-17 重构(用户点名「玻璃架和玻璃架上放置的玻璃都是错的。不符合玻璃深加工厂真实的玻璃
+//   架子,成品区域也不太对,不是这样叠摞放置的」):
+//   改前是「3 层牛腿横梁货架 + 每层木托盘 + 缠绕膜/护角/打包带成品垛」——那是托盘式仓储货架,
+//   且 5 片玻璃沿厚度方向紧贴叠排(片距 12mm),不是玻璃深加工厂成品区的真实形态。
+//   **真实形态**:玻璃深加工厂成品区是一排排**落地式 L 型钢结构靠架**(方管焊接:底框 + 后倾
+//   靠背立柱 + 侧斜撑 + 靠背横档 + 通长托梁 + 前挡柱);每座架沿长分 3 个库位段,每段**单片立放**
+//   5 片玻璃:片厚 8mm、片间净距 60mm(可见空隙,片间四角夹 EVA 垫块)、整体后倾 5.73° 靠在
+//   靠背平面上、片底坐在托梁顶面(floorY)、前端由 2 根前挡柱限位。**无托盘、无缠绕膜、无打包带**
+//   (架上单片不打包,打包只发生在出货装车/木箱)。几何/判据全在本模块派生,建模与守卫同源。
 //
-// U-19-C2(2026-12-03)延续同一诉求的残余项:**架体进深 0.36m 装不下 0.55m 的托盘**
-//   —— 后梁整个落在托盘之外,托盘只有前梁一条支承线(接触宽 0.12m = 全深 21.8%),
-//   前缘外伸 0.215m。本轮把架体净深改 0.72m(梁距 = 托盘进深)、托盘进深 0.84m、
-//   垛位回到架体中心 leanZ=0,使前后两梁的支承面都落在托盘底面之内;
-//   判据由「重心落在前梁上」换据为「双梁承托 + 悬挑上界」(c2 / c11)。
+// 架体局部坐标(与 FINISHEDGOODS.rack 一致,单位 m;x = 沿架长,y = 离地高,z = 沿架深):
+//   x = 0 为架心,段中心 x = segPitch · (t − (tiers−1)/2),t = 0..tiers−1;
+//   z = 0 为架心,靠背(后倾方向)在 −z、取片正面在 +z;
+//   架体外包络:x ∈ ±len/2(±2.5)、z ∈ ±depthZ(±0.475)、立柱顶 y = h(2.30)。
 //
-// 坐标系(与 factory-layout 的 FINISHEDGOODS 一致,单位 m):
-//   x = 沿库位宽(bayW)方向,y = 离地高,z = 沿货架深度方向;z=0 为货架中心,
-//   前梁(z+)朝库前(叉车作业面),后梁(z-)朝库背。
-//   `ly` = 该层托盘底面高度(floor 起算),由 `R.baseY + (t+1)*R.tierH + 0.05` 派生
-//   （= 牛腿横梁**顶面**：梁高 0.1 居中于层线 ⇒ 顶面 +0.05。U-19-C2 M2 收口把原 0.06 订正为 0.05，
-//    红队 P2-D-02 实测托盘垫块底面比梁顶高 10mm —— 判据只看 z 投影，"承托"其实是悬空 10mm）。
+// 几何基准(全部由配置派生,不另立常数):
+//   θ = rack.backTilt;yTopMax = pack.floorY + max(pack.gh)·cosθ(最高片顶背角高)
+//   靠背接触平面 P:z(y) = frame.backFaceZ + (yTopMax − y)·tanθ,法线 n = (0, sinθ, cosθ)
+//   —— 最靠架背的一片(i=0)背面整面贴合 P;其余片沿法向逐片前移 (t + gap);
+//   每片最低角(后下角)落在 y = pack.floorY(= 托梁顶面 = baseY + rail/2 + trayH)。
 
-/** 片材堆叠步距(Z 向,片厚 + 片间垫片间隙) */
-export function stackStepZOf(FG) {
+import { SAFETY } from '../config/factory-layout.js';
+import { SIM } from '../config/simulation-config.js';
+
+// AGV-01 车体半宽(m;车体宽 1.4m,与 factory/agv 模型一致)—— 用于 c12_aisle 净距核算
+const AGV_HALF_W = 0.7;
+
+/** 靠背接触平面 P(与玻璃背面共面):返回 θ 的三角量与 zAt(y) */
+export function backPlaneOf(FG) {
   const P = FG.pack;
-  return P.t + P.gap;
+  const R = FG.rack;
+  const F = R.frame;
+  const theta = R.backTilt;
+  const s = Math.sin(theta);
+  const c = Math.cos(theta);
+  const tan = s / c;
+  const yTopMax = P.floorY + Math.max(...P.gh) * c;
+  const zAt = (y) => F.backFaceZ + (yTopMax - y) * tan;
+  return { theta, s, c, tan, yTopMax, zAt };
 }
 
-/** 含缠绕膜的垛体厚度(膜包住整叠片材,前后各 25mm) */
-export function filmDepthOf(FG) {
-  return FG.pack.n * stackStepZOf(FG) + 0.05;
+/** 每座靠架的库位段中心(相对架心 x,数组长度 = rack.tiers) */
+export function segCentersOf(FG) {
+  const R = FG.rack;
+  return Array.from({ length: R.tiers }, (_, t) => R.segPitch * (t - (R.tiers - 1) / 2));
 }
 
 /**
- * 单垛(含托盘)的几何足迹 —— 全部由 `leanZ / backTilt / pack.*` 派生,不另立常数。
+ * 单库位段玻璃片组足迹 —— 全部由 backTilt / backFaceZ / pack.* 派生。
  * @param {object} FG FINISHEDGOODS 配置
- * @param {number} pi 品种序号(pack.tints / gh 的下标)
- * @param {number} ly 该层托盘底面高度
+ * @param {number} pi 品种序号(pack.gh / tints / faceDensity 的下标)
+ * @param {number} segX 段中心 x(相对架心)
  */
-export function packFootprint(FG, pi, ly) {
+export function sheetFootprint(FG, pi, segX) {
   const P = FG.pack;
-  const R = FG.rack;
+  const F = FG.rack.frame;
+  const B = backPlaneOf(FG);
   const gh = P.gh[pi];
-  const tilt = R.backTilt;
-  const s = Math.sin(tilt);
-  const c = Math.cos(tilt);
-  const half = filmDepthOf(FG) / 2;
-  const palletTop = ly + P.pallet.block + P.pallet.h;
-  // 垛心高度:倾斜后垛体的最低角正好落在托盘顶面(M2 P1-1:原 yc=palletTop+gh/2 会使
-  //   后下角沉入托盘 4.5mm)。yc = palletTop + (gh/2)cosθ + (filmD/2)sinθ
-  const yc = palletTop + (gh / 2) * c + half * s;
-  // 倾斜平面上的点:给定高度 y,垛背面 / 正面所在 z
-  const zBackAt = (y) => R.leanZ - (y - yc) * (s / c) - half / c;
-  const zFrontAt = (y) => R.leanZ - (y - yc) * (s / c) + half / c;
-  const yTop = palletTop + gh;
+  const t = P.t;
+  const gap = P.gap;
+  const n = P.n;
+  const step = t + gap;
+  // 片心高:最低角(后下角)→ 恰落 floorY
+  const yc = P.floorY + (gh / 2) * B.c + (t / 2) * B.s;
+  const yLow = P.floorY;
+  const yTop = P.floorY + gh * B.c;
+  // 末片(i=0,最靠架背)中心 z:其背面上顶角 = (yTop, zAt(yTop) + backGap)
+  const zTop0 = B.zAt(yTop) + P.backGap;
+  const z0 = zTop0 + (gh / 2) * B.s + (t / 2) * B.c;
+  const zLast = z0 + (n - 1) * step;
   return {
     pi,
-    ly,
+    segX,
     gh,
-    tilt,
-    half,
-    palletTop,
+    tilt: B.theta,
+    s: B.s,
+    c: B.c,
+    n,
+    t,
+    gap,
+    step,
+    D: (n - 1) * step + t, // 片组总厚(片间净距计入)
+    yLow,
     yc,
     yTop,
-    zBackAt,
-    zFrontAt,
-    // 关键特征点(供判据与建模共用,消除两处各自推导)
-    zBackBottom: zBackAt(palletTop),
-    zBackTop: zBackAt(yTop),
-    zFrontBottom: zFrontAt(palletTop),
-    zFrontTop: zFrontAt(yTop),
-    zMin: zBackAt(yTop),
-    zMax: zFrontAt(palletTop),
-    // 托盘足迹(托盘中心与垛同 z = leanZ)
-    palletZmin: R.leanZ - P.pallet.d / 2,
-    palletZmax: R.leanZ + P.pallet.d / 2,
-    // 组合重心投影(片材与托盘同心于 leanZ → 重心 z = leanZ;用于"是否压在层梁上"判据)
-    comZ: R.leanZ,
+    z0,
+    zLast,
+    // 特征角点(供判据与探针:同一事实源)
+    zTop0,
+    zBackTop: z0 - (gh / 2) * B.s - (t / 2) * B.c,
+    zFrontBottom: zLast + (gh / 2) * B.s + (t / 2) * B.c,
+    zBackBottom: z0 + (gh / 2) * B.s - (t / 2) * B.c,
+    zFrontTop: zLast - (gh / 2) * B.s + (t / 2) * B.c,
+    trayTop: F.baseY + F.rail / 2 + F.trayH,
   };
+}
+
+/** 单库位段 n 片玻璃的行(直接喂 InstancedMesh:position + rotation.x) */
+export function segSheetRows(FG, pi, segX) {
+  const f = sheetFootprint(FG, pi, segX);
+  const rows = [];
+  for (let i = 0; i < f.n; i++) {
+    rows.push({ i, x: segX, y: f.yc, z: f.z0 + i * f.step, rx: -f.tilt });
+  }
+  return rows;
 }
 
 /**
- * 单层单垛的限位构件(A 字架式):靠背斜梁 ×2 + 横撑 ×2 + 前挡脚 ×1 + 侧挡柱 ×2。
- * 全部坐落于托盘面(palletTop)之上,与片材背面/前缘保持 `stop.gap` 级微间隙。
- * 返回的是「可直接喂 InstancedMesh 的行」—— 建模侧不再重复推导任何坐标。
+ * 单库位段片间 EVA 垫块行:每道片间四角各 1 块(沿片面内缩 padInset),
+ * 垫块中心落在片间净距中线上(距片 i 前面 padT 与 gap 之差的一半)。
  */
-export function rackFrameRows(FG, pi, ly) {
+export function segPadRows(FG, pi, segX) {
   const P = FG.pack;
-  const R = FG.rack;
-  const f = packFootprint(FG, pi, ly);
-  const B = R.backrest;
-  const railR = B.rail / 2;
-  const railTopY = f.palletTop + f.gh + B.topExt;
-  const railBotZ = f.zBackAt(f.palletTop) - railR - B.standOff;
-  const railTopZ = f.zBackAt(railTopY) - railR - B.standOff;
-  const railLen = Math.hypot(railTopY - f.palletTop, railTopZ - railBotZ);
-  const railX = P.w / 2 - B.xInset;
-  const rails = [-1, 1].map((sx) => ({
-    x: sx * railX,
-    y: (f.palletTop + railTopY) / 2,
-    z: (railBotZ + railTopZ) / 2,
-    len: railLen,
-    rx: -f.tilt,
-    botZ: railBotZ,
-    topZ: railTopZ,
-    botY: f.palletTop,
-    topY: railTopY,
-    innerZ: (y) => f.zBackAt(y), // 斜梁正面贴垛背面(同一函数,禁止另立平面)
-  }));
-  // 横撑:连两斜梁的水平杆,置于斜梁之后(不与片材干涉)
-  const barX = railX + B.rail / 2;
-  const bars = B.barFrac.map((fr) => {
-    const y = f.palletTop + f.gh * fr;
-    return { x: 0, y, z: f.zBackAt(y) - B.rail - B.bar / 2, len: barX * 2, rx: 0 };
-  });
-  // 前挡脚:压在托盘面上、贴垛前缘(防片材沿 5.5° 斜面下滑)
-  const stopW = P.w + 0.06;
-  const stopZ = f.zFrontBottom + R.stop.gap + R.stop.d / 2;
-  const stop = {
-    x: 0,
-    y: f.palletTop + R.stop.h / 2,
-    z: stopZ,
-    w: stopW,
-    h: R.stop.h,
-    d: R.stop.d,
-    innerZ: stopZ - R.stop.d / 2,
-  };
-  // 侧挡柱:库位两侧竖柱,限制片材侧向滑移/倾覆(真实成品立放架的两端挡柱)
-  const divX = P.w / 2 + R.divider.gapX;
-  const divY0 = f.palletTop;
-  const divY1 = f.palletTop + f.gh + R.divider.topExt;
-  const dividers = [-1, 1].map((sx) => ({
-    x: sx * divX,
-    y: (divY0 + divY1) / 2,
-    z: R.leanZ,
-    len: divY1 - divY0,
-  }));
-  return { foot: f, rails, bars, stop, dividers, railTopY, divY1 };
+  const f = sheetFootprint(FG, pi, segX);
+  const sx = P.w / 2 - P.padInset;
+  const sy = f.gh / 2 - P.padInset;
+  const zl = f.t / 2 + f.gap / 2; // 沿片法线(片 i 局部 +z)到垫块中心
+  const rows = [];
+  for (let i = 0; i < f.n - 1; i++) {
+    const zc = f.z0 + i * f.step;
+    for (const dx of [-sx, sx]) {
+      for (const dy of [-sy, sy]) {
+        // 绕 X 转 −θ:局部 (y, z) → 世界 (y·c + z·s, −y·s + z·c)
+        rows.push({
+          x: segX + dx,
+          y: f.yc + dy * f.c + zl * f.s,
+          z: zc - dy * f.s + zl * f.c,
+          rx: -f.tilt,
+        });
+      }
+    }
+  }
+  return rows;
 }
 
-/** 单库位荷载(kg):片材按品种面密度折重 + 木质托盘自重 */
-export function bayLoadKg(FG, pi) {
+/**
+ * 单座靠架的全部架体构件行(建模 InstancedMesh 与判据共用;坐标由 R.frame 派生):
+ *   bottomLong  纵梁 ×2(沿 X,置于底框 z=±railZ,长 = 侧框内净长)
+ *   bottomCross 端横梁 ×2(沿 Z,置于 x=±(len/2−rail/2),长 = depth)
+ *   posts       靠背立柱 ×2(后倾 backTilt:下端坐端横梁顶 baseY+rail/2,上端 y=h)
+ *   braces      侧斜撑 ×2(端框 YZ 平面:前端底梁 → 靠背立柱 braceTopY 高)
+ *   backRails   靠背横档 ×N(沿斜面 −backTilt,前表面即接触平面 P)
+ *   tray        通长托梁(玻璃底坐面 floorY = 底梁顶 + trayH)
+ *   stops       前挡柱 ×(tiers×2)(每段 2 根,立于托梁前缘)
+ */
+export function rackFrameRows(FG) {
+  const R = FG.rack;
+  const F = R.frame;
+  const P = FG.pack;
+  const B = backPlaneOf(FG);
+  const theta = B.theta;
+  const sideX = F.len / 2 - F.rail / 2;
+  const innerLen = F.len - 2 * F.rail; // 侧框内净长(纵梁/托梁/横档的跨度)
+  const zPostOf = (y) => B.zAt(y) - ((F.backRail + F.rail) / 2) / B.c; // 立柱轴线(在横档之后)
+  const bottomLong = [-1, 1].map((sz) => ({ x: 0, y: F.baseY, z: sz * F.railZ }));
+  const bottomCross = [-1, 1].map((sx) => ({ x: sx * sideX, y: F.baseY, z: 0 }));
+  // 靠背立柱:下端 y0 = 端横梁顶(baseY + rail/2),上端 y1 = h;沿倾斜轴线长 = (y1−y0)/cosθ
+  const postFootY = F.baseY + F.rail / 2;
+  const postLen = (F.h - postFootY) / B.c;
+  const posts = [-1, 1].map((sx) => ({
+    x: sx * sideX,
+    y: (postFootY + F.h) / 2,
+    z: zPostOf((postFootY + F.h) / 2),
+    rx: -theta,
+  }));
+  // 侧斜撑:前端底梁顶 (railZ, postFootY) → 靠背立柱 braceTopY 处轴线
+  const braceTopY = F.braceTopY;
+  const braceDz = zPostOf(braceTopY) - F.railZ;
+  const braceDy = braceTopY - postFootY;
+  const braceLen = Math.hypot(braceDy, braceDz);
+  const braceRx = Math.atan2(braceDz, braceDy);
+  const braces = [-1, 1].map((sx) => ({
+    x: sx * sideX,
+    y: (postFootY + braceTopY) / 2,
+    z: (F.railZ + zPostOf(braceTopY)) / 2,
+    len: braceLen,
+    rx: braceRx,
+    footY: postFootY,
+    footZ: F.railZ,
+    topY: braceTopY,
+    topZ: zPostOf(braceTopY),
+  }));
+  // 靠背横档:沿斜面放置(前表面在 P 上),长度 = 侧框内净长
+  const backRails = F.backRailY.map((y) => ({
+    x: 0,
+    y,
+    z: B.zAt(y) - (F.backRail / 2) / B.c,
+    len: innerLen,
+    rx: -theta,
+  }));
+  // 通长托梁(截面 trayH × trayD,顶面 = floorY)
+  const tray = {
+    x: 0,
+    y: F.baseY + F.rail / 2 + F.trayH / 2,
+    z: F.trayZ,
+    len: innerLen,
+    h: F.trayH,
+    d: F.trayD,
+    topY: F.baseY + F.rail / 2 + F.trayH,
+    zMin: F.trayZ - F.trayD / 2,
+    zMax: F.trayZ + F.trayD / 2,
+  };
+  // 前挡柱:每段 2 根,立于托梁面
+  const stops = [];
+  for (const segX of segCentersOf(FG)) {
+    for (const sx of [-1, 1]) {
+      stops.push({
+        x: segX + sx * F.stopDx,
+        y: P.floorY + F.stopH / 2,
+        z: F.stopZ,
+        w: F.stopW,
+        h: F.stopH,
+        d: F.stopW,
+      });
+    }
+  }
+  return {
+    theta,
+    sideX,
+    innerLen,
+    postFootY,
+    postLen,
+    braceLen,
+    backRails,
+    bottomLong,
+    bottomCross,
+    posts,
+    braces,
+    tray,
+    stops,
+    trayTopY: tray.topY,
+  };
+}
+
+/** 单库位段荷载(kg):片材按品种面密度折重(架上单片不打包 ⇒ 无托盘自重) */
+export function segLoadKg(FG, pi) {
   const P = FG.pack;
   const gh = P.gh[pi];
   const sheetKg = P.w * gh * P.faceDensity[pi];
-  const totalKg = P.n * sheetKg + P.palletKg;
-  const rated = FG.rack.ratedKgPerTier;
-  return {
-    pi,
-    gh,
-    sheetKg,
-    totalKg,
-    rated,
-    util: totalKg / rated,
-  };
+  const totalKg = P.n * sheetKg;
+  const rated = FG.rack.ratedKgPerSeg;
+  return { pi, gh, sheetKg, totalKg, rated, util: totalKg / rated };
 }
 
 /**
- * 立放 + 限位的可证伪判据集合(单一 verdict:守卫与反向自证喂同一套断言)。
- * 每条返回 { id, ok, msg } —— 故意不用「存在性」措辞,全部为数值/关系判据。
+ * 两排靠架与 AGV 南主干道 / 南侧安全通道标线带的净距(纯函数;SAFETY / SIM 为既有事实源)。
+ *   laneClear  北排北面到 AGV 车道边(中心线 z=33 ± 车半宽 0.7)的净距
+ *   intrude    两排架面与安全通道标线带 z∈[35.5±0.65] 的最大重叠宽度
+ */
+export function rowClearance(FG) {
+  const R = FG.rack;
+  const cz = FG.pos.z;
+  const lane = SAFETY.lanes.find((l) => l.name === '南侧安全通道');
+  const agvZ = SIM.agv.route[0].z;
+  const z1 = lane.z - lane.w / 2;
+  const z2 = lane.z + lane.w / 2;
+  const faces = R.rows.map((rz) => ({ n: cz + rz - R.depthZ, s: cz + rz + R.depthZ }));
+  const north = faces.map((f) => f.n).filter((n) => n > agvZ);
+  const laneClear = north.length ? Math.min(...north) - agvZ - AGV_HALF_W : -Infinity;
+  const intrude = Math.max(...faces.map((f) => Math.max(0, Math.min(f.s, z2) - Math.max(f.n, z1))));
+  return { agvZ, agvHalf: AGV_HALF_W, safe: { z1, z2 }, faces, laneClear, intrude };
+}
+
+/**
+ * 落地立式靠架的可证伪判据集合(单一 verdict:守卫与反向自证喂同一套断言)。
+ * 每条返回 { id, ok, msg } —— 全部为数值/关系判据,按机理分段求值(保证 firstFail 可归因)。
  */
 export function rackLimitRows(FG) {
   const R = FG.rack;
+  const F = R.frame;
   const P = FG.pack;
-  const B = R.backrest;
+  const B = backPlaneOf(FG);
   const rows = [];
   const push = (id, ok, msg) => rows.push({ id, ok: !!ok, msg });
-  const beamMin = R.depthZ - R.beamDepth / 2;
-  const beamMax = R.depthZ + R.beamDepth / 2;
-  const backPostFront = -R.depthZ + 0.06; // 后立柱内表面(z 负侧立柱中心 -depthZ,截面 0.12)
-  for (let pi = 0; pi < P.gh.length; pi++) {
-    for (let t = 0; t < R.tiers; t++) {
-      const ly = R.baseY + (t + 1) * R.tierH + R.beamDepth / 2; // 梁顶面(0.05)
-      const F = rackFrameRows(FG, pi, ly);
-      const f = F.foot;
-      if (t === 0 && pi === 0) {
-        // c1 立排语义:片厚 ≤ 20mm、片高 ≥ 1.2m、高厚比 ≥ 60(立放;平叠时为反例)
-        push('c1_upright', P.t <= 0.02 && f.gh >= 1.2 && f.gh / P.t >= 60,
-          `立排:片 ${P.w}×${f.gh}×${P.t}m(高厚比 ${(f.gh / P.t).toFixed(0)} ≥ 60,片厚 ≤ 20mm)`);
-        // c8 托盘必须完整承托垛脚(排在 c2 之前:托盘缩小时先报"承不住垛",避免被双梁判据抢先归因)
-        push('c8_pallet_covers', f.palletZmin <= f.zMin + 0.01 && f.palletZmax >= f.zMax - 0.01,
-          `托盘 z∈[${f.palletZmin.toFixed(3)}, ${f.palletZmax.toFixed(3)}] 覆盖垛体 z∈[${f.zMin.toFixed(3)}, ${f.zMax.toFixed(3)}]`);
-        // c2 双梁承托(U-19-C2 换据):改前只判"组合重心落在**前**梁支承面 [0.12,0.24]",
-        //    而后梁 z=−0.18 整个落在 0.55m 托盘(改前 z∈[−0.095,0.455])之外 ⇒ 托盘实际
-        //    只有前梁一条支承线(占全深 21.8%)。真实牛腿横梁货架是**两条支承线**共同承托,
-        //    故判据改为:① 前/后两梁的支承面都完整落在托盘足迹内(让 5mm 制造公差);
-        //    ② 组合重心投影落在两梁轴线之间(越出即倾覆)。
-        const rearBeamMin = -beamMax, rearBeamMax = -beamMin;
-        const rearOnPallet = f.palletZmin <= rearBeamMin + 0.005;
-        const frontOnPallet = f.palletZmax >= beamMax - 0.005;
-        const comBetween = f.comZ >= rearBeamMin && f.comZ <= beamMax;
-        // M2 P2-D-02:双梁承托只判 Z 投影会漏掉「托盘悬在梁顶之上」—— 补 Y 向接触判据
-        //   (托盘底面 = ly,梁顶面 = baseY+(t+1)·tierH + beamDepth/2)。
-        const beamTopY = R.baseY + (t + 1) * R.tierH + R.beamDepth / 2;
-        const yContact = Math.abs(ly - beamTopY) <= 0.002;
-        push('c2_com_on_beam', rearOnPallet && frontOnPallet && comBetween && yContact,
-          `双梁承托:后梁支承面 [${rearBeamMin.toFixed(3)}, ${rearBeamMax.toFixed(3)}] / 前梁 [${beamMin.toFixed(3)}, ${beamMax.toFixed(3)}] 均在托盘 z∈[${f.palletZmin.toFixed(3)}, ${f.palletZmax.toFixed(3)}] 之内(后${rearOnPallet ? '✓' : '✗'}前${frontOnPallet ? '✓' : '✗'}),组合重心 z=${f.comZ.toFixed(3)} 落在两梁轴线之间,Y 向接触:托盘底 ${ly.toFixed(3)} ↔ 梁顶 ${beamTopY.toFixed(3)}(净差 ${((ly - beamTopY) * 1000).toFixed(1)}mm ∈ ±2mm)`);
-        // c3 垛体不得整体悬出架体前沿(背面底部须在前梁外表面之内、背面顶部不越后立柱)
-        push('c3_pack_in_rack', f.zBackBottom <= beamMax && f.zBackTop >= backPostFront,
-          `垛背面 z∈[${f.zBackTop.toFixed(3)}, ${f.zBackBottom.toFixed(3)}] 落在架体深度内(前梁外表面 ${beamMax.toFixed(3)} / 后立柱内表面 ${backPostFront.toFixed(3)})`);
-        // c11 托盘进深上界与居中(M2 P2-D-01 收口):红队指出「悬挑 ≤0.10m」被 c2 数学蕴含
-        //   (c2 通过时悬挑 ≤5mm),下界 0.60 亦被蕴含 ⇒ 原写法只有「d ≤ 1.20」一条有效。
-        //   现改为**独立**的两条:① 进深上界 ≤1.20m(防「把托盘做成 3m 深让判据通过」);
-        //   ② 两端超出梁外缘的**对称差 ≤50mm**(托盘偏心 = 一端长一端短,叉车叉入会翘)。
-        const overF = Math.max(0, f.palletZmax - beamMax);
-        const overR = Math.max(0, rearBeamMin - f.palletZmin);
-        const asym = Math.abs(overF - overR);
-        push('c11_pallet_overhang', P.pallet.d >= 0.60 && P.pallet.d <= 1.20 && asym <= 0.05,
-          `托盘进深 ${P.pallet.d}m ∈ [0.60,1.20];两端超出梁外缘 ${(overF * 1000).toFixed(0)}/${(overR * 1000).toFixed(0)}mm、对称差 ${(asym * 1000).toFixed(0)}mm ≤ 50mm(覆盖性由 c2 判,此处不重复计入)`);
-        // c7 库位承重
-        const worst = P.gh.map((_, i) => bayLoadKg(FG, i)).reduce((a, b) => (a.totalKg >= b.totalKg ? a : b));
-        const light = P.gh.map((_, i) => bayLoadKg(FG, i)).reduce((a, b) => (a.totalKg <= b.totalKg ? a : b));
-        push('c7_bay_load', worst.totalKg <= worst.rated && worst.rated >= 400 && worst.rated <= 1000,
-          `最重库位 ${worst.totalKg.toFixed(2)}kg ≤ 额定 ${worst.rated}kg(利用率 ${(worst.util * 100).toFixed(1)}%;额定须落在重型横梁货架 400~1000kg/层区间),最轻 ${light.totalKg.toFixed(2)}kg`);
-        push('c7b_sheet_weight', light.sheetKg >= 35 && worst.sheetKg <= 95,
-          `单片面重 ${light.sheetKg.toFixed(1)}~${worst.sheetKg.toFixed(1)}kg ∈ [35,95]kg(1.7×1.35~1.6m 成品片)`);
-      }
-      // c9 垛体竖向延伸必须放得进本层净空(含倾斜后的竖向分量;上轮净距断言漏算托盘)
-      if (t < R.tiers - 1) {
-        const packTopY = f.yc + (f.gh / 2) * Math.cos(f.tilt) + f.half * Math.sin(f.tilt);
-        const beamBottom = R.baseY + (t + 2) * R.tierH - 0.05;
-        push('c9_pack_fit', packTopY + 0.02 <= beamBottom,
-          `垛顶 y=${packTopY.toFixed(3)} + 20mm ≤ 上层梁底 ${beamBottom.toFixed(3)}(净空 ${(beamBottom - packTopY).toFixed(3)}m)`);
-      }
-      // c10 顶层结构包络:最上层垛体 + 靠背斜梁顶伸不得高出立柱顶(否则是「货架托不住」)
-      if (t === R.tiers - 1) {
-        const postTop = R.baseY + R.tiers * R.tierH + R.postExtra;
-        push('c10_top_envelope', F.railTopY <= postTop - 0.02,
-          `顶层斜梁顶 y=${F.railTopY.toFixed(2)} ≤ 立柱顶 y=${postTop.toFixed(2)}(余量 ${(postTop - F.railTopY).toFixed(2)}m)`);
-      }
-      // c4 前挡脚:高度成规格、贴合垛前缘、落在托盘面上
-      const innerGap = F.stop.innerZ - f.zFrontBottom;
-      if (t === 0) {
-        push('c4_stop', R.stop.h >= 0.05 && R.stop.h <= 0.12 && innerGap >= 0.004 && innerGap <= 0.04 &&
-          F.stop.innerZ > f.palletZmin && F.stop.innerZ + R.stop.d <= f.palletZmax,
-          `前挡脚 h=${R.stop.h}m、与垛前缘间隙 ${(innerGap * 1000).toFixed(1)}mm ∈ [4,40]mm、座落托盘面`);
-      }
-      // c5 靠背斜梁:贴合垛背面、下端落在托盘面内、上端不越后立柱且不顶上层梁
-      if (pi === 0) {
-        // 取斜梁自身的跨中高度比对(斜梁跨 palletTop..railTopY,与垛跨中不同高度,
-        //   按垛跨中比会引入 topExt/2·tanθ ≈ 4.8mm 的假间隙)
-        const midY = (F.rails[0].botY + F.rails[0].topY) / 2;
-        const railFront = F.rails[0].z + (R.backrest.rail / 2) * Math.cos(f.tilt);
-        const gap = Math.abs(railFront - f.zBackAt(midY));
-        const railBot = F.rails[0].botZ;
-        const railTop = F.rails[0].topZ;
-        const beamBot = R.baseY + (t + 2) * R.tierH - R.beamDepth / 2;
-        const clearTop = t === R.tiers - 1 ? Infinity : beamBot - F.railTopY;
-        const railX = F.rails[0].x; // 斜梁轴线 X(负侧)
-        push('c5_backrest', gap <= 0.005 && B.standOff >= 0 && B.standOff <= 0.005 &&
-          Math.abs(railX) >= P.w / 2 - B.xInsetMax && Math.abs(railX) <= P.w / 2 - B.xInsetMin &&
-          railBot <= f.palletZmax && railBot >= f.palletZmin &&
-          railTop >= backPostFront && clearTop >= 0.02 &&
-          F.railTopY >= f.palletTop + f.gh - 0.02, // 斜梁须覆盖整个垛高(短于垛高=顶部无依托)
-          `靠背斜梁贴垛背(构造间隙 ${(B.standOff * 1000).toFixed(0)}mm + 斜梁厚度投影 ${(gap * 1000).toFixed(1)}mm)、轴线 x=±${Math.abs(railX).toFixed(2)} ∈ 片宽内缩区间、下端落托盘面、上端距梁底 ${clearTop === Infinity ? '顶层无上层梁' : clearTop.toFixed(3) + 'm'}`);
-      }
-      // c6 侧挡柱:不压片材(留 3~100mm),不顶上层梁
-      if (pi === 0) {
-        // 净距必须按几何算:柱内侧面 = 片边 + gapX − size/2;膜/护角外缘 = 片边 + 0.03
-        const filmHalf = (P.w + 0.06) / 2;
-        const inner = P.w / 2 + R.divider.gapX - R.divider.size / 2;
-        const net = inner - filmHalf;
-        const beamBot2 = R.baseY + (t + 2) * R.tierH - R.beamDepth / 2;
-        const clear2 = t === R.tiers - 1 ? Infinity : beamBot2 - F.divY1;
-        push('c6_divider', net >= 0.003 && net <= 0.05 && R.divider.size >= 0.04 && R.divider.size <= 0.10 && clear2 >= 0.02,
-          `侧挡柱内侧面距缠绕膜外缘净距 ${(net * 1000).toFixed(1)}mm ∈ [3,50]mm(柱宽 ${(R.divider.size * 1000).toFixed(0)}mm)、上端距梁底 ${clear2 === Infinity ? '顶层无上层梁' : clear2.toFixed(3) + 'm'}`);
-      }
-    }
+  const piList = P.gh.map((_, i) => i);
+  const segs = segCentersOf(FG);
+  const pids = piList.map((pi) => sheetFootprint(FG, pi, 0));
+  const fr = rackFrameRows(FG);
+  const trayTop = F.baseY + F.rail / 2 + F.trayH;
+  const trayZ0 = F.trayZ - F.trayD / 2;
+  const trayZ1 = F.trayZ + F.trayD / 2;
+  const sideInner = F.len / 2 - F.rail; // 侧框内表面 |x|
+  const railHalfY = (F.backRail / 2) * (B.c + B.s); // 倾斜方管竖向半高
+
+  // ① c1_upright 立放语义:片厚 ≤ 20mm、片高 ≥ 1.2m、高厚比 ≥ 60
+  for (const pi of piList) {
+    const f = pids[pi];
+    push('c1_upright', P.t <= 0.02 && f.gh >= 1.2 && f.gh / P.t >= 60,
+      `立放(品种${pi}):片 ${P.w}×${f.gh}×${P.t}m,高厚比 ${(f.gh / P.t).toFixed(0)} ≥ 60、片厚 ≤ 20mm、片高 ≥ 1.2m`);
+  }
+  // ② c2_back_contact 靠背贴合:末片背面与靠背接触平面 P 的法向间隙 ≤ 2mm(设计 backGap=0)
+  for (const pi of piList) {
+    const f = pids[pi];
+    const off = (f.zBackTop - B.zAt(f.yTop)) * B.c;
+    push('c2_back_contact', off >= -0.001 && off <= 0.002,
+      `靠背贴合(品种${pi}):末片背面顶角偏离靠背平面法向 ${(off * 1000).toFixed(1)}mm ∈ [-1,2]mm(设计 backGap ${(P.backGap * 1000).toFixed(0)}mm;片背面与靠背横档前表面同面)`);
+  }
+  // ③ c3_pack_depth 片组总厚与 Z 向包络:总厚 ≤ 0.40m、包络 ≤ 架深−0.10m
+  for (const pi of piList) {
+    const f = pids[pi];
+    const env = f.zFrontBottom - f.zBackTop;
+    push('c3_pack_depth', f.D <= 0.40 && f.D >= 0.05 && env <= F.depth - 0.10,
+      `片组(品种${pi}):总厚(含片间净距) ${f.D.toFixed(3)}m ≤ 0.40m、Z 向包络 ${env.toFixed(3)}m ≤ 架深−0.10=${(F.depth - 0.10).toFixed(2)}m`);
+  }
+  // ④ c4_pad_fill 片间垫块:垫块厚与片间净距匹配、垫块落在片内
+  {
+    const fill = P.gap - P.padT;
+    const inX = P.w / 2 - P.padInset - P.padSize / 2;
+    const inY = Math.min(...P.gh) / 2 - P.padInset - P.padSize / 2;
+    push('c4_pad_fill', fill >= 0 && fill <= 0.015 && P.padT > 0 && P.padSize >= 0.03 && P.padSize <= 0.08 && inX >= 0.02 && inY >= 0.02,
+      `片间垫块:片间净距 ${(P.gap * 1000).toFixed(0)}mm − 垫块厚 ${(P.padT * 1000).toFixed(0)}mm = ${(fill * 1000).toFixed(0)}mm ∈ [0,15]mm;垫块 ${(P.padSize * 1000).toFixed(0)}mm 距片边余量 X ${(inX * 1000).toFixed(0)}mm / Y ${(inY * 1000).toFixed(0)}mm ≥ 20mm`);
+  }
+  // ⑤ c5_front_stop 前挡柱:内侧面距末片前下角 10~50mm、柱高/截面/位置成规格
+  for (const pi of piList) {
+    const f = pids[pi];
+    const innerZ = F.stopZ - F.stopW / 2;
+    const gap = innerZ - f.zFrontBottom;
+    push('c5_front_stop', gap >= 0.01 && gap <= 0.05 && F.stopH >= 0.12 && F.stopH <= 0.40 &&
+      F.stopW >= 0.03 && F.stopW <= 0.08 && F.stopDx >= 0.20 && F.stopDx <= P.w / 2 - 0.05,
+      `前挡柱(品种${pi}):内侧面 z=${innerZ.toFixed(3)} 距末片前下角 z=${f.zFrontBottom.toFixed(3)} 净隙 ${(gap * 1000).toFixed(1)}mm ∈ [10,50]mm;柱高 ${F.stopH}m、截面 ${F.stopW}m、x=±${F.stopDx} ∈ [0.20, ${(P.w / 2 - 0.05).toFixed(2)}]`);
+  }
+  // ⑥ c6_tray_contact 托梁承托:玻璃底坐面 floorY = 托梁顶(底梁顶 + trayH),片最低角恰落该面
+  {
+    const lowY = Math.min(...pids.map((f) => f.yLow));
+    const lowErr = Math.max(...pids.map((f) => Math.abs(f.yLow - trayTop)));
+    push('c6_tray_contact', Math.abs(P.floorY - trayTop) <= 0.001 && lowErr <= 0.001 && F.trayH > 0,
+      `玻璃底坐面 floorY=${P.floorY} ↔ 托梁顶(底梁顶 ${(F.baseY + F.rail / 2).toFixed(2)} + 托梁高 ${F.trayH})=${trayTop.toFixed(3)}(净差 ${((P.floorY - trayTop) * 1000).toFixed(1)}mm ∈ ±1mm);片最低角 y=${lowY.toFixed(3)}`);
+  }
+  // ⑦ c7_tray_covers 托梁覆盖片底并承托前挡柱、位于架深之内
+  for (const pi of piList) {
+    const f = pids[pi];
+    const mBack = f.zBackBottom - trayZ0;
+    const mFront = trayZ1 - f.zFrontBottom;
+    const stopOnTray = (F.stopZ - F.stopW / 2) >= trayZ0 && (F.stopZ + F.stopW / 2) <= trayZ1;
+    push('c7_tray_covers', mBack >= 0.01 && mFront >= 0.01 && stopOnTray && trayZ0 >= -R.depthZ - 1e-9 && trayZ1 <= R.depthZ + 1e-9,
+      `托梁 z∈[${trayZ0.toFixed(3)},${trayZ1.toFixed(3)}] 覆盖片底 z∈[${f.zBackBottom.toFixed(3)},${f.zFrontBottom.toFixed(3)}](后余量 ${(mBack * 1000).toFixed(0)}mm / 前余量 ${(mFront * 1000).toFixed(0)}mm ≥ 10mm),前挡柱落于托梁面:${stopOnTray ? '✓' : '✗'}`);
+  }
+  // ⑧ c8_seg_clear 库位段不重叠且不出侧框:段净距 ≥ 50mm、最外段片边距侧框内表面 ≥ 50mm
+  {
+    const pitchClear = R.segPitch - P.w;
+    const maxSegX = Math.max(...segs.map(Math.abs));
+    const outerX = maxSegX + P.w / 2;
+    const sideClear = sideInner - outerX;
+    push('c8_seg_clear', pitchClear >= 0.05 && sideClear >= 0.05,
+      `库位段净距 segPitch−片宽 = ${pitchClear.toFixed(3)}m ≥ 0.05m;最外段片边 |x|=${outerX.toFixed(3)} 距侧框内表面 ${sideInner.toFixed(3)} 净 ${sideClear.toFixed(3)}m ≥ 0.05m`);
+  }
+  // ⑨ c9_seg_load 库位段承重:最重段 ≤ 额定、额定 ∈ [300,500]kg、利用率 ≤ 95%
+  {
+    const loads = piList.map((pi) => segLoadKg(FG, pi));
+    const worst = loads.reduce((a, b) => (a.totalKg >= b.totalKg ? a : b));
+    push('c9_seg_load', worst.totalKg <= R.ratedKgPerSeg && R.ratedKgPerSeg >= 300 && R.ratedKgPerSeg <= 500 && loads.every((l) => l.util <= 0.95),
+      `最重库位段(品种${worst.pi}) ${worst.totalKg.toFixed(2)}kg ≤ 额定 ${R.ratedKgPerSeg}kg ∈ [300,500]kg(利用率 ${(worst.util * 100).toFixed(1)}% ≤ 95%;${P.n} 片 × 单片面重 ${worst.sheetKg.toFixed(2)}kg)`)
+  }
+  // ⑩ c9b_sheet_weight 单片面重量级:成品单片 30~90kg
+  {
+    const loads = piList.map((pi) => segLoadKg(FG, pi));
+    const minW = Math.min(...loads.map((l) => l.sheetKg));
+    const maxW = Math.max(...loads.map((l) => l.sheetKg));
+    push('c9b_sheet_weight', minW >= 30 && maxW <= 90,
+      `单片面重 ${minW.toFixed(1)}~${maxW.toFixed(1)}kg ∈ [30,90]kg(1.5×1.35~1.6m 成品单片)`);
+  }
+  // ⑪ c10_frame_height 立柱顶高:≥ 最高片顶 + 0.30m 余量、≤ 4.0m
+  {
+    const yTopMax = Math.max(...pids.map((f) => f.yTop));
+    push('c10_frame_height', F.h >= yTopMax + 0.30 && F.h <= 4.0,
+      `靠背立柱顶 h=${F.h}m ≥ 最高片顶 ${yTopMax.toFixed(3)} + 0.30 = ${(yTopMax + 0.30).toFixed(3)}m(余量 ${(F.h - yTopMax).toFixed(2)}m),且 ≤ 4.0m`);
+  }
+  // ⑬ c11_backrest_rails 靠背横档:≥2 道、前表面在平面 P 上、高度在立柱内、最低道与片高有接触区
+  {
+    const railYs = F.backRailY;
+    const nR = railYs.length;
+    const railW = F.backRail;
+    const rails = fr.backRails;
+    const flushMax = rails.length ? Math.max(...rails.map((r) => Math.abs((r.z + (railW / 2) / B.c) - B.zAt(r.y)))) : Infinity;
+    const withinDepth = rails.length > 0 && rails.every((r) => Math.abs(r.z) + railW / 2 <= R.depthZ + 1e-9);
+    const withinH = railYs.every((y) => y >= 0.3 && y <= F.h - 0.05);
+    const yLo = Math.min(...railYs);
+    const topMin = Math.min(...pids.map((f) => f.yTop));
+    const overlap = (yLo + railHalfY >= P.floorY + 0.30) && (yLo - railHalfY <= topMin - 0.10);
+    push('c11_backrest_rails', nR >= 2 && railW >= 0.03 && railW <= 0.12 && flushMax <= 0.001 && withinDepth && withinH && overlap,
+      `靠背横档 ${nR} 道(截面 ${(railW * 1000).toFixed(0)}mm):前表面与接触平面 P 偏差 ${(flushMax * 1000).toFixed(2)}mm ≤ 1mm;高度 y=[${railYs.join(', ')}] ∈ [0.3, ${(F.h - 0.05).toFixed(2)}];最低道竖向跨 [${(yLo - railHalfY).toFixed(3)}, ${(yLo + railHalfY).toFixed(3)}] 与最矮片高 [${P.floorY.toFixed(2)}, ${topMin.toFixed(3)}] 重叠;全部在架深 ±${R.depthZ}m 内`);
+  }
+  // ⑫ c10b_brace 侧斜撑:上端 ≤ 柱顶−0.05m、截面/下端落位成规格
+  {
+    const b = fr.braces[0];
+    push('c10b_brace', F.braceTopY >= 0.4 && F.braceTopY <= F.h - 0.05 && F.brace >= 0.03 && F.brace <= 0.10 &&
+      b.topZ >= -R.depthZ + 0.05 && b.footZ <= R.depthZ - 0.05 && Math.abs(b.footZ - F.railZ) <= 1e-9,
+      `侧斜撑:下端 (y=${b.footY.toFixed(2)}, z=${b.footZ.toFixed(2)}) 落端横梁顶、上端 (y=${b.topY.toFixed(2)}, z=${b.topZ.toFixed(3)}) 接靠背立柱(上端高 ${F.braceTopY}m ≤ 柱顶−0.05=${(F.h - 0.05).toFixed(2)}m)、截面 ${F.brace}m、跨长 ${b.len.toFixed(3)}m、倾角 ${(-b.rx * 180 / Math.PI).toFixed(1)}°`);
+  }
+  // ⑭ c12_aisle 与 AGV 南主干道 / 南侧安全通道标线带的净距
+  {
+    const rc = rowClearance(FG);
+    push('c12_aisle', rc.laneClear >= 0.15 && rc.intrude <= 0.005,
+      `通道净距:北排北面距 AGV 南主干道中心线 z=${rc.agvZ} 减车半宽 ${rc.agvHalf} 后净 ${rc.laneClear.toFixed(3)}m ≥ 0.15m;两排与南侧安全通道标线带 z∈[${rc.safe.z1.toFixed(2)},${rc.safe.z2.toFixed(2)}] 重叠 ${(rc.intrude * 1000).toFixed(0)}mm ≤ 5mm`);
   }
   return rows;
 }
