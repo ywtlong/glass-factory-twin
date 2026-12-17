@@ -4,14 +4,16 @@
 //   零浏览器 animate 循环)。此后每轮部署后必须跑本哨兵。
 //
 // 用法:
-//   node scripts/verify-live.mjs                          # 默认公网域名(自动携带 sharecode)
+//   node scripts/verify-live.mjs                          # 默认公网地址(GitHub Pages,无分享码)
 //   node scripts/verify-live.mjs http://127.0.0.1:8080/   # 本地 dist
-//   LIVE_URL='https://…/?sharecode=XXX' node scripts/verify-live.mjs
+//   LIVE_URL='https://…/?sharecode=XXX' node scripts/verify-live.mjs   # 旧沙箱平台等需分享码的地址
 //   LIVE_SHARECODE=XXX node scripts/verify-live.mjs
 //
-// 2026-11-12:平台启用分享码校验,裸域名全路径返回 403「链接不完整」。默认链接改由
-//   scripts/live-sharecode.mjs 解析,优先级:命令行 > LIVE_URL > LIVE_SHARECODE
-//   > docs/live-sharecode.txt > 裸基址。重新发布返回新码时只需同步该文本或设环境变量。
+// 2026-11-12:平台启用分享码校验,裸域名全路径返回 403「链接不完整」。当时默认链接改由
+//   scripts/live-sharecode.mjs 解析(命令行 > LIVE_URL > LIVE_SHARECODE > 分享码文件 > 基址)。
+// 2026-12-17:项目公开到 GitHub 后主预览地址改为 GitHub Pages(无分享码);哨兵默认改打
+//   Pages,分享码只在"基址是旧沙箱平台(.workbuddy.host)"时才拼接 —— 否则 test:live
+//   验的是旧沙箱域名,证明不了公开仓库当前可打开(验证盲区)。
 //   判据 ① 同时校验标题不含「链接不完整」——403 错误页上 bootGone 恒为真,会假通过。
 //
 // 判据(任一为否即失败,退出码 1):

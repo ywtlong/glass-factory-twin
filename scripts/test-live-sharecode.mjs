@@ -18,8 +18,8 @@
 // 纪律:期望值全部为独立字面量;断言失败打印标签并以退出码 1 结束。
 import { readFileSync } from 'node:fs';
 import {
-  LIVE_BASE, SHARECODE_REL, SHARECODE_RE,
-  normalizeSharecode, liveUrlWithCode, resolveLiveUrl, isLocalUrl,
+  LIVE_BASE, LEGACY_SHARE_BASE, SHARECODE_REL, SHARECODE_RE,
+  normalizeSharecode, liveUrlWithCode, resolveLiveUrl, isLocalUrl, baseNeedsSharecode,
 } from './live-sharecode.mjs';
 
 let pass = 0;
@@ -30,12 +30,14 @@ function ok(tag, cond) {
 }
 
 // ── 独立字面量期望(不取自被测模块) ────────────────────────────────────────
-const BASE = 'https://glass-factory-twin-23864.app.workbuddy.host/';
+// 2026-12-17 换据:主预览地址改 GitHub Pages(无分享码),旧沙箱域名降级为显式覆盖项。
+const BASE = 'https://ywtlong.github.io/glass-factory-twin/';
+const LEGACY = 'https://glass-factory-twin-23864.app.workbuddy.host/';
 const FULL = 'https://glass-factory-twin-23864.app.workbuddy.host/?sharecode=FE36IIUCED';
 const CODE = 'FE36IIUCED';
 const LOCAL = 'http://127.0.0.1:8080/';
 
-// 可复用判据集:同一函数供真实模块、四类内存变异模块、恒空/恒真判据注入共用。
+// 可复用判据集:同一函数供真实模块、内存变异模块、恒空/恒真判据注入共用。
 // 每条规则的期望均为独立字面量;mod 为动态加载的模块对象,不闭包引用生产模块。
 const RULES = [
   ['归一化-合法10位', (m) => m.normalizeSharecode(CODE) === CODE],
@@ -48,17 +50,21 @@ const RULES = [
   ['归一化-中文非法', (m) => m.normalizeSharecode('分享码') === ''],
   ['正则-合法码命中', (m) => m.SHARECODE_RE.test(CODE) === true],
   ['正则-5位不命中', (m) => m.SHARECODE_RE.test('SHORT') === false],
-  ['拼接-默认基址', (m) => m.liveUrlWithCode(BASE, CODE) === FULL],
-  ['拼接-大小写归一', (m) => m.liveUrlWithCode(BASE, 'fe36iiuced') === FULL],
+  ['拼接-legacy基址追加', (m) => m.liveUrlWithCode(LEGACY, CODE) === FULL],
+  ['拼接-大小写归一', (m) => m.liveUrlWithCode(LEGACY, 'fe36iiuced') === FULL],
   ['拼接-已有query保留', (m) => m.liveUrlWithCode('https://x.test/?a=1', 'abc123') === 'https://x.test/?a=1&sharecode=ABC123'],
   ['拼接-已有sharecode覆盖', (m) => m.liveUrlWithCode('https://x.test/?sharecode=OLD', CODE) === 'https://x.test/?sharecode=FE36IIUCED'],
-  ['拼接-非法码回退', (m) => m.liveUrlWithCode(BASE, 'SHORT') === BASE],
+  ['拼接-非法码回退', (m) => m.liveUrlWithCode(LEGACY, 'SHORT') === LEGACY],
   ['拼接-坏基址不抛错', (m) => m.liveUrlWithCode('not a url', CODE) === 'not a url'],
+  ['需码判定-旧沙箱真', (m) => m.baseNeedsSharecode(LEGACY) === true],
+  ['需码判定-Pages假', (m) => m.baseNeedsSharecode(BASE) === false],
+  ['需码判定-坏基址假', (m) => m.baseNeedsSharecode('not a url') === false],
   ['优先级-命令行最高且不追加码', (m) => m.resolveLiveUrl({ argvUrl: LOCAL, envUrl: 'https://e.test/', sharecode: CODE }) === LOCAL],
   ['优先级-LIVE_URL次高且不追加码', (m) => m.resolveLiveUrl({ envUrl: 'https://e.test/?x=1', sharecode: CODE }) === 'https://e.test/?x=1'],
-  ['优先级-默认链接携带分享码', (m) => m.resolveLiveUrl({ sharecode: CODE }) === FULL],
-  ['优先级-自定义基址也携带分享码', (m) => m.resolveLiveUrl({ sharecode: CODE, base: 'https://custom.test/' }) === 'https://custom.test/?sharecode=FE36IIUCED'],
-  ['优先级-全空回退裸基址', (m) => m.resolveLiveUrl({}) === BASE],
+  ['优先级-默认Pages不追加分享码', (m) => m.resolveLiveUrl({ sharecode: CODE }) === BASE],
+  ['优先级-旧沙箱基址才携带分享码', (m) => m.resolveLiveUrl({ sharecode: CODE, base: LEGACY }) === FULL],
+  ['优先级-其它自定义基址不追加码', (m) => m.resolveLiveUrl({ sharecode: CODE, base: 'https://custom.test/' }) === 'https://custom.test/'],
+  ['优先级-全空回退Pages基址', (m) => m.resolveLiveUrl({}) === BASE],
   ['本地判定-127真', (m) => m.isLocalUrl(LOCAL) === true],
   ['本地判定-localhost真', (m) => m.isLocalUrl('http://localhost:5173/') === true],
   ['本地判定-线上假', (m) => m.isLocalUrl(BASE) === false],
@@ -84,12 +90,13 @@ function verdict(mod, rules = RULES, alwaysPass = false) {
 }
 
 // ── ① 真实模块:判据须全绿 ────────────────────────────────────────────────
-const real = { LIVE_BASE, SHARECODE_RE, normalizeSharecode, liveUrlWithCode, resolveLiveUrl, isLocalUrl };
+const real = { LIVE_BASE, LEGACY_SHARE_BASE, SHARECODE_RE, normalizeSharecode, liveUrlWithCode, resolveLiveUrl, isLocalUrl, baseNeedsSharecode };
 const realBad = verdict(real);
 ok('真实模块-判据零违规', realBad.length === 0);
 if (realBad.length) failures.push('真实模块违规项: ' + realBad.join(' / '));
 ok('判据集规模≥24', RULES.length >= 24);
-ok('基址常量与独立字面量一致', LIVE_BASE === BASE);
+ok('基址常量与独立字面量一致(默认=GitHub Pages)', LIVE_BASE === BASE);
+ok('旧沙箱基址常量与独立字面量一致', LEGACY_SHARE_BASE === LEGACY);
 ok('分享码相对路径指向 docs', SHARECODE_REL === '../docs/live-sharecode.txt');
 
 // 逐条等价性:同一判据集逐规则跑,便于定位失败标签(不替代③的变异注入)
@@ -113,11 +120,18 @@ const MUTATIONS = [
     min: 6,
   },
   {
-    name: '默认链接回退裸域名(本次事故根因)',
-    from: 'return liveUrlWithCode(base, sharecode);',
-    to: 'return base;',
-    marker: '  return base;',
+    name: '需码判定恒假(旧沙箱基址漏带分享码=平台假失败根因)',
+    from: "return new URL(base).hostname.endsWith('.workbuddy.host');",
+    to: 'return false;',
+    marker: 'return false;',
     min: 2,
+  },
+  {
+    name: '需码判定恒真(Pages 基址被脏加分享码)',
+    from: "return new URL(base).hostname.endsWith('.workbuddy.host');",
+    to: 'return true;',
+    marker: 'return true;',
+    min: 4,
   },
   {
     name: '分享码写错(拼接注入错误值)',
@@ -152,7 +166,7 @@ for (let i = 0; i < mutants.length; i += 1) {
 }
 
 // ── ③ 反向自证锁:恒空 / 恒真判据注入同一 verdict 必须对坏实现放行 ────────
-const rootMutant = mutants[2].mod; // 「默认链接回退裸域名」
+const rootMutant = mutants[2].mod; // 「需码判定恒假」(旧沙箱基址漏带分享码,平台假失败根因)
 ok('反向自证·恒空判据放行坏实现', verdict(rootMutant, []).length === 0);
 ok('反向自证·恒真判据放行坏实现', verdict(rootMutant, RULES, true).length === 0);
 ok('反向自证·真实判据不放行坏实现', verdict(rootMutant).length >= 2);

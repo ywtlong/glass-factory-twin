@@ -1,4 +1,8 @@
-# 公网预览完整链接分享码(scripts/verify-live.mjs 默认读取)
+# 旧沙箱平台预览链接分享码(仅当哨兵/探针显式指向 .workbuddy.host 旧域名时使用)
+#
+# 2026-12-17 起:项目主预览地址为 GitHub Pages https://ywtlong.github.io/glass-factory-twin/
+#   (无分享码校验);scripts/verify-live.mjs 默认打 Pages,不再读取本码。
+#   本文件保留给旧沙箱域名的回归对照:显式传该基址或设 LIVE_SHARECODE 时才会拼接。
 #
 # 来源:2026-11-12 09:37 重新发布返回的 shareLink
 #   https://glass-factory-twin-23864.app.workbuddy.host/?sharecode=FE36IIUCED
