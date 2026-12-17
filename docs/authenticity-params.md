@@ -2012,3 +2012,22 @@ instances **9230 → 9242**（+12 = 吸盘 6 + 唇口 6）、唯一几何 2005 �
 - **真机**：`scripts/probe-finished-rack.mjs` 本地 **41 通过 / 0 失败**（帧异常 0 / PAGEERROR 0；唯一几何 12 套），截图 `tmp-r10/probe-finished-rack-new.png` 1,469,287 B；9 机位复核截图 `tmp-r10/new-*.png`（一次性，不入库）。
 - **合批事实（探针口径 · 本轮新坑）**：12 座 `货架托梁${i}` 被成品区静态合批（`instanceStaticScene`，minCount=2）并成 **1 个匿名 InstancedMesh**（`name=""`、`userData.instancedCount=12`、几何 4.84×0.06×0.42、材料 `beamMat`；实例中心 = 12 座架心 x∈{15.2,22.8,30.4,38.0,45.6,53.0}、z∈{34.35,36.65}、y 0.12~0.14）⇒ 真机上 `getObjectByName('货架托梁1')` 为 null。探针按「命名 Mesh ×12 或 成品区 下按几何尺寸 4.84×0.06×0.42 匹配的 IM」**双分支寻址**（恰居其一），`limitGeo` 把合批托梁几何计入（12 → 12 套）。
 - **线上**：推送 `origin main` `1274bb5..a8ff58e`；GitHub Pages `Deploy to GitHub Pages` run **50000113055**（head `a8ff58e`）→ **completed / success**；线上入口引用 `assets/index-44vpToZ6.js`，入口 / 主包 / three 三文件与本地 `dist/` `cmp` 逐字节一致（主包 1,572,844 B sha256 `946864bc…`、three 851,606 B sha256 `e2e1a560…`）；`npm run test:live` **5 通过 / 0 失败**（标题 / canvas 1440×810 / `__SCENE__` object / 帧异常 0 / PAGEERROR 0）。
+
+## §60 拟真度审计第 1~10 轮（2026-12-17 17:50，设备设施对照真实世界核查）
+
+> 用户点名：「搜索资料，全面核查所有设备设施与真实世界物品的拟真度，并改进，至少迭代 30 轮」。本轮为第 1~10 轮收口记录，逐轮明细与依据见 `docs/fidelity-audit-2026-12-17.md`。
+
+| 轮次 | 对象/文件 | 真实口径 | 改前实测 | 改后实测 | 判定 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 急冷段 `quench-section.js` · `QUENCH.plenumJoint` | 分段风栅段间法兰环 + 拉紧杆 + 导风斜角（CN112028464A） | 段间直接对拼，无法兰/拉紧 | 段间接缝法兰 + 拉紧杆/螺母 + 侧封导风斜角；`test-quench-flange` 23/0 | 符合 |
+| 2 | 四边磨 `edging-machine.js` · `EDGING.press` | 压紧辊两端轴承座 + 丝杆 + 手轮，辊底落导轨面（CN204471142U / CN210413905U） | 压紧辊无支承/调节，辊底悬空 0.19 m | 4 压辊 + 轴承座 + 丝杆 + 手轮 + 侧手轮；`test-edging-press` 20/0 | 符合 |
+| 3 | 切割机 `cutting-machine.js` · `CUTTING.head.float` | 浮动刀杆真螺旋压簧 + 导杆 + 滚花螺母 + 轴承套 + 导向轮（CN104129913A / CN202201817） | 弹簧为实心圆柱占位，无导杆/导向 | `makeCoilGeo` 螺旋压簧 6 圈 + 导杆 + 滚花螺母 + 直线轴承套 + 导向轮/摆臂/拉簧；`test-cutter-float` 24/0 | 符合 |
+| 4 | 掰片台 `break-table.js` · `BREAKTABLE.table` | 气浮台面均布气孔方阵、避让顶升带（CN203545878U / CN102363562A） | 4×3=12 孔，占面 3% | 均布方阵 IM >400 孔、避让顶杆带；`test-break-airholes` 17/0 | 符合 |
+| 5 | 磨边下片 A 架 `edge-down.js` · `EDGEDOWN.rack` | 靠放面聚氨酯滚棒 3 + 底承 5 + 托梁（MP-12 DOWNTABLE 同源） | 平板托垫悬空 0.45 m | `rackRollerLayout` 纯函数 + `A架聚氨酯滚棒` 组（3 滚棒/6 轴头/5 底承/托梁/2 支座）；与 DOWNTABLE 9 键逐键一致；`test-edgedown-rack` 41/0 | 符合 |
+| 6 | 立式除膜 `edge-defilm.js` · `DEEDGE.wheel.feed` | 除膜宽度 10~150 mm 可调、仅立边除膜带（韩江 HJ-LFRM-2008） | 整面大板占面 83%、沿 Z 凸出 0.12 m；无进给 | 立边条带 2 条占面 17.1%；磨轮下轴承座 4 + 进给滑座/丝杆/手轮；`test-edgedefilm-band` 29/0 | 符合 |
+| 7 | 真空辊压机 `vacuum-press.js` · `VACPRESS.platen` | 台面满布真空吸附孔方阵（留边 0.12、孔距 0.12） | 5×3=15 孔，占面 9.7% | 616 孔（44×14）IM，占面 83.5%；`test-vacpress-holes` 25/0 | 符合 |
+| 8 | 废料箱 `scrap-bin.js` | 顶部开口 + 碎玻璃堆 + 压筋/推手/脚轮 | 顶部整块封口板，箱内空 | 真开口 + 口沿外翻边 4 + 碎玻璃堆 IM 26 + 压筋 8 + 推手 3 + 脚轮支架 8 + 转向盘 2；`test-scrapbin-detail` 41/0（封口遮挡件=0） | 符合 |
+| 9 | 冷却塔 `cooling-tower.js` | 风机驱动（减速机/电机/主轴）+ 护网 + 检修梯/护笼 + 补水/溢流 | 叶片悬空、无护网/梯/水位控制 | 驱动 3 件 + 护网环 3/栅 6 + 梯 2/9 + 护笼 3/5 + 支撑臂 2 + 补水管/浮球阀/溢流管；`test-coolingtower-detail` 33/0 | 符合 |
+| 10 | 水处理站 `water-plant.js` | 混凝加药 + 池顶检修走道/护栏 + 液位标尺 | 无加药、无走道（堰顶 0.98 m）、无水位观察 | 加药 7 件 + 走道 2 道（横条 IM 26/道）+ 护栏 8 柱/8 杆 + 标尺 + 刻度 5；`test-waterplant-detail` 53/0 | 符合 |
+
+**闸门（第 1~10 轮）**：`test:all` **314/314**；build `dist/assets/index-Bi75_uAY.js` 1,587.22 kB（gzip 485.75 kB）、three 851.62 kB；提交 `0f225eb` 已推送；Pages success；`test:live` 5/5（首跑冷缓存 1/4 → 重跑 5/5）。

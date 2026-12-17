@@ -1,0 +1,89 @@
+# 设备设施拟真度全面核查与改进（2026-12-17 · 30 轮迭代）
+
+> 用户点名：「搜索资料，全面核查所有设备设施与真实世界物品的拟真度，并改进，至少迭代 30 轮」。
+> 方法：逐模块对照真实设备形态/工艺资料（专利、厂商样本、行业标准）与 `docs/modeling-provenance.md` 建模溯源台账，找出「形态错误 / 缺真实构件 / 占位件」，按轮次改码 → 新增守卫（独立 oracle + 构造输入变异 + 缺陷留证）→ 全量回归 → 构建 → 提交推送 → 文档回填。
+> 编号只为区分轮次，与 2026-12-17 早先「U-19 / DT 系列」轮次无关。
+
+## 一、总览
+
+| 轮次 | 对象 | 改前问题 | 本轮改动 | 依据 | 守卫 |
+|---|---|---|---|---|---|
+| 1 | 急冷段 `quench-section.js` | 风栅分段之间无连接法兰，段间开口漏风、无拉紧 | 段间分风栅法兰环（含倒角/侧封板导风斜角）+ 拉紧杆 + 螺母（`QUENCH.plenumJoint`） | CN112028464A 风栅分段连接 | `test-quench-flange.mjs` 23/0 |
+| 2 | 四边磨 `edging-machine.js` | 压紧辊组无轴承座/调节机构，且辊底悬空 0.19 m | 4 压辊 + 轴承座 + 丝杆 + 手轮 + 侧手轮（`EDGING.press` 扩展）；辊底落到导轨面 | CN204471142U、CN210413905U 压紧辊调节 | `test-edging-press.mjs` 20/0 |
+| 3 | 切割机 `cutting-machine.js` | 浮动刀杆「弹簧」是实心圆柱占位，缺导杆/调节/导向 | `makeCoilGeo` 真螺旋压簧 + 导杆 + 滚花螺母 + 直线轴承套 + 导向轮摆臂拉簧（`CUTTING.head.float`） | CN104129913A、CN202201817 | `test-cutter-float.mjs` 24/0 |
+| 4 | 掰片台 `break-table.js` | 气浮气孔只有 4×3=12 个，占台面 3%，不构成气浮 | 均布方阵 InstancedMesh **>400 孔**、避让顶杆带（`BREAKTABLE.table.hole*`） | CN203545878U、CN102363562A 气浮掰片台 | `test-break-airholes.mjs` 17/0 |
+| 5 | 磨边下片 A 架 `edge-down.js` | 托垫是平直木板且高出玻璃顶 0.45 m 悬空 | 聚氨酯滚棒 3 靠放 + 5 底承 + 轴头 + 底承托梁（`EDGEDOWN.rack.roller`，与 DOWNTABLE `MP-12` 逐键一致） | MP-12 DOWNTABLE A 架滚棒 | `test-edgedown-rack.mjs` 41/0 |
+| 6 | 立式除膜机 `edge-defilm.js` | 「除膜带」画成整面大板（占面 83%、沿 Z 凸出 0.12 m），无进给机构 | 立边条带（两侧各 0.12 m，占面 17%）+ 磨轮下轴承座 + 进给滑座/丝杆/手轮（`DEEDGE.wheel.feed`） | 韩江 HJ-LFRM-2008（10~150 mm 可调） | `test-edgedefilm-band.mjs` 29/0 |
+| 7 | 真空辊压机 `vacuum-press.js` | 台面吸附孔 5×3=15 个（占 9.7%），真空压合力不足 | 留边 0.12 / 孔距 0.12 均布 **616 孔**方阵 InstancedMesh（占 83.5%，`VACPRESS.platen`） | 真空辊压机多孔吸附台面 | `test-vacpress-holes.mjs` 25/0 |
+| 8 | 废料箱 `scrap-bin.js` | 顶部是整块封口板（无法投料），无玻璃堆/压筋/推手 | 真开口 + 口沿外翻边 4 + 碎玻璃堆 IM 26 块 + 侧压筋 8 + 推手 3 + 脚轮支架 8 + 转向盘 2 | 车间碎玻璃料箱实物 | `test-scrapbin-detail.mjs` 41/0 |
+| 9 | 冷却塔 `cooling-tower.js` | 风机只有叶片悬空，无驱动/护网；无检修通道/水位控制 | 减速机 + 主轴 + 电机；防护网环 3/栅 6；检修梯 2 梁/9 踏棍 + 护笼 3 圈/5 条 + 支撑臂 2；补水管 + 浮球阀 + 溢流管 | 闭式冷却塔构造 | `test-coolingtower-detail.mjs` 33/0 |
+| 10 | 水处理站 `water-plant.js` | 无加药装置；池顶无法跨越检修（堰顶仅 0.98 m 高、无走道）；无液位观察 | 混凝加药 7 件（桶/盖/搅拌电机/计量泵/立管/横管/加药口）；池顶格栅走道 2 道（横条 IM 26/道）+ 护栏立柱 8/横杆 8；三级池液位标尺 + 刻度 5 | 三级沉淀 + 混凝投药工程通例 | `test-waterplant-detail.mjs` 53/0 |
+
+**闸门（第 1~10 轮收口实跑，2026-12-17）**
+- 全量回归：`bash scripts/run-all-tests.sh` → **通过 314 / 失败 0 / 共 314**（第 1~5 轮后 309 → 第 6~10 轮 +5）。
+- 构建：`npm run build` → 282 模块，`dist/assets/index-Bi75_uAY.js` **1,587.22 kB**（gzip 485.75 kB）、`three-DRM38N7Q.js` 851.62 kB（gzip 215.42 kB）。
+- 提交与推送：`0f225eb` 拟真度审计第 1~10 轮（11 个源码/配置 + 10 个新守卫）；GitHub Pages `Deploy to GitHub Pages`（head `0f225eb`）→ completed / success；线上入口与本地 `dist/index.html` 引用一致（`index-Bi75_uAY.js`）。
+- 线上哨兵 `npm run test:live`：首跑 1/4 败（部署后冷缓存，15 s 内入口未加载完，`#boot` 未移除、无 PAGEERROR）→ 重跑 **5 通过 / 0 失败**（标题 / canvas 1440×810 / `__SCENE__` object / 帧异常 0 / PAGEERROR 0）。哨兵生成的 `docs/screenshots/verify-live-live.png` 已删（不入库）。
+- 换行符：`quench-section.js` 工作区原为 CRLF（HEAD 为 LF）→ 统一为 LF，diff 由 1350 行收回 70 行（+69/−1）；`edge-down.js` 同前例。
+
+## 二、逐轮记录
+
+### 第 1 轮 · 急冷段分风栅段间法兰连接（`quench-section.js` / `QUENCH.plenumJoint`）
+- 问题：风栅沿 x 分段（`segCount`），相邻段仅几何对拼，无法兰/密封，真实急冷风栅段间用法兰 + 拉紧杆连接（CN112028464A）。
+- 改动：`QUENCH.plenumJoint = { flangeT:0.03, flangeW:0.045, flangeOut:0.035, tieRodR:0.016, tieRodX:0.05, nutR:0.026, nutH:0.034, sideT:0.02, sideH:0.05, chamferW:0.085, chamferT:0.018, chamferTilt:0.61 }`；几何在段间接缝处画法兰环、两侧拉紧杆 + 螺母、侧封板导风斜角。
+- 守卫：配置逐字段 oracle、法兰厚/外凸、拉紧杆位于法兰外侧不穿风道、构造输入（改 segCount 段数 ⇒ 接缝数变化）。
+
+### 第 2 轮 · 四边磨边机压紧辊组（`edging-machine.js` / `EDGING.press`）
+- 问题：压紧辊组辊子没有轴承座与压紧调节，且旧实现辊底悬空 0.19 m（缺陷留证断言钉死）。
+- 改动：扩展 `EDGING.press`（len 6.6 / h 0.16 / w 0.34 / rollerR 0.055 / rollerCount 4 / rollerLen 1.16 / rollerCoreR 0.024 / axleOverhang 0.09 / seatW 0.16 / seatH 0.13 / seatD 0.2 / screwR 0.016 / screwH 0.2 / handwheelR 0.075 / handwheelT 0.022 / sideWheelR 0.04 / sideWheelH 0.09 / sideZ 0.54）；每辊两端轴承座 + 丝杠 + 手轮 + 侧手轮。
+- 守卫：辊底触轨、轴承座中心 = 辊轴心、手轮在机架外侧、旧悬空值 0.19 m 留证。
+
+### 第 3 轮 · 桥式切割机浮动刀杆（`cutting-machine.js` / `CUTTING.head.float`）
+- 问题：浮动刀杆的「压簧」为实心圆柱占位，无导杆、无限位、无导向轮摆臂，形态不成立。
+- 改动：`makeCoilGeo` 建真螺旋压簧（coilR 0.009 / coilWire 0.0032 / coilTurns 6 / coilH 0.06）；加导杆（rodR 0.005 / rodH 0.085）、滚花螺母（knurlR 0.013）、直线轴承套（bushingR 0.012 / bushingH 0.022）、导向轮（guideWheelR 0.028）、摆臂（armLen 0.11）、拉簧（springR 0.007 / springTurns 4）。
+- 守卫：螺旋线参数 oracle（节距、线径、总高）、弹簧孔位、导向轮与刀轮相对位置、构造输入（改 coilTurns/coilH）。
+
+### 第 4 轮 · 掰片台气浮气孔（`break-table.js` / `BREAKTABLE.table`）
+- 问题：气孔 4×3=12 个（占台面面积 3%），不是气浮台。
+- 改动：`BREAKTABLE.table` 新 `holeR:0.007, hole:0x1b1f24, holePitchX:0.085, holePitchZ:0.085, holeMargin:0.06, holeBand:0.05`（删 `holeGapX/Z`）；孔以 InstancedMesh 均布，避让顶升横梁/顶杆带（holeBand）。
+- 守卫：孔数 >400、占面比、孔全落在留边内、避让带无孔、孔距一致性、构造输入（改台面尺寸 ⇒ 孔数变化）。
+
+### 第 5 轮 · 磨边下片台 A 架聚氨酯滚棒（`edge-down.js` / `EDGEDOWN.rack`）
+- 问题：A 架靠放面是一块平板托垫（Box 0.06 厚 @ y=2.12），高出玻璃顶 1.67 m 达 0.45 m，且玻璃竖立靠上去没有滚棒导向。
+- 改动：`EDGEDOWN.rack.roller` 由 DOWNTABLE 逐键一致（backN 3 / backR 0.028 / backLen 1.1 / backGap 0.14 / baseN 5 / baseR 0.022 / baseGap 0.26 / color 0xd9a441 / shaft 0x9aa7b3）；`sheet { len 1.2, h 1.5, t 0.015, y 0.95, zOff 0.35, pitch 0.55 }`；导出 `rackRollerLayout`（靠放面滚棒法向贴合倾斜玻璃底面 z=+r·cosθ，底承滚棒顶 = 玻璃下角点），`addRackRollers` 建 `A架聚氨酯滚棒` 组（靠放面 3 + 轴头 6 + 底承 5 + 托梁 1 + 支座 2），`addRack` 删旧 `rackPad`，材质改 `rackRoller/rackShaft`。
+- 守卫：与 DOWNTABLE 9 键逐键比对；独立法向 oracle（偏差 5.72e-16）；斜面等距 Δy = backGap·cos(lean) = 0.1353；构造输入 lean=0 / backR=0.05；底承顶 = 角点 y；旧托垫悬空 0.45 m 留证；node 直构件数与布局逐点吻合（偏差 0）。
+
+### 第 6 轮 · 立式除膜机立边除膜带与进给机构（`edge-defilm.js` / `DEEDGE.wheel.feed`）
+- 问题：玻璃上的「除膜带」是整面大板 `Box(s.len*0.92, s.h*0.9, s.edgeW)`，占玻璃面 83%，且沿厚度方向凸出 0.12 m；磨轮只有塔架，无进给与轴承支承。
+- 改动：导出 `edgeBandSpans`（两侧立边带各宽 `edgeW`，x0/x1 贴外沿），`addGlass` 改为 `BoxGeometry(sp.w, s.h*0.98, s.t+0.004)` 两条命名 `立边除膜带`（占面 17.1%）；`DEEDGE.wheel.feed` 加进给滑座 + 调节丝杆（rotation.x=π/2）+ 手轮（handOut 0.12 ≥ 丝杆半长 0.11）+ 每磨轮下轴承座（seatH = w.y − w.len/2 − baseH = 0.11）。
+- 守卫：`edgeW ∈ [0.01, 0.15]`；带外沿 = ±len/2；占宽 17.1% < 30%，旧大板 83% 差 50pp；滑座/丝杆/手轮/下轴承座几何自洽；构造输入 edgeW=0.15；node 直构：立边带 2 / 下轴承座 4 / 滑座 2 / 丝杆 2 / 手轮 2。
+
+### 第 7 轮 · 真空辊压机台面吸附孔方阵（`vacuum-press.js` / `VACPRESS.platen`）
+- 问题：台面吸附孔 5×3=15 个（0.4 m 间距），仅覆盖台面 9.7%，与「真空吸附压合」名不符实。
+- 改动：`VACPRESS.platen` `holeR 0.008→0.009`，加 `holePitch:0.12, holeMargin:0.12`；导出 `platenHolePositions`（按留边内均分取整：`nx=floor(spanX/pitch)+1`，列距/行距在留边内重均分），`addPlaten` 改 `CircleGeometry(0.009, 8)` + `InstancedMesh` 616 孔（44×14，列距 0.1200 / 行距 0.1277，占面 83.5%）。
+- 守卫：孔距档 100~150 mm、留边、`holeR < holePitch/4`；oracle 616>400、全在留边内、对称、最小孔间距 0.1200；旧 9.7% 留证（+74pp）；构造输入 pitch=0.2 ⇒ 234、margin=0 贴台缘；node：IM count=616，矩阵位置与布局逐一一致（y 偏差 9.1e-9）。
+
+### 第 8 轮 · 废料箱开口与碎玻璃堆（`scrap-bin.js`）
+- 问题：箱顶是一整块封口板（`lip = Box(s+0.12, 0.08, s+0.12)`），物理上无法投入碎玻璃；箱内空无一物，箱壁是光板，缺推手/压筋/转向盘。
+- 改动：整文件重写（引入 `mulberry32` 确定性随机）：新导出 `scrapHeapPieces(s,h,seed,n)`；`口沿外翻边` ×4 替换封口板；`箱体侧板` ×4 + `箱底板` + `危险警示带` + `碎玻璃警示牌` + `侧面压筋` ×8 + `推手立柱` ×2/`推手横杆` ×1 + `碎玻璃堆(InstancedMesh)` 26 块（随机姿态、在内壁留 4 cm）+ `滚轮` ×4/`脚轮支架` ×8/`转向盘` ×2。
+- 守卫：碎玻璃块确定性、换 seed 变体、尺寸/投影/高度区间、铺开占比；源码旧封口板缺席；对 `SCRAP_BINS` 3 只逐箱 node 构建：**封口遮挡件检测 = 0**、滚轮触地、外翻边在开口外缘。
+
+### 第 9 轮 · 冷却塔驱动/护网/检修梯/水位控制（`cooling-tower.js`）
+- 问题：顶部风机只有叶片与轮毂悬空旋转，没有电机/减速机；无安全防护网（真实冷却塔顶部必设）；塔体无检修通道；集水盘无补水与溢流。
+- 改动（③b/③c/③d 三块）：`风机减速机` + `风机主轴` + `风机电机`；防护网环 ×3（r = fanR×[0.42, 0.72, 1.0]）+ 栅 ×6（每 30°）；检修梯（梯梁 ×2 / 踏棍 ×9 / 护笼圈 ×3 / 护笼立条 ×5 / 支撑臂 ×2）离塔壁 0.38 m；`补水管` + `浮球阀` + `溢流管`。
+- 守卫：驱动链位置与朝向自洽；护网 3/6、外环 = fanR、不超风筒、过圆心；检修梯 |Δx|=0.44、踏棍等距 (towerH−0.3)/8、护笼圈不穿壁（0.36+0.02 < 0.41）、立条在笼内；浮球在水面附近、溢流管口不高于水面；`update` 零 NaN。
+
+### 第 10 轮 · 水处理站混凝加药 + 池顶走道 + 液位标尺（`water-plant.js`）
+- 问题：三级沉淀池只有池体与泵房，无混凝加药装置（玻璃粉废水须投加混凝剂）；溢流堰顶只有 0.98 m 高、两池之间无走道无法检修；清水池无液位观察手段。
+- 改动：⑤ 加药装置（`加药桶`/`加药桶盖`/`搅拌电机`/`计量泵`/`加药管立管`/`加药管横管`/`加药口`，桶位 `doseX=x0−0.7, doseZ=−basinL/2−0.85`，横管跨北壁入池、加药口伸入内沿 +0.16）；⑥ 池顶格栅走道 ×2（相邻池壁中点 `wcx`、宽 `gap+0.3`、长 `basinL+0.2`；边框 2 / 格栅横条 InstancedMesh 26 / 护栏立柱 4 / 横杆 4）；⑦ 三级池南壁外立面 `液位标尺`（z = `basinL/2 + t/2 + 0.01`）+ 刻度 5（0.2 m 一档、宽交替 0.14/0.08）。
+- 守卫：7 加药件各 1 且落地/坐盖/接立管/跨壁/伸入池内；走道面高于堰顶 0.495 m、横条宽 > 间隙跨过溢流堰、逐实例 z 等距 0.12、护栏 4 柱 4 杆（双层 0.50/0.95）；标尺贴外立面不嵌壁、不与泵相碰、水面上下均有刻度；`update` 叶轮增量 = dt×spin；源码约束；构造输入 basinW/basinL/gap 三组变异。
+
+## 三、长期口径（本轮新增）
+- **结构件必须有名**：新增/改造构件一律 `mesh.name = '...'`（或 InstancedMesh 名），守卫才能 traverse 计数与定位；无名占位件无法验证。
+- **占位件换真件时，旧缺陷值要留证**：如旧托垫悬空 0.45 m、旧除膜带占面 83%、旧吸附孔 9.7% —— 写进守卫作为「改前实测」，防止未来回退到旧几何仍「看起来通过」。
+- **均布孔阵/格栅用 InstancedMesh**：数量 ≥ 数十的重复小件走 IM，控制 drawCalls；守卫逐实例取 `getMatrixAt` 比对位置（不只对 count）。
+- **派生布局从配置取，不写死常量**：走道宽/长、孔列行距、标尺位置全部由 cfg 派生；守卫用构造输入（改 basinW/basinL/gap 或 lean/edgeW/pitch）证明响应。
+- **构造输入变异必须进被测函数的取值域**：例如 gap 0.5→0.8、basinL 3→5、lean 0.35→0。
+
+## 四、待办（第 11~30 轮）
+- 继续对剩余设备（空压站、汇流台、真空压机压辊架、下片机械手真空回路、立式清洗夹送轮、中空/夹胶转序设备、AGV 充电站、操作台、理片笼、氩气填充机、间隔条工位、桥吊/原片吊、激光打标、修边机、上下片车、检测台、工位人员、过渡辊道、环境细节等）逐轮核查改进。

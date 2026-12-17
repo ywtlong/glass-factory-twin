@@ -1626,6 +1626,8 @@ export const MERGE_TABLES = [
     //   与北侧激光打码台(x=-34.6..-29.9)/掰片台(x=-30.2..-24.6)在 X 上不相交,无次生干涉。
     pos: { x: 0, z: -13.2, ry: 0 },
     width: 6, depth: 1.6, rows: 6, rollerR: 0.06,
+    // 第 12 轮:滚筒分段(每段独立短辊 + 段间 0.04m 间隙,避免 6m 整根长辊) + 驱动链罩/减速电机
+    segs: 3, segGap: 0.04,
     frameColor: 0x4a5560, rollerColor: 0x9aa6b2, guardColor: 0xc8a03c,
     glassColor: 0x9fc4dc, glassCount: 4, rollerSpin: 6,
   },
