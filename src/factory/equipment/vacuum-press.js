@@ -3,7 +3,8 @@
 //      ② 下工作台(不锈钢台面 + 真空吸附孔均布方阵[第 7 轮:满台面 120mm 孔距 InstancedMesh]);
 //      ③ 夹层单元工件(下玻璃 + PVB 胶片 + 上玻璃,样式与合片室同款);
 //      ④ 硅胶真空袋(半透明,覆盖工件,四边压边条固定);
-//      ⑤ 龙门压辊机构(四立柱 + 顶梁 + 可升降压辊架:横梁 + 压辊 + 辊轴);
+//      ⑤ 龙门压辊机构(四立柱 + 顶梁 + 可升降压辊架:横梁 + 压辊 + 辊轴
+//         + 压辊端轴承座/端盖 + 压紧调节机构[第 13 轮:弹簧预紧/丝杠/锁母/手轮]);
 //      ⑥ 真空泵(机身北侧:泵体 + 真空管路接入台面);
 //      ⑦ 电控柜(机身北侧偏西)。
 // 工艺:合片后的夹层单元平放工作台 → 覆盖硅胶真空袋 → 真空泵抽出袋内
@@ -74,6 +75,9 @@ function createMaterials() {
     }),
     dial: new THREE.MeshStandardMaterial({ color: 0xdfe6ec, metalness: 0.4, roughness: 0.4 }),
     needle: new THREE.MeshStandardMaterial({ color: 0xd54b3a, emissive: 0x4a1208, emissiveIntensity: 0.5, roughness: 0.5 }),
+    // 第 13 轮:压辊端轴承座 + 压紧调节机构钢件 / 手轮
+    press: new THREE.MeshStandardMaterial({ color: d.press.color, metalness: 0.7, roughness: 0.35 }),
+    pressWheel: new THREE.MeshStandardMaterial({ color: d.press.wheelColor, metalness: 0.5, roughness: 0.5 }),
     // S3-④ 压辊端加热环炽热材质(辊压预热宜 75~80℃,辊端加热环暖橙微辉;稳态由主循环驱动)
     rollerHeat: new THREE.MeshStandardMaterial({
       color: d.rollerHeat.glowColor,
@@ -291,6 +295,125 @@ function addRig(group, mats) {
   group.add(g);
 }
 
+// ---------- 压辊端轴承座 + 压紧调节布局纯函数(第 13 轮,node 可测) ----------
+// 输入 VACPRESS.press 与 VACPRESS.roller 配置,返回压辊两端(±Z 各一套)构件坐标(相对压辊架组原点):
+//   横梁 Box(0.14,0.14,len+0.2) 中心在组原点 → 梁顶 +0.07 / 梁底 -0.07;辊心 rollerY = -(r.r + 0.08);
+//   轴承座中心 y = rollerY(顶面 = 梁底)、z = ±(r.len/2 + slotZ);端盖盖在轴承座外端面;
+//   调节机构自梁顶向上堆叠:压缩弹簧 rings 环 → 丝杠自弹簧顶向上 → 门架立柱顶托顶板 →
+//   锁母压顶板上方 → 手轮(轮毂 + 轮缘 + 轮辐)套在丝杠顶端。
+export function pressAdjustLayout(p = VACPRESS.press, r = VACPRESS.roller) {
+  const carrierH = 0.14; // 与 addRoller 的横梁 Box(0.14,0.14,...) 一致
+  const beamTopY = carrierH / 2;
+  const beamBottomY = -carrierH / 2;
+  const rollerY = -(r.r + 0.08);
+  const zB = r.len / 2 + p.slotZ;
+  const springY = [];
+  for (let i = 0; i < p.springRings; i++) springY.push(beamTopY + p.springTube + i * p.springGap);
+  const springTopY = beamTopY + p.springTube * 2 + (p.springRings - 1) * p.springGap;
+  const rodY = springTopY + p.rodH / 2;
+  const rodTopY = springTopY + p.rodH;
+  const supportY = beamTopY + p.frameH;
+  const ribX = p.plateW / 2 - p.ribW / 2;
+  const ribY = beamTopY + p.frameH / 2;
+  const plateY = supportY + p.plateT / 2;
+  const plateTopY = supportY + p.plateT;
+  const nutY = plateTopY + p.nutH / 2;
+  const wheelY = plateTopY + p.nutH + p.hubH / 2;
+  return {
+    beamTopY, beamBottomY, rollerY, zB,
+    blockTopY: rollerY + p.blockH / 2,
+    coverZ: zB + p.blockD / 2 + p.coverT / 2,
+    springY, springTopY, rodY, rodTopY,
+    supportY, ribX, ribY, plateY, plateTopY, nutY, wheelY,
+    wheelTopY: wheelY + p.hubH / 2,
+    wheelRimOutZ: zB + p.wheelR + p.wheelTube,
+  };
+}
+
+// ---------- ⑨ 压辊端轴承座 + 压紧调节机构(第 13 轮,仿 MP-10 挤水辊压紧机构) ----------
+// 旧实现辊轴端只是两根悬空短轴(无支承);本轮每端补:轴承座 + 端盖 + 压紧门架(2 立柱 + 顶板)
+// + 螺纹调节丝杠 + 六角锁母 + 手轮(轮毂/轮缘/3 轮辐),两端弹簧环合 1 个 InstancedMesh。
+function addPressAdjust(rigGroup, mats) {
+  const p = VACPRESS.press;
+  const r = VACPRESS.roller;
+  const lay = pressAdjustLayout(p, r);
+  const g = new THREE.Group();
+  g.name = '压辊端轴承座与压紧调节机构';
+  for (const sz of [-1, 1]) {
+    const z = sz * lay.zB;
+    // ① 辊端轴承座(顶贴横梁底,中心在辊心) + 端盖
+    const block = mesh(new THREE.BoxGeometry(p.blockW, p.blockH, p.blockD), mats.press);
+    block.name = '压辊端轴承座';
+    block.position.set(0, lay.rollerY, z);
+    g.add(block);
+    const cover = mesh(new THREE.CylinderGeometry(p.coverR, p.coverR, p.coverT, 16), mats.press, { castShadow: false });
+    cover.rotation.x = Math.PI / 2; // 轴沿 Z,盖面朝外
+    cover.name = '轴承座端盖';
+    cover.position.set(0, lay.rollerY, sz * lay.coverZ);
+    g.add(cover);
+    // ② 压紧门架立柱 ×2(梁顶 → 顶板底) + 顶板
+    for (const sx of [-1, 1]) {
+      const rib = mesh(new THREE.BoxGeometry(p.ribW, p.frameH, p.ribD), mats.press, { castShadow: false });
+      rib.name = '压紧门架立柱';
+      rib.position.set(sx * lay.ribX, lay.ribY, z);
+      g.add(rib);
+    }
+    const plate = mesh(new THREE.BoxGeometry(p.plateW, p.plateT, p.plateD), mats.press, { castShadow: false });
+    plate.name = '压紧门架顶板';
+    plate.position.set(0, lay.plateY, z);
+    g.add(plate);
+    // ③ 螺纹调节丝杠(自弹簧顶向上穿顶板,顶端进手轮轮毂)
+    const rod = mesh(new THREE.CylinderGeometry(p.rodR, p.rodR, p.rodH, 8), mats.press, { castShadow: false });
+    rod.name = '压紧调节丝杠';
+    rod.position.set(0, lay.rodY, z);
+    g.add(rod);
+    // ④ 六角锁紧螺母(压顶板上方)
+    const nut = mesh(new THREE.CylinderGeometry(p.nutR, p.nutR, p.nutH, 6), mats.press, { castShadow: false });
+    nut.name = '压紧锁紧螺母';
+    nut.position.set(0, lay.nutY, z);
+    g.add(nut);
+    // ⑤ 手轮(轮毂 + 轮缘 + 轮辐)
+    const hub = mesh(new THREE.CylinderGeometry(p.hubR, p.hubR, p.hubH, 12), mats.pressWheel, { castShadow: false });
+    hub.name = '压紧调节手轮轮毂';
+    hub.position.set(0, lay.wheelY, z);
+    g.add(hub);
+    const rim = mesh(new THREE.TorusGeometry(p.wheelR, p.wheelTube, 6, 18), mats.pressWheel, { castShadow: false });
+    rim.rotation.x = Math.PI / 2;
+    rim.name = '压紧调节手轮轮缘';
+    rim.position.set(0, lay.wheelY, z);
+    g.add(rim);
+    for (let i = 0; i < p.spokes; i++) {
+      const ang = (i / p.spokes) * Math.PI * 2;
+      const spoke = mesh(new THREE.CylinderGeometry(0.005, 0.005, p.wheelR, 6), mats.pressWheel, { castShadow: false });
+      spoke.rotation.z = Math.PI / 2; // 轴沿 X → 径向
+      spoke.rotation.y = ang;
+      spoke.name = '压紧调节手轮轮辐';
+      spoke.position.set(0, lay.wheelY, z);
+      g.add(spoke);
+    }
+  }
+  // ⑥ 压缩弹簧:两端 × springRings 环合 1 个 InstancedMesh(圆环堆叠近似螺旋)
+  const ringGeo = new THREE.TorusGeometry(p.springR, p.springTube, 6, 14);
+  ringGeo.rotateX(Math.PI / 2); // 环面水平(套在丝杠外)
+  const springs = new THREE.InstancedMesh(ringGeo, mats.press, 2 * p.springRings);
+  springs.name = '压紧弹簧(InstancedMesh)';
+  springs.castShadow = false;
+  springs.receiveShadow = false;
+  const sm = new THREE.Matrix4();
+  let si = 0;
+  for (const sz of [-1, 1]) {
+    for (let i = 0; i < p.springRings; i++) {
+      sm.makeTranslation(0, lay.springY[i], sz * lay.zB);
+      springs.setMatrixAt(si++, sm);
+    }
+  }
+  springs.instanceMatrix.needsUpdate = true;
+  g.add(springs);
+
+  rigGroup.add(g);
+  return g;
+}
+
 function addRoller(group, mats) {
   const r = VACPRESS.roller;
   const g = new THREE.Group();
@@ -331,13 +454,15 @@ function addRoller(group, mats) {
       heatRings.push(ring);
     }
     // S3-④ 温度指示牌(+Z 辊端:示意"加热辊 80℃",贴图失败降级为橙色发光板)
+    // 第 13 轮:z 由 len/2+0.12 外移为 len/2+0.16,让开压辊端轴承座端盖(外端面 z=1.215)
     if (rh.tempIndicator) {
+      const indZ = r.len / 2 + 0.16;
       const post = mesh(new THREE.BoxGeometry(0.025, 0.2, 0.025), mats.steel, { castShadow: false });
-      post.position.set(0, -r.r - 0.08 + 0.1, r.len / 2 + 0.12);
+      post.position.set(0, -r.r - 0.08 + 0.1, indZ);
       g.add(post);
       const lbMat = makeHeatLabelMat(rh);
       const plate = mesh(new THREE.BoxGeometry(0.24, 0.12, 0.012), lbMat, { castShadow: false });
-      plate.position.set(0, -r.r - 0.08 + 0.22, r.len / 2 + 0.12); // 牌面朝 +Z(操作侧可视)
+      plate.position.set(0, -r.r - 0.08 + 0.22, indZ); // 牌面朝 +Z(操作侧可视)
       plate.name = '压辊加热温度牌';
       g.add(plate);
     }
@@ -472,6 +597,7 @@ export function createVacuumPress(scene) {
   addBag(root, mats);
   addRig(root, mats);
   const { rig, roller, heatRings } = addRoller(root, mats);
+  addPressAdjust(rig, mats); // 第 13 轮:压辊端轴承座/端盖 + 压紧调节机构(随压辊架升降/往复)
   addPump(root, mats);
   addCabinet(root, mats);
   const heater = addHeater(root, mats); // T-150 压辊加热段(红外石英管 ×3 区 + 温度计)
