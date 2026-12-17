@@ -1,3 +1,12 @@
+## 2026-12-17 09:45 全库代码与文件梳理 · 修复 attic 基准缺失 + 公共纯函数单一事实源（USER 区 · 用户「判断项目下所有代码与文件，重新梳理并重构改进」）
+
+- **先跑基线，抓到 P0 回归**：`bash scripts/run-all-tests.sh` 实测 **282/296（14 失败）** —— 全部 ENOENT：`scripts/_attic/_bak-pdca-*` 的改前原件 oracle 在 2026-12-08 公开前整理中被整目录移出，14 个守卫（alarm-advice/debounce/delay/grouping、andon-palette、drilldown-bar/process、focus-route、hover-gate、kpi-deviation-view/trend、label-governance、order-lamp-palette、panel-context）读不到基准。
+- **恢复（只补守卫依赖）**：从重写前 git 备份 `backups/_pre-rewrite-20261208-232703/git-dir` 恢复 16 个 `_bak-pdca-*` 目录 + 2 个 `m2-redteam-0950-C*.mjs`（248 文件 / 28 MB）；`.gitignore` 补 `!scripts/_attic/_bak-pdca-*/` 与 `/**` 两条例外 ⇒ 入库。复跑 **296/296**。
+- **P1 重复收敛**：全库扫描确认真正重复两处 —— `escapeHtml` 4 份（drift-report / pick-identify / drilldown-bar·escHtml / selection-panel·escHtml）、`mulberry32` 5 份（kpi / production-data / anomaly-engine / glass-sim / qc-chain；两种写法 2,000 种子×200 抽样 = 402,400 次逐位零差异）。新建 `src/core/util.js` 单一事实源，9 个模块改为导入并保留原导出名（导入路径不变、identity 相等）；`alarm.js` 等消费方刻意不动（`test-alarm-delay` 要源码替换 `./kpi.js` 导入）。
+- **新守卫** `test-util-single-source.mjs` **40/0**：escapeHtml 行为级 / mulberry32 5 种子×3 抽样字面量锚点 / src 全目录去注释扫描除 util.js 外零定义 / 6 条原导出同一函数对象 / 反向自证（植入定义必红、注释与别名不误报）。
+- **闸门**：`test:all` **297/297**；build 281 模块 `index-CYifxqCD.js` 1,565,365 B（−1,067 B）；`main.js` 零改动；零几何 / 零新快捷键。
+- **判断结论与未做**：见 `docs/2026-12-17-0945-代码梳理与重构报告.md`。未做：33 组设备/效果层重复 helper（40+ 文件超预算）、19 个仅守卫引用的纯逻辑模块（外部数据阻塞）、巨型数据表拆分、根盘备份清理。
+
 ## 2026-12-08 11:45 全面收敛 · 细节检查与代码整理（USER 区 · 用户「全面收敛，检查细节并整理代码」）
 
 - **归档 8 个一次性脚本 + 1 个临时目录**（备份 `_bak-tidy-20261208-1132/`，2.2 MB，按纪律入 `scripts/_attic/` 不删除）：`_tmp-dbg4/5.mjs`、`_tmp_q.mjs`、`_dbg-lod-1207.mjs`、`_fix-lod-test-1207{,b}.mjs`、`_reverse-dt405.mjs`、`_attic-move-1214.mjs`、`tmp-m2-verify/`（2.1 MB）。
