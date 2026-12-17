@@ -1,3 +1,12 @@
+## 2026-12-17 18:15 拟真度审计 第 11~12 轮 · 空压站构件补全 + 汇流台分段辊/驱动/传感器（USER 区 · 续「至少迭代 30 轮」）
+
+- **第 11 轮 · 空压站 `air-station.js`（整文件重写，97 meshes 全命名）**：对照 TSG 21「储气罐须设安全阀+压力表」补全——每罐安全阀 3 件（阀体/阀帽/排放管，y=`domeTopY+0.04`）+ 压力表 4 件（接管/表壳/表盘 @ `0.2+tankH*0.7`，z=`tankFaceZ+0.06`）+ 排污阀 4 件 + 铭牌；空压机控制器面板+运行/故障指示灯 2+散热百叶 IM 6+进气过滤器 2+排气立管/支管（接 x=0 干管高 1.3）；机房勒脚/门把/进风百叶 IM 10/铭牌；冷干机电子排水器+压力表 4 件+散热百叶 IM 5+冷凝风机；过滤器排水阀 3+中间滤筒压差表 2 件；出气截止阀 4 件（红手轮）；旧 stub 已删。守卫 `test-airstation-detail.mjs` **54/0**；旧 `test-air-station` 8/0、`test-air-station-t174` 仍过。
+- **第 12 轮 · 汇流台 `merge-table.js`（整文件重写，`MERGE_TABLES[0]` 加 `segs:3, segGap:0.04`）**：6 m 整根长辊→分段短辊 3 段×6 排=18 根（`segLen=1.9733`，段间 0.04 m 缝）；玻璃 `y=topY+0.01` 落辊顶（修旧 `+0.02` 浮空 1 cm）；护栏立柱 6（`postH=0.175`，自 0.82 到 0.995，顶 1.045 > 玻璃顶 0.940）；支腿 8（4 角+4 中段）；减速电机+链罩（x=−3.22/−3.07 相接）；对射光电传感器+反光板（z 0.725/−0.749，距 1.47）；铭牌。守卫 `test-mergetable-detail.mjs` **37/0**；旧 `test-merge-table` 7/0。
+- **判据**：2 新守卫共 **91 断言** 全绿（独立 oracle + node 直构逐件/逐实例 + 旧缺陷值留证 + 构造输入变异：tankH/tankR/roomD/roomW/filters.count/spacing 与 width/depth/rows/segs/segGap/glassCount）。
+- **闸门**：`test:all` **316/316**；build `dist/assets/index-3JaqgBU9.js` 1,593.65 kB（gzip 487.97 kB）；提交 `a6028c0` 推送 main；Pages success（run 50023660061）；`test:live` 5/5。
+- **文档**：`docs/fidelity-audit-2026-12-17.md` 追加第 11/12 行与明细+闸门、params §61、provenance §9、本日志。
+- **下一步**：第 13 轮起（真空压机压辊架压紧调节机构、下片机械手真空回路、立式清洗夹送轮等）。
+
 ## 2026-12-17 17:50 拟真度审计 第 1~10 轮 · 设备设施对照真实世界核查（USER 区 · 用户「搜索资料，全面核查所有设备设施与真实世界物品的拟真度，并改进，至少迭代 30 轮」）
 
 - **范围**：逐模块对照专利/厂商样本/行业文献与 `modeling-provenance.md`，10 轮 11 个源码/配置（quench-section / edging-machine / cutting-machine / break-table / edge-down / edge-defilm / vacuum-press / scrap-bin / cooling-tower / water-plant / equipment-config）+ 10 个新守卫。
