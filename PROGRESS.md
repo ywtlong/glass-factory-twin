@@ -1,3 +1,11 @@
+## 2026-12-17 11:56 证据加固 · ⑨-5 ⑨ 块内容约束：内容 sha256 + 符号白名单双锁（USER 区 · 用户「迭代至少10轮后给出预览地址」第 6 轮）
+
+- **问题（M2 P2-1 派生的旧池最后一项）**：既有守卫的「剥离 ⑨ 块后与 11-16 基线逐字节一致」只保证**块外**没被改 —— 在 ⑨ 块内或 8 条标记行内塞任意无标记副作用（如 `window.__X = 1;`），剥离照常成功、全部守卫照样全绿（最大证据盲区）。
+- **实现（零产品源码改动，只加 1 个守卫）**：新增 `scripts/test-o9-block-content.mjs` **43/0** —— ① 内容 sha256 锁：⑨ 块（`src/main.js` 行 318..385，含首尾标记行，LF 归一）sha256 = `f1754746f29d7bcc…`；8 条标记行（`import` / `focus-import` / `ctx-import` / `ctx-levels` / `render` / `focus` / `ctx-apply` / `ctx-device-clear`）各锁整行 sha256 且各恰 1 次；② 符号白名单：块内去注释后顶层只允许 1 处 `mountDrilldownBar({...});` + 3 个具名函数 `applyFocusFlight` / `drilldownLeafMeta` / `applyDrilldownContext`，任何其它顶层语句 / 未登记函数 / 顶层缩进语句 → W1~W8 判红；③ 6 个内存变异体全部被抓（M1 块内注入 `window.__EVIL__=1` → V2；M2 改函数体 → V2；M3 块内顶层语句 → V2+白名单 W6；M4 标记行前夹带 `window.__X=1;` → V5；M5 重复 import 标记行 → V4；M6 删尾标记 → V1），归因覆盖 5 类；W1/W3 白名单独立反证 + 恒空放行反证；④ 衔接：`stripUiBinding(MAIN)` 仍回基线 337,052 B、`skip:'block'` 更大且含首标记。
+- **真源码变异**：在 main.js 块内插入 `window.__EVIL__ = 1;`（CRLF，354,695→354,717 B）→ 守卫 **35/8 红**；从改后存档还原（sha256 `17516997…` 一致）→ 43/0。
+- **闸门**：全量 `test:all` **302/302**；零 src 改动；未 build / 未部署（收尾轮统一）。
+- **未做**：未采用「把 `applyDrilldownContext` 移出 ⑨ 块」方案（须动剥离库与全部 ⑨ 基线条目，风险不成比例）；保留摘要维护口径（改块须重算摘要并登记，写入守卫头注释与 BACKLOG）。
+
 ## 2026-12-17 11:55 脚本周转 · 13 个探针/审计脚本默认地址改 `LIVE_BASE`（旧沙箱域名清零）（USER 区 · 用户「迭代至少10轮后给出预览地址」第 5 轮）
 
 - **问题**：Round 1 只改了 `verify-live.mjs` 的默认目标；13 个审计/探针脚本仍把旧沙箱域名 `https://glass-factory-twin-23864.app.workbuddy.host/` 硬编码成 `process.argv[N]` 的默认值（`probe-ux-perf` 是 argv[3]，其余 argv[2]）。不带参运行就打旧平台（裸域名 403），既验证不了公开页又制造误导性失败。
