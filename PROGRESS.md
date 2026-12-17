@@ -4,7 +4,7 @@
 - **恢复（只补守卫依赖）**：从重写前 git 备份 `backups/_pre-rewrite-20261208-232703/git-dir` 恢复 16 个 `_bak-pdca-*` 目录 + 2 个 `m2-redteam-0950-C*.mjs`（248 文件 / 28 MB）；`.gitignore` 补 `!scripts/_attic/_bak-pdca-*/` 与 `/**` 两条例外 ⇒ 入库。复跑 **296/296**。
 - **P1 重复收敛**：全库扫描确认真正重复两处 —— `escapeHtml` 4 份（drift-report / pick-identify / drilldown-bar·escHtml / selection-panel·escHtml）、`mulberry32` 5 份（kpi / production-data / anomaly-engine / glass-sim / qc-chain；两种写法 2,000 种子×200 抽样 = 402,400 次逐位零差异）。新建 `src/core/util.js` 单一事实源，9 个模块改为导入并保留原导出名（导入路径不变、identity 相等）；`alarm.js` 等消费方刻意不动（`test-alarm-delay` 要源码替换 `./kpi.js` 导入）。
 - **新守卫** `test-util-single-source.mjs` **40/0**：escapeHtml 行为级 / mulberry32 5 种子×3 抽样字面量锚点 / src 全目录去注释扫描除 util.js 外零定义 / 6 条原导出同一函数对象 / 反向自证（植入定义必红、注释与别名不误报）。
-- **闸门**：`test:all` **297/297**；build 281 模块 `index-CYifxqCD.js` 1,565,365 B（−1,067 B）；`main.js` 零改动；零几何 / 零新快捷键。
+- **闸门**：`test:all` **297/297**；build 281 模块 `index-CYifxqCD.js` 1,565,365 B（−1,067 B）；`main.js` 零改动；零几何 / 零新快捷键。已推送 `d86f825→9a882c5→df2477f`；Pages 部署 success，线上 `index-CYifxqCD.js` 与本地 dist 字节一致（sha256 同）。
 - **判断结论与未做**：见 `docs/2026-12-17-0945-代码梳理与重构报告.md`。未做：33 组设备/效果层重复 helper（40+ 文件超预算）、19 个仅守卫引用的纯逻辑模块（外部数据阻塞）、巨型数据表拆分、根盘备份清理。
 
 ## 2026-12-08 11:45 全面收敛 · 细节检查与代码整理（USER 区 · 用户「全面收敛，检查细节并整理代码」）
