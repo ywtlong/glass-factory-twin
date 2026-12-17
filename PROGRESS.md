@@ -1,3 +1,12 @@
+## 2026-12-17 13:40 第 10 轮 · 收尾：9 个提交推送 + GitHub Pages 部署验证（USER 区 · 用户「迭代至少10轮后给出预览地址」收尾）
+
+- **推送**：`origin main` `556da2c..2b68caf`（第 1~9 轮累计 9 个提交，含 Round 9 `2b68caf` 贴面柔边）。
+- **Pages**：Actions `Deploy to GitHub Pages` run **49983616077**（head `2b68caf`）→ **completed / success**。
+- **线上核对**：入口 `https://ywtlong.github.io/glass-factory-twin/` 引用 `assets/index-C0et2nGU.js`；线上主包下载后 `cmp` 与本地 `dist/assets/index-C0et2nGU.js` **逐字节一致**（1,573,678 B，sha256 `9d81e638…`）。
+- **test:live**：**5 通过 / 0 失败**（标题 / canvas 1440×810 / `__SCENE__` object / 主循环帧异常 0 / PAGEERROR 0）。
+- **坑（如实）**：前两次 `npm run test:live` 在 `page.goto … waitUntil:'load'` 60s 超时（部署后 CDN 冷缓存：直连下载 index 13.3s、three 17.8s；本机 `HTTP_PROXY` 为空故 Chromium 直连）；第三次通过。哨兵在部署后冷启动阶段需重试。
+- **收尾**：本地预览服务（5291 新构建 / 5292 旧构建）停止；哨兵生成的 `docs/screenshots/verify-live-live.png` 已删（不入库）。
+
 ## 2026-12-17 13:25 贴面柔边 · 地面油污/积水贴面程序化 alphaMap 径向柔化（USER 区 · 用户「迭代至少10轮后给出预览地址」第 9 轮）
 
 - **问题（DT-208 完成记录「未做」项）**：`src/factory/floor-stains.js` 的 5 张油污/积水贴面是「纯色椭圆、边缘生硬」—— 椭圆边界处 alpha 从 0.82 直接跌到 0（硬边），未挂 alphaMap。真实地坪上的油渍/水渍边缘是渗散的，不该有刀切一样的轮廓。
