@@ -1,3 +1,12 @@
+## 2026-12-17 18:07 拟真度审计 第 14 轮 · 下片机械手吸盘架真空回路（MP-11 同构）（USER 区 · 续「至少迭代 30 轮」）
+
+- **第 14 轮 · 下片台 `edge-down.js`（+ `EDGEDOWN.manipulator.vac` / `frameH`）**：吸盘架只有 6 只单层碗 + 1 根无名软管（整根在玻璃下方 y −0.58~−0.12、距接头 0.530 m）。补真空回路：内层支撑杯 6 + 吸盘杆 6（杯顶 −0.02 穿架至管心 0.051）+ 每行沿 X 支分配管 2（长 0.42 @ z ±0.135）+ 沿 Z 真空总管 1（长 0.37 @ x −0.235）+ 每行独立气阀 2（红旋钮）+ 真空压力表（表盘/表圈/红针 @ (−0.235, 0.255)）+ CatmullRom 真空软管（总管北端 → 架背面 → 跨北端面 z −0.553，顶点最低 y 0.031 > 架顶 0.025）；组名 `吸盘架真空回路`，23 meshes 全命名；导出 `manipVacLayout(m)`，外层碗与内层杯/杆同源消费。总管/表全在 x<0 避开悬臂梁端。
+- **守卫**：`scripts/test-edgedown-vacuum.mjs` **108/0**（配置契约 + 纯函数 oracle + 挪旧软管缺陷留证 + node 直构 23 件逐件/几何/朝向/TubeGeometry 顶点采样 + 源码约束 + 构造输入变异 2 组）；反向自证 4 变异体全杀（8/12/3/4 红），还原 sha256 一致；旧 `test-edge-down` 62/0、`test-edgedown-rack` 41/0 仍过。
+- **闸门**：`test:all` **318/318**；build `dist/assets/index-DBa2rfnk.js` 1,599.90 kB（gzip 490.10 kB）；提交 `1b0af98` 推送 main；Pages success（run 50027918988）；`test:live` 首跑冷缓存 Timeout → 重跑 5/5。
+- **环境坑**：本机 DNS 把 github.com 解析到 20.6.7.17 无法连通（api.github.com 正常）；`git -c http.curloptResolve=github.com:443:140.82.112.3 push origin main` 可正常推送。
+- **文档**：`docs/fidelity-audit-2026-12-17.md` 追加第 14 行与明细+闸门、params §63、provenance §9、本日志。
+- **下一步**：第 15 轮（立式清洗夹送轮 / 中空-夹胶转序设备 / AGV 充电站等）。
+
 ## 2026-12-17 19:30 拟真度审计 第 13 轮 · 真空辊压机压辊端轴承座/压紧调节机构 + 龙门/加热管/温度牌避让（USER 区 · 续「至少迭代 30 轮」）
 
 - **第 13 轮 · 真空辊压机 `vacuum-press.js`（+ `VACPRESS.press` 段）**：压辊每端补轴承座（0.22×0.26×0.10 @ 辊心 −0.20、z ±1.15）+ 端盖（z ±1.2075）；压紧调节门架（立柱 2 + 顶板）+ 压缩弹簧 4 环×2 端（InstancedMesh count 8）+ 丝杠（顶 0.458 穿顶板入轮毂）+ 六角锁母 + 手轮（轮毂 + Torus 轮缘 + 3 轮辐）；材质 `press/pressWheel`；导出纯函数 `pressAdjustLayout(p,r)`；压辊架组 +33 meshes 全命名。
