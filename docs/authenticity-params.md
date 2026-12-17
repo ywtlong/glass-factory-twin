@@ -1884,3 +1884,33 @@ instances **9230 → 9242**（+12 = 吸盘 6 + 唇口 6）、唯一几何 2005 �
 | 厂商快照引用审计 | `scripts/test-vendor-params.mjs` | 47/0 |
 | 全量回归 | `bash scripts/run-all-tests.sh` | **299/299** |
 
+## §56 暂停语义：`setPaused(true)` ⇒ 几何静止（F-25，2026-12-17 11:50 轮）
+
+> 本节的"参数"是**时钟语义的唯一事实源**：仿真时钟暂停时，一切**几何**（position / quaternion / scale / matrixWorld / instanceMatrix / visible）必须静止；**光色指示动效**（自发光、灯芯呼吸、点光强度、热浪不透明度、报警环闪烁）保留真实时间 `t`（属"指示"而不属"运动"）；镜头 / 剧本 / 导览仍走 `rawDelta`。
+
+| 参数 | 真实口径（应有的行为） | 改前实测 | 改后实测 | 判定 |
+| --- | --- | --- | --- | --- |
+| 暂停期几何变化（对象数） | 0（等 reset 归位 ≥2 渲染帧后取基线） | **128**（IM 0 / pos 8 / rot 23 / 仅祖先 97；workers 80 + CCTV 48） | **0**（窗口 ≥2 帧 / 6,491 对象） | 符合 |
+| 工人站位姿态 | `workerSystem.update(liveT)`，暂停不推进 | `update(t)` 走真实时间 ⇒ 摆臂 / 躯干 / 头部持续变 | 随 `liveT` 冻结 | 符合 |
+| CCTV 云台扫掠 | `cctvSystem.update(liveT)` | `update(t)` 走真实时间 ⇒ 48 对象持续转 | 随 `liveT` 冻结 | 符合 |
+| 巡检员步态缓动 | `liveDelta > 0` 时才 `stepGait` | `walkEase` 每帧向目标收敛 ⇒ 暂停仍改髋/膝/臂关节 | 暂停不调用 `stepGait` | 符合 |
+| 维护动作（升降/开盖/炉门） | `update(liveDelta)` | 走 `rawDelta` | 暂停 `liveDelta=0` | 符合 |
+| 指示环旋转 / 缩放 / 闪烁 | 相位与缩放走 `liveT` / `liveDelta` | 走 `t` / 状态机 | 暂停冻结；报警环闪烁改 `sin(liveT*7)` | 符合 |
+| 12 个 24h 环境系统（`accessSystem` / `emergencyPower` / `paSystem` / `hvacSystem` / `lightingSystem` / `fasSystem` / `emsSystem` / `pvSystem` / `andonSystem` / `gdasSystem` / `roadTrafficSystem` / `rwrsSystem`） | 保留 `update(t)`（光色指示动效） | `update(t)` | `update(t)`（**不动**） | 符合 |
+| 灯芯呼吸 / 室内点光 / 热浪不透明度 | 保留真实时间 | 真实时间 | 真实时间（emissive 162 / opacity 5 / light 11） | 符合 |
+| 恢复播放 | `setPaused(false)` 后几何重新运动 | — | 1,210 对象在变（IM 53） | 符合 |
+
+**判据与证据链（可证伪性）**
+
+| 判据 | 载体 | 结果 |
+| --- | --- | --- |
+| 源码规则 R1~R22（liveDelta 由 paused 门控 / liveT 仅非暂停累加 / 随 reset 归零 / 12 环境系统仍走 t / 步态门控） | `scripts/test-pause-static.mjs` ① 段 | **29/0**（含 8 个变异体归因互异，8/8 被抓） |
+| 剥离 `pausesem` 第 11 批后与 11-16 基线逐字节一致（337,052 B），跳过则 +1,303 B，标记 13 处，EOL CRLF 5,102 / 裸 LF 3 | 同上 ③ 段 + `mainjs-ui-binding.mjs` | 通过 |
+| 真机：暂停期几何 0 / 指示动效 >0 / 恢复后 >0 / 再暂停又 0 / PAGEERROR 0 | `scripts/probe-paused-motion.mjs` | **8/0** |
+| 构建 | `npm run build` | 282 模块 `dist/assets/index-ljRhDd2j.js` 1,573,093 B |
+
+**口径纪律（本轮新增，长期有效）**
+- **`reset()` 后首帧归位伪影**：`reset()` 只改状态机 `_animT`，关节下一帧 idle 才归位 ⇒ 探针必须**等 ≥2 个渲染帧再取基线**，否则把归位算成「在动」（M2 的 1,122 就是这么来的；真实 128）。
+- **暂停判据三件套**：几何变化 = 0 **且** 指示动效 > 0（防「把动画全关了」的假通过）**且** 恢复后 > 0（防「冻结后解不开」）。
+- `liveT` 属「暂停感知动画钟」：仅在非暂停时累加 `rawDelta`，重置归零（与设备本地 `_animT` 同语义，重置后定帧可复现）。
+

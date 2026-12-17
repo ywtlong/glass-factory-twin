@@ -3793,6 +3793,7 @@ window.__AGV_NAV1__ = agvNav; // T-118 无头验证:直读 AGV-01 导航状态/�
 const timer = new THREE.Timer();
 timer.connect(document);
 let lastT = 0; // 上一帧时间(粒子/物理增量用)
+let liveT = 0; // PAUSE-SEMANTICS(2026-12-17):暂停感知动画钟(仅非暂停累加 rawDelta / 1x);工人·CCTV·指示环相位用它,暂停即几何静止
 
 // T-035 全设备统一驱动列表:主循环只调 eq.update(delta),动画由设备自管
 // (切割机/AGV 原生 Equipment,其余经 wrapEq 包装;后续里程碑可让设备原生继承 Equipment)
@@ -4103,6 +4104,7 @@ function syncFurnaceDisplays(snap) {
 // lastT 归零防重置后首帧大 delta;时钟自身恢复 1x 播放(simTime 归零)。
 clock.onReset(() => {
   equipments.forEach((eq) => eq.reset()); // 全部设备本地时间归零(T-035 基类)
+  liveT = 0; // PAUSE-SEMANTICS(2026-12-17):暂停感知动画钟随重置归零(与设备本地时间同语义,重置后定帧可复现)
   glassFlow.reset(); // 状态机清空在制,恢复初始批次 + 演示分布铺开
   scheduler.reset(glassFlow); // 订单队列回到 3 笔模板错峰排队
   // U-04 换型引擎随重置清空 + 回填(前 3 笔豁免,新开工无换型)
@@ -4360,6 +4362,9 @@ function animate() {
   // 派发给全部仿真模块 —— 倍速时整厂加速(设备动画/玻璃流转/调度下发),暂停时
   // 整厂冻结(渲染与相机仍实时,可旋转观察"暂停瞬间"的产线状态)。
   const delta = clock.tick(rawDelta);
+  // PAUSE-SEMANTICS(2026-12-17):暂停=几何静止 —— 几何动效改走 liveDelta(暂停 0)/liveT(暂停不累计);光色指示动效(24h 环境系统)仍走真实时间 t
+  const liveDelta = clock.paused ? 0 : rawDelta;
+  liveT += liveDelta;
 
   // T-035 统一驱动:每台设备独立 update(delta),可经 timeScale/paused/reset 独立或统调(为 T-045 时钟系统预留)
   for (const eq of equipments) eq.update(delta);
@@ -4395,7 +4400,7 @@ function animate() {
 
   // T-182 CCTV 视频监控(每帧):球机云台水平扫一周(pan sweep)随真实时间 t 推进
   // (暂停时 t 仍推进 —— 球机巡航"独立运行"语义,代表监控系统 24h 不间断,与 T-060 热浪同节奏)
-  cctvSystem.update(t);
+  cctvSystem.update(liveT); // PAUSE-SEMANTICS(2026-12-17):云台扫掠随暂停冻结(改走 liveT;24h 语义由非暂停期连续运行保持)
 
   // T-184 门禁/周界防范(每帧):报警闪灯红色频闪(周期 0.8s,亮 0.4T / 暗 0.6T)随真实时间 t 推进
   // (与 CCTV 同节奏 —— 监控系统"独立运行"语义,代表安防系统 24h 不间断)
@@ -4484,7 +4489,7 @@ function animate() {
   rwrsSystem.update(t);
 
   // U-01 工位人员:双臂摆动 + 躯干微呼吸(确定性,随真实时间 t),呈现各工序现场作业
-  workerSystem.update(t);
+  workerSystem.update(liveT); // PAUSE-SEMANTICS(2026-12-17):工位人员姿态随暂停冻结(改走 liveT)
 
   // U-14/A5 第 2 轮:巡检员沿固定动线行走 + 定点检查(位置/朝向/步态三件套)。
   //   · 位置与朝向由 patrol.sample(仿真秒)派生(单一事实源 = SIM.patrol.nodes);
@@ -4499,7 +4504,7 @@ function animate() {
       _lastPatrolDist = _p.dist;
       inspectorWorker.group.position.set(_p.x, 0, _p.z);
       inspectorWorker.group.rotation.y = _p.ry;
-      inspectorWorker.stepGait(_dd, _p.phase === 'walk');
+      if (liveDelta > 0) inspectorWorker.stepGait(_dd, _p.phase === 'walk'); // PAUSE-SEMANTICS(2026-12-17):暂停时不推进步态缓动(否则 walkEase 每帧收敛改关节姿态)
     }
   }
 
@@ -4783,8 +4788,8 @@ function animate() {
   // T-049 监控指示环动画(实时,不受暂停影响):缓慢旋转 + 呼吸缩放
   // (环挂设备根组下,AGV 行驶时随车移动,指示"当前监控哪台设备")
   if (monitorRing.visible) {
-    monitorRing.rotation.z += rawDelta * 0.9;
-    const rs = 1 + 0.06 * Math.sin(t * 2.4);
+    monitorRing.rotation.z += liveDelta * 0.9; // PAUSE-SEMANTICS(2026-12-17):指示环随暂停冻结
+    const rs = 1 + 0.06 * Math.sin(liveT * 2.4);
     monitorRing.scale.set(rs, rs, rs);
   }
 
@@ -4843,8 +4848,8 @@ function animate() {
     showAmbientTag(ambKey);
   }
   if (hoverRing.visible) {
-    hoverRing.rotation.z += rawDelta * 0.9;
-    const hs = 1 + 0.05 * Math.sin(t * 2.4);
+    hoverRing.rotation.z += liveDelta * 0.9; // PAUSE-SEMANTICS(2026-12-17):指示环随暂停冻结
+    const hs = 1 + 0.05 * Math.sin(liveT * 2.4);
     hoverRing.scale.set(hs, hs, hs);
   }
 
@@ -4858,8 +4863,8 @@ function animate() {
       alarmRing.visible = true;
       aRoot.add(alarmRing); // 从原父(场景)摘下挂到报警设备根组(随设备移动)
       alarmRing.position.set(0, (DEVICE_DEFS[alarmEv.device] || {}).markerY + 0.5, 0);
-      alarmRing.rotation.z += rawDelta * 4.2; // 快速旋转(异常警示感)
-      alarmRing.material.opacity = 0.55 + 0.3 * Math.sin(t * 7); // 快速闪烁(异常闪烁)
+      alarmRing.rotation.z += liveDelta * 4.2; // PAUSE-SEMANTICS(2026-12-17):报警环随暂停冻结(快速旋转,异常警示感)
+      alarmRing.material.opacity = 0.55 + 0.3 * Math.sin(liveT * 7); // 快速闪烁(异常闪烁)
     } else {
       alarmRing.visible = false;
     }
@@ -4889,12 +4894,12 @@ function animate() {
 
   // T-083 钢化炉上炉体升降(真实时间):按 K 键在"维护升起/复位"间切换,
   // 上炉体组位置每帧逼近目标(维护是演示动作,不受暂停/倍速影响)
-  furnaceLift.update(rawDelta);
+  furnaceLift.update(liveDelta); // PAUSE-SEMANTICS(2026-12-17):维护升降随暂停冻结
 
   // S2 磨边线设备开盖(真实时间):按 L 键在"合盖/开盖"间切换,上罩组位置
   // 每帧逼近目标(与 T-083 同语义,维护剖视演示动作,不受暂停/倍速影响)
-  washLift.update(rawDelta);
-  edgeLift.update(rawDelta);
+  washLift.update(liveDelta); // PAUSE-SEMANTICS(2026-12-17):维护开盖随暂停冻结
+  edgeLift.update(liveDelta); // PAUSE-SEMANTICS(2026-12-17):维护开盖随暂停冻结
 
   // T-088 出炉口保温门联动(真实时间):触发带内玻璃数 → 目标升距
   // (钢化线链 idx=1 炉尾 24.85 → 接驳 25.95,玻璃来门开、走门关)
@@ -4902,7 +4907,7 @@ function animate() {
   if (rdCfg && rdCfg.enabled !== false && furnace.joints.rearDoor) {
     furnaceDoor.target = conveyor.pieceNearD(1, rdCfg.trigger.d0, rdCfg.trigger.d1) > 0 ? rdCfg.openH : 0;
   }
-  furnaceDoor.update(rawDelta);
+  furnaceDoor.update(liveDelta); // PAUSE-SEMANTICS(2026-12-17):炉门联动随暂停冻结
 
   controls.update();
   // A3 性能度量修正:整帧渲染前手动清零统计(配合 renderer.info.autoReset=false),

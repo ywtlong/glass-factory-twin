@@ -161,6 +161,59 @@ export const UI_BINDING_MARKERS = Object.freeze({ ...MARK });
 // 剥离 main.js 中 ⑨ UI 绑定的三处增量（import 行 / render 调用行 / 挂载块）。
 // opts.skip ∈ {'import' | 'render' | 'block'} 时保留对应增量（供反向自证使用）。
 // 返回剥离后的字符串；任何标记缺失都不抛错，交由调用方的逐字节比对暴露。
+// —— 2026-12-17 F-25 暂停语义（第十一批换据）——
+//   `setPaused(true)` ⇒ **几何静止**：工人姿态 / CCTV 云台扫掠 / 三指示环 / 维护升降与炉门
+//   从 rawDelta、t 改走 liveDelta、liveT（`liveDelta = clock.paused ? 0 : rawDelta`；
+//   `liveT` 仅非暂停累加、reset 归零）。光色指示动效（24h 环境系统 / 灯芯呼吸 / 热浪不透明度）
+//   保留真实时间 t —— 属「指示动效」，不改几何。
+//   与既有各批同构：新增行与替换行按**逐字节配对表**还原成改前（11-16 基线）形态；
+//   漏剥任一处 → 长度变化 → 比对失败；区外污染 → 逐字节比对失败。
+const PAUSESEM_PAIRS = [
+  ['liveT 声明',
+    'let lastT = 0; // 上一帧时间(粒子/物理增量用)\r\n'
+    + 'let liveT = 0; // PAUSE-SEMANTICS(2026-12-17):暂停感知动画钟(仅非暂停累加 rawDelta / 1x);工人·CCTV·指示环相位用它,暂停即几何静止\r\n',
+    'let lastT = 0; // 上一帧时间(粒子/物理增量用)\r\n'],
+  ['liveDelta 定义',
+    '  const delta = clock.tick(rawDelta);\r\n'
+    + '  // PAUSE-SEMANTICS(2026-12-17):暂停=几何静止 —— 几何动效改走 liveDelta(暂停 0)/liveT(暂停不累计);光色指示动效(24h 环境系统)仍走真实时间 t\r\n'
+    + '  const liveDelta = clock.paused ? 0 : rawDelta;\r\n'
+    + '  liveT += liveDelta;\r\n',
+    '  const delta = clock.tick(rawDelta);\r\n'],
+  ['cctv',
+    '  cctvSystem.update(liveT); // PAUSE-SEMANTICS(2026-12-17):云台扫掠随暂停冻结(改走 liveT;24h 语义由非暂停期连续运行保持)\r\n',
+    '  cctvSystem.update(t);\r\n'],
+  ['worker',
+    '  workerSystem.update(liveT); // PAUSE-SEMANTICS(2026-12-17):工位人员姿态随暂停冻结(改走 liveT)\r\n',
+    '  workerSystem.update(t);\r\n'],
+  ['monitorRing',
+    '    monitorRing.rotation.z += liveDelta * 0.9; // PAUSE-SEMANTICS(2026-12-17):指示环随暂停冻结\r\n    const rs = 1 + 0.06 * Math.sin(liveT * 2.4);\r\n',
+    '    monitorRing.rotation.z += rawDelta * 0.9;\r\n    const rs = 1 + 0.06 * Math.sin(t * 2.4);\r\n'],
+  ['hoverRing',
+    '    hoverRing.rotation.z += liveDelta * 0.9; // PAUSE-SEMANTICS(2026-12-17):指示环随暂停冻结\r\n    const hs = 1 + 0.05 * Math.sin(liveT * 2.4);\r\n',
+    '    hoverRing.rotation.z += rawDelta * 0.9;\r\n    const hs = 1 + 0.05 * Math.sin(t * 2.4);\r\n'],
+  ['alarmRing',
+    '      alarmRing.rotation.z += liveDelta * 4.2; // PAUSE-SEMANTICS(2026-12-17):报警环随暂停冻结(快速旋转,异常警示感)\r\n      alarmRing.material.opacity = 0.55 + 0.3 * Math.sin(liveT * 7); // 快速闪烁(异常闪烁)\r\n',
+    '      alarmRing.rotation.z += rawDelta * 4.2; // 快速旋转(异常警示感)\r\n      alarmRing.material.opacity = 0.55 + 0.3 * Math.sin(t * 7); // 快速闪烁(异常闪烁)\r\n'],
+  ['furnaceLift',
+    '  furnaceLift.update(liveDelta); // PAUSE-SEMANTICS(2026-12-17):维护升降随暂停冻结\r\n',
+    '  furnaceLift.update(rawDelta);\r\n'],
+  ['washLift/edgeLift',
+    '  washLift.update(liveDelta); // PAUSE-SEMANTICS(2026-12-17):维护开盖随暂停冻结\r\n  edgeLift.update(liveDelta); // PAUSE-SEMANTICS(2026-12-17):维护开盖随暂停冻结\r\n',
+    '  washLift.update(rawDelta);\r\n  edgeLift.update(rawDelta);\r\n'],
+  ['furnaceDoor',
+    '  furnaceDoor.update(liveDelta); // PAUSE-SEMANTICS(2026-12-17):炉门联动随暂停冻结\r\n',
+    '  furnaceDoor.update(rawDelta);\r\n'],
+  ['reset liveT',
+    '  equipments.forEach((eq) => eq.reset()); // 全部设备本地时间归零(T-035 基类)\r\n'
+    + '  liveT = 0; // PAUSE-SEMANTICS(2026-12-17):暂停感知动画钟随重置归零(与设备本地时间同语义,重置后定帧可复现)\r\n',
+    '  equipments.forEach((eq) => eq.reset()); // 全部设备本地时间归零(T-035 基类)\r\n'],
+  ['巡检步态缓动',
+    '      if (liveDelta > 0) inspectorWorker.stepGait(_dd, _p.phase === \'walk\'); // PAUSE-SEMANTICS(2026-12-17):暂停时不推进步态缓动(否则 walkEase 每帧收敛改关节姿态)\r\n',
+    '      inspectorWorker.stepGait(_dd, _p.phase === \'walk\');\r\n'],
+];
+
+// —— 2026-11-16 之后的第 11 批换据（F-25 暂停语义）：还原后仍需与 11-16 基线逐字节一致。
+//   必须在其它批次之后执行（PAUSESEM 的 newS 含 liveDelta/liveT 等新符号，与既有批次互不重叠）。
 export function stripUiBinding(src, opts = {}) {
   let out = String(src);
 
@@ -339,6 +392,14 @@ export function stripUiBinding(src, opts = {}) {
       // 其余带标记行 = 纯新增，剥除
     }
     out = kept.join('\n');
+  }
+
+  // —— 2026-12-17 F-25 暂停语义（第十一批换据）——
+  if (opts.skip !== 'pausesem') {
+    for (const [, newS, oldS] of PAUSESEM_PAIRS) {
+      if (!out.includes(newS)) continue; // 未命中交由调用方的逐字节比对暴露
+      out = out.replace(newS, oldS);
+    }
   }
 
   return out;

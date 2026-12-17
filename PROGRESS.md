@@ -1,3 +1,13 @@
+## 2026-12-17 11:50 暂停语义 · F-25 `setPaused(true)` ⇒ 几何静止（USER 区 · 用户「迭代至少10轮后给出预览地址」第 4 轮）
+
+- **问题**：F-25 登记「`setPaused(true)` 后仍有 1,122 个对象在动（含 10 个 IM）」。复测发现原数是**伪影放大**：紧接 `reset()` 取基线时设备关节要等下一帧 idle 才归位（`reset()` 只改状态机 `_animT`，不改关节），首帧归位被算成「在动」。等 ≥2 个渲染帧归位后再取基线，真实规模是 **128 个对象**（IM 0 / pos 8 / rot 23 / 仅祖先 97，实为 workers 80 + CCTV 48）。
+- **逐类归因（`tmp-f25/diag2.mjs`、`who-workers.mjs`）**：几何运动只来自三处 —— ① `workerSystem.update(t)` 工人站位姿态（含巡检员）走真实时间；② `cctvSystem.update(t)` 云台扫掠走真实时间；③ 巡检员 `stepGait(dd, walking)` 的 `walkEase` 每帧向目标收敛（`_dd=0` 也在改关节）⇒ 即使 `t` 冻结关节仍在变。设备机构（磨轮/辊道/风机/堆垛机/AGV…）实测 **0 个**在动（`eq.update` 实收 `delta=0`）。**保留不动（口径）**：12 个 24h 环境系统的 `update(t)`（emissive 172 / opacity 5 / light 11 属「指示动效」，光色语义必须保留真实时间）、灯芯呼吸、`heatHaze` 不透明度、镜头/剧本/导览的 `rawDelta`。
+- **实现（1 产品源码 `src/main.js`，13 处 PAUSE-SEMANTICS 标记）**：新增 `liveDelta = clock.paused ? 0 : rawDelta` 与 `liveT += liveDelta`（`clock.onReset` 归零）；`workerSystem.update(liveT)`、`cctvSystem.update(liveT)`、`monitorRing/hoverRing/alarmRing` 旋转与缩放相位、`furnaceLift/washLift/edgeLift/furnaceDoor.update(liveDelta)`、巡检步态改为 `if (liveDelta > 0) inspectorWorker.stepGait(_dd, _p.phase==='walk')`。
+- **守卫**：`scripts/_lib/mainjs-ui-binding.mjs` 第 11 批 `pausesem`（`PAUSESEM_PAIRS` 13 对，剥离后仍逐字节回 11-16 基线 337,052 B，增量 1,303 B）；新增 `scripts/test-pause-static.mjs` **29/0**（22 条规则 R1~R22 + 8 个内存变异体全部被抓且归因互异 + strip 对账 + EOL 5102/3 + 12 个环境系统仍走 `t` 的反向对照）。
+- **真机探针**：新增 `scripts/probe-paused-motion.mjs` **8/0** —— ① 暂停期几何变化 **0**（窗口内 ≥2 渲染帧 / 6,491 对象）；② 指示动效仍在（emissive 162 / opacity 5 / light 11，证明不是「把动画全关了」的假通过）；③ 恢复后几何又动（1,210 对象，IM 53）；④ 再次暂停又静止；⑤ PAGEERROR 0。（首测抓到 17 个 workers 仍在动 ⇒ 定位到巡检员步态缓动 ⇒ 补第 13 对配对后归零。）
+- **闸门**：build 282 模块 `dist/assets/index-ljRhDd2j.js` 1,573,093 B；未部署（收尾轮统一 push / 等 Pages / `test:live`）。后备：`_bak-f25-20261217-1150/`（gitignored）。
+- **未做（如实）**：不冻结灯光/自发光/热浪等指示动效（口径保留）；镜头/剧本/导览仍走 `rawDelta`（原有语义）；`docs/authenticity-params.md` §56；全量 `test:all` 与提交见同轮后段。
+
 ## 2026-12-17 11:45 取证口径 · F-24 悬停冷却窗「观察项」根因是量具参照钟错（USER 区 · 用户「迭代至少10轮后给出预览地址」第 3 轮）
 
 - **问题**：F-24 登记「拖动抬起后 11.3ms 又发生一次 raycast，与 hoverGate 的 150ms 冷却语义矛盾」。
