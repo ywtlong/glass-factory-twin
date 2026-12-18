@@ -544,7 +544,9 @@ function addHeater(group, mats) {
   // 上加热管:位于压辊抬升(待料)位顶面之上 gap 处(压辊最高位置时仍在其下方,不碰撞)
   const topY = VACPRESS.roller.baseY - 0.08 + h.tubeGap;
   // 下加热管:台面下方(透过台面照射玻璃,位于台面底之下,不与压辊/工件干涉)
-  const botY = VACPRESS.platen.topY - 0.08;
+  // 复核修正(2026-12-18): 原 topY-0.08=0.84 时管顶 0.862 > 台面底 0.860, 穿模 2mm;
+  // 改按「台面底 - 管半径 - 余量」定位, 管顶 0.850 < 台面底 0.860 净空 10mm。
+  const botY = VACPRESS.platen.topY - VACPRESS.platen.t - h.tubeR - 0.01;
   const xs = [];
   for (let k = 0; k < h.zones; k++) {
     xs.push(h.zones === 1 ? 0 : -travel + (k * 2 * travel) / (h.zones - 1));

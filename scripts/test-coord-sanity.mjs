@@ -1,12 +1,12 @@
-// 通用元守卫(2026-12-18 全项目审查新增):坐标量级理性检查
+// 通用元守卫(2026-12-18 全项目审查新增):构造后包围盒量级理性检查
 // 起因:vacuum-press.js 把 VACPRESS.platen.top(颜色值 0xb8c2cc)当台面高度用,
-//   下红外加热管被放到 y=12108491.92 m(1200 万米高空);glass-drill.js 读 s.ringR
-//   (ringR 在 coolant 块,spindle 里没有)→ undefined → TorusGeometry 默认半径 1 → 2 m 圆环。
-// 这类"配置键取错/当错类型"的缺陷靠逐字段 oracle 很难全挡;量级断言能一把抓出:
-//   设备构造后其包围盒必须在合理量级内(|minY| < 40 且 |maxY| < 40,厂房檐口 12m / 屋脊 17m)。
-// 本守卫对「可无参直构」的设备模块批量构造并断言量级。需要特殊参数才 enabled 的模块
-// (agv/asrs/autoclave/conveyor-bridge/cutting-machine/edging-machine/glue-machine/hst-furnace/
-//  ig-out-table/lamination-room/quench-section/tempering-furnace 等)由各自的守卫覆盖。
+//   下红外加热管被放到 y=12108491.92 m(1200 万米高空)。
+// 这类"配置键取错/当错类型"的 1e7 m 级错误靠逐字段 oracle 很难全挡, 量级断言能一把抓出:
+//   设备构造后其包围盒 y 必须在合理量级内(|minY| < 40 && |maxY| < 40,厂房檐口 12m / 屋脊 17m)。
+// 注意(2026-12-18 复核更正): 本守卫只能拦 1e7 m 级量级错误; glass-drill 的 s.ringR 缺陷
+//   (Torus 默认半径 1 → 2m 圆环) y 仅 -0.25~2.41, 本守卫抓不到 —— 那类要另用几何参数 oracle。
+// 覆盖情况: 46 个设备模块中约 32 个可直构(30 原有 + 回退重试后 argon-filler/laminate-trimmer);
+//   其它(需 DOM/canvas 桩、需入参、非独立设备)跳过。
 import * as THREE from 'three';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -25,22 +25,28 @@ const files = readdirSync(DIR).filter((f) => f.endsWith('.js') && !SKIP.has(f));
 function measure(mod, fn) {
   const scene = new THREE.Scene();
   let ret;
-  try { ret = fn(scene, { enabled: false }); } catch (e) { return { skip: true, why: e.message.slice(0, 60) }; }
+  // 先试带 opts 的调用; 抛错也回退一次无参调用(复核修正: argon-filler/laminate-trimmer 属此类)
+  try { ret = fn(scene, { enabled: false }); } catch (e) { ret = undefined; }
   if (!ret || (!ret.root && !ret.isObject3D)) {
     try { ret = fn(scene); } catch (e) { return { skip: true, why: e.message.slice(0, 60) }; }
   }
   if (!ret) return { skip: true, why: 'no return' };
   scene.updateMatrixWorld(true);
+  if (ret.root && ret.root.updateMatrixWorld) ret.root.updateMatrixWorld(true);
   let n = 0, mn = Infinity, mx = -Infinity;
-  scene.traverse((o) => {
-    if (!o.isMesh) return;
+  const seen = new Set();
+  const visit = (o) => {
+    if (!o.isMesh || seen.has(o)) return;
+    seen.add(o);
     n++;
     const g = o.geometry;
     if (!g.boundingBox) g.computeBoundingBox();
     const bb = g.boundingBox.clone().applyMatrix4(o.matrixWorld);
     if (bb.min.y < mn) mn = bb.min.y;
     if (bb.max.y > mx) mx = bb.max.y;
-  });
+  };
+  scene.traverse(visit);
+  if (ret && ret.root && ret.root.isObject3D) ret.root.traverse(visit);
   if (n === 0) return { skip: true, why: '0 mesh' };
   return { n, mn, mx };
 }

@@ -150,7 +150,9 @@ console.log('③ 实例化(浏览器模拟):');
       else fail(`上下管数量不均(上${topTubes.length}/下${botTubes.length})`);
       if (topTubes.every((m) => m.position.y > VACPRESS.roller.baseY) ) pass('上加热管高于压辊抬升位(不碰撞)');
       else fail('上加热管与压辊碰撞风险');
-      if (botTubes.every((m) => m.position.y < VACPRESS.platen.topY)) pass('下加热管低于台面(不碰撞)');
+      // 复核修正(2026-12-18): 比管心抓不到 2mm 穿模, 改比包围盒上缘 < 台面底(topY - t)
+      const platenBottom = VACPRESS.platen.topY - VACPRESS.platen.t;
+      if (botTubes.every((m) => { m.updateMatrixWorld(true); m.geometry.computeBoundingBox(); return m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld).max.y < platenBottom; })) pass('下加热管低于台面(不碰撞)');
       else fail('下加热管与台面碰撞风险');
     } catch (e) {
       fail('实例化抛错: ' + e.message);
