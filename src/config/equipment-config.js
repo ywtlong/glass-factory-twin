@@ -5466,3 +5466,50 @@ export const HSTFURNACE = {
     ry: 0,
   },
 };
+
+
+// ========================= 第 17 轮(拟真度审计 2026-12-18) =========================
+// 立式理片笼 / 分隔贮存架(Harp Rack,T-108:切割后/钢化后/中空入口配对共用)结构参数。
+// 旧实现:`new THREE.BoxGeometry(W + 0.2, 0.12, D * 0.9)` 实心基座板 + 2 根 z=0 立柱 +
+//   单根顶横梁(W+0.2, y=H, z=0)+ cols+1 根 `0.04×H×D*0.92` 的「PVC 斜杆」(实为深 0.92 的整片
+//   隔板,把槽位从底到顶封死)+ cols 只滚轮(y 0.16、顶 0.20)+ 悬空脚踏板(底 0.07);玻璃底 0.275
+//   悬在滚轮顶 0.20 之上 0.075 m「够不到滚轮」,斜杆/顶梁 z 均与后倾斜面脱开 0.16~0.3 m,
+//   全部构件无命名,无脚轮/底架纵横梁/滚轮座/顶部框架/编号牌/铭牌/制动。
+// 本轮:`HARP` 段承载结构尺寸(脚轮/底架/立柱/顶框/滚轮/斜杆/玻璃/脚踏制动/槽位牌/铭牌),
+//   模块导出 `harpLayout(cfg, C = HARP)` 纯函数派生全部坐标;每座理片笼仍由 HARP_RACKS[i] 的
+//   cols/slotPitch/slotH/slotD/tilt/glassCount/配色驱动。
+export const HARP = {
+  // 万向脚轮(4 只,总高 caster.h = 轮 2r 0.12 + 间隙 0.01 + 叉顶板 0.012 + 转盘 0.028 = 0.17)
+  caster: {
+    h: 0.17, wheelR: 0.06, wheelW: 0.04, axleR: 0.01,
+    forkT: 0.012, forkD: 0.14, forkH: 0.09, plateT: 0.012, plateW: 0.064,
+    swivelR: 0.032, swivelH: 0.028,
+  },
+  // 底架:纵梁(沿 Z,方管 80×100)+ 横梁(沿 X,60×60);前后柱距 = ±depthRatio·slotD
+  base: { railW: 0.08, railH: 0.10, over: 0.06, tieW: 0.06, tieH: 0.06, depthRatio: 0.42 },
+  // 钢架立柱 80×80:柱心 x = ±(W/2 + post.off),高 = slotH(底 0.25 → 顶 0.25+slotH)
+  post: { w: 0.08, off: 0.06 },
+  // 顶框横梁/纵梁 80×80(顶面 = 立柱顶)
+  top: { beam: 0.08 },
+  // 尼龙滚轮底托:每槽 1 只(轴沿 X,轮顶 = 玻璃底缘接触线),两端滚轮支架落在滚轮托梁上
+  roller: {
+    r: 0.035, lenRatio: 0.72, lift: 0.05,
+    brkW: 0.02, brkH: 0.09, brkD: 0.05, axleR: 0.008, axleOver: 0.03,
+  },
+  // PVC 包覆钢管分隔杆 φ30(旧为 0.04×H×0.92 整片隔板):顶端抵顶框后横梁、底端落滚轮托梁
+  rod: { r: 0.015, topGap: 0.02 },
+  // 占位玻璃:厚 0.02、高 0.9·slotH、宽 0.82·slotPitch,底面落滚轮顶、背面靠分隔杆
+  glass: { t: 0.02, hRatio: 0.9, wRatio: 0.82 },
+  // 脚踏锁定:踏板座 + 踏板轴(前横梁顶 y 0.30)+ 踏板臂(斜向下前伸)+ 踏板 + 拉索 → 前脚轮制动臂
+  pedal: {
+    x: 0.30, reach: 0.22, brkW: 0.10, brkH: 0.06, brkD: 0.06, axleR: 0.01, axleLen: 0.12,
+    armW: 0.04, armH: 0.04, padW: 0.18, padH: 0.025, padD: 0.12, padY: 0.03,
+    brakeArmW: 0.018, brakeArmH: 0.09, brakeArmD: 0.028, brakeArmDX: 0.045, brakeArmY: 0.085,
+    cableR: 0.006, cableSeg: 20,
+  },
+  // 槽位编号牌(顶框前横梁正面,每槽 1 块)+ 设备铭牌(正面居中)
+  slotTag: { w: 0.07, h: 0.035, t: 0.004 },
+  plate: { w: 0.20, h: 0.07, t: 0.004 },
+  // 配色:踏板/制动 安全黄、拉索 深灰、编号牌 标签白、铭牌 不锈钢
+  pedalColor: 0xc8a03c, cableColor: 0x232a33, tagColor: 0xe6e1d3, plateColor: 0x9aa7b3,
+};
