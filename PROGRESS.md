@@ -207,25 +207,6 @@
 - **口径（如实）**：F-26 预置判据「drawCalls 回落 ≥ 200」以 F-23 后构建为对照为 −260（达标），以改前构建为对照净 −157（差额 = F-23 恢复投影 +103）。报告 `docs/2026-12-17-1030-性能与真实度-F23阴影标志入桶与F26残余合并报告.md`；params §54。未做：F-24/F-25/F-27 仍开；未改「哪些件该投影」的建模口径。
 - **线上回填**：`424790f`（代码+守卫）→ `1137790`（文档）已推 `origin main`；Actions `Deploy to GitHub Pages` run 49959873931 **success**；Pages 引用 `index-9Sqv8v8K.js` 1,568,047 B、sha256 `d2ce6c0e…`，`cmp` 与本地 dist 字节一致；线上探针与本地逐项相同（drawCalls 6,612 / Mesh 3,976 / IM 986 / 投影加权 2,415 / mergedMeshes 163）；`test:live` **5/5**。
 
-## 2026-12-17 09:45 全库代码与文件梳理 · 修复 attic 基准缺失 + 公共纯函数单一事实源（USER 区 · 用户「判断项目下所有代码与文件，重新梳理并重构改进」）
+## 2026-12-17 09:45 及更早轮次（2026-12-08 ~ 2026-12-17 09:45）
 
-- **先跑基线，抓到 P0 回归**：`bash scripts/run-all-tests.sh` 实测 **282/296（14 失败）** —— 全部 ENOENT：`scripts/_attic/_bak-pdca-*` 的改前原件 oracle 在 2026-12-08 公开前整理中被整目录移出，14 个守卫（alarm-advice/debounce/delay/grouping、andon-palette、drilldown-bar/process、focus-route、hover-gate、kpi-deviation-view/trend、label-governance、order-lamp-palette、panel-context）读不到基准。
-- **恢复（只补守卫依赖）**：从重写前 git 备份 `backups/_pre-rewrite-20261208-232703/git-dir` 恢复 16 个 `_bak-pdca-*` 目录 + 2 个 `m2-redteam-0950-C*.mjs`（248 文件 / 28 MB）；`.gitignore` 补 `!scripts/_attic/_bak-pdca-*/` 与 `/**` 两条例外 ⇒ 入库。复跑 **296/296**。
-- **P1 重复收敛**：全库扫描确认真正重复两处 —— `escapeHtml` 4 份（drift-report / pick-identify / drilldown-bar·escHtml / selection-panel·escHtml）、`mulberry32` 5 份（kpi / production-data / anomaly-engine / glass-sim / qc-chain；两种写法 2,000 种子×200 抽样 = 402,400 次逐位零差异）。新建 `src/core/util.js` 单一事实源，9 个模块改为导入并保留原导出名（导入路径不变、identity 相等）；`alarm.js` 等消费方刻意不动（`test-alarm-delay` 要源码替换 `./kpi.js` 导入）。
-- **新守卫** `test-util-single-source.mjs` **40/0**：escapeHtml 行为级 / mulberry32 5 种子×3 抽样字面量锚点 / src 全目录去注释扫描除 util.js 外零定义 / 6 条原导出同一函数对象 / 反向自证（植入定义必红、注释与别名不误报）。
-- **闸门**：`test:all` **297/297**；build 281 模块 `index-CYifxqCD.js` 1,565,365 B（−1,067 B）；`main.js` 零改动；零几何 / 零新快捷键。已推送 `d86f825→9a882c5→df2477f`；Pages 部署 success，线上 `index-CYifxqCD.js` 与本地 dist 字节一致（sha256 同）。
-- **判断结论与未做**：见 `docs/2026-12-17-0945-代码梳理与重构报告.md`。未做：33 组设备/效果层重复 helper（40+ 文件超预算）、19 个仅守卫引用的纯逻辑模块（外部数据阻塞）、巨型数据表拆分、根盘备份清理。
-
-## 2026-12-08 11:45 全面收敛 · 细节检查与代码整理（USER 区 · 用户「全面收敛，检查细节并整理代码」）
-
-- **归档 8 个一次性脚本 + 1 个临时目录**（备份 `_bak-tidy-20261208-1132/`，2.2 MB，按纪律入 `scripts/_attic/` 不删除）：`_tmp-dbg4/5.mjs`、`_tmp_q.mjs`、`_dbg-lod-1207.mjs`、`_fix-lod-test-1207{,b}.mjs`、`_reverse-dt405.mjs`、`_attic-move-1214.mjs`、`tmp-m2-verify/`（2.1 MB）。
-- **抓到 3 个「假绿定时炸弹」（本轮核心价值，全部已修）**：
-  ① **`test-cap-compact-mutants.mjs` 基线取自系统临时目录** `C:/Users/chao/AppData/Local/Temp/cap-panel-good.js`（12-04 残留）—— 换机或清理临时目录即失效，与产品代码无关地变红。改为直读产品源码（已核验两者逐字节一致）。同时补：锚点缺失原先 `continue` 静默跳过，改为计数并判红；补 SIGINT/SIGTERM 中断还原（原先中途中断会把产品源码留在变异状态且不报错）。**反向自证**：注入锚点失效 → 退出码 1（修前会报「7/7 通过」）。
-  ② **`_mutants-dt405.mjs` 的 M4 靶点未命中却计为通过** —— 产品已重构为 `sourceLabelEvaluator(...)`（dt-boot.js:989），旧靶点 `labelDataSource(...)` 不存在。按纪律 M 更新靶点（要防的缺陷形态「单一事实源被内联字面量破坏」仍成立），并把靶点未命中改为判红。**修后 10/10 全杀，15 通过 0 失败。**
-  ③ **`_mutants-whatif-scenarios.mjs` 的 M6 假存活 + M3 靶点失效** —— M6 改的是最后一个 return 分支，而守卫第 218 行跑的是 DT-408 新增的「缓冲类上游不堵」分支 ⇒ 变异体没打到被测路径；M3 靶点是旧 `utilization` 三元式，产品已重构为 `throughput < line * (1 - eps)`（what-if-scenarios.js:129）。两者按纪律 M 改到被测分支取值域内。**修后 10/10 全杀，14 通过 0 失败。**
-- **细节检查结论（无问题的项）**：6 个旁路入口在 index.html 各出现恰好 1 次（纪律 F）；`src/` 零 `console.log`、零 `debugger`/TODO、无 `.orig/.rej/.bak` 混入、无空文件；**真零消费模块 = 0**（粗检测报的 18 个全是误报，精确检测按 import 语句 + HTML 入口复核后为 0）；3 个未引用变异体脚本（dt301/dt405/mode-switch）对应守卫均存在且可跑通，属有效反向自证资产，**保留不删**。
-- **`.gitignore` 补规则**：`_bak-*/`、`tmp-*/`、`scripts/_tmp*.{mjs,py}`、`scripts/_dbg-*.mjs`、`scripts/_fix-*.mjs`、`scripts/_reverse-*.mjs`、`scripts/_attic-move-*.mjs`、`docs-tmp-*`。已验证 `scripts/_attic/` **未被误忽略**（归档资产须保留）。
-- **闸门**：`test:all` **296/296**（整理后复跑）；**源码零产品行为变更**（仅 3 个变异体/守卫脚本 + .gitignore），无几何、mesh 不变、无需 build、无需部署。
-- **未做（如实）**：未删除任何备份目录（28 个 `_bak-*` 保留）；未改动产品逻辑；M2 独立红队仍连续 8 轮未派（维护态下不强制）。
-
-> 更早轮次（2026-12-04 ~ 2026-12-08 11:35）已按用户 2026-12-17 指示直接删除，未归档。
+> 按用户 2026-12-17 指示「旧的可以果断删除，不用归档」，已直接删除（PROGRESS 触 64KB 上限）；原内容见 git 历史。

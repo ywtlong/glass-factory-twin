@@ -1,6 +1,6 @@
 {
-  "ts": "2026-12-18T03:31:20.744Z",
-  "rev": "bcba0af+",
+  "ts": "2026-12-18T04:22:29.239Z",
+  "rev": "28a55c8+",
   "version": 3,
   "crane": {
     "byName": {
@@ -88,13 +88,13 @@
     "oversized": 0,
     "maxGeometryTris": 56,
     "geomMemKB": 90,
-    "loadMs": 77.2,
+    "loadMs": 14.3,
     "jointFinite": true,
     "cycleFinite": true
   },
   "src": {
     "modules": 275,
-    "bytes": 5532232,
+    "bytes": 5547173,
     "oversized": 0,
     "big": []
   },
@@ -105,7 +105,7 @@
     "threeGzipKB": 208.2,
     "built": true
   },
-  "note": "第23轮改后基线:桥式起重机重构(598 Mesh/10924 tri 逐Mesh; 去重1516, 唯一资产63, 重复几何0, 显存90KB; 相对改前 86 Mesh/1616 tri, 去重-6.2%); main.js 驱动公式修正(+660B, 换据 R23CRANE)",
+  "note": "",
   "node": "v22.23.4",
   "rssMB": 68.3
 }
