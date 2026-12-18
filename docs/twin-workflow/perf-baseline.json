@@ -1,6 +1,6 @@
 {
-  "ts": "2026-12-18T04:22:29.239Z",
-  "rev": "28a55c8+",
+  "ts": "2026-12-18T04:22:54.950Z",
+  "rev": "cbf9aa8",
   "version": 3,
   "crane": {
     "byName": {
@@ -88,7 +88,7 @@
     "oversized": 0,
     "maxGeometryTris": 56,
     "geomMemKB": 90,
-    "loadMs": 14.3,
+    "loadMs": 14.7,
     "jointFinite": true,
     "cycleFinite": true
   },
@@ -99,13 +99,13 @@
     "big": []
   },
   "dist": {
-    "mainKB": 1632.64,
-    "mainGzipKB": 501.51,
+    "mainKB": 1636.87,
+    "mainGzipKB": 503.29,
     "threeKB": 831.66,
     "threeGzipKB": 208.2,
     "built": true
   },
-  "note": "",
+  "note": "round24 laser-marker",
   "node": "v22.23.4",
-  "rssMB": 68.3
+  "rssMB": 68.5
 }
