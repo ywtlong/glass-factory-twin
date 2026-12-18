@@ -1,3 +1,10 @@
+## 2026-12-18 08:50 拟真度审计 第 19 轮 · 操作侧附件重构（USER 区 · 续「至少迭代 30 轮」）
+
+- **第 19 轮 · 操作侧附件 `operator-console.js`（整文件重写约 430 行）+ `equipment-config.js` `OPERATORCONSOLE`（console/station 两段，旧 `riserW 0.04` / `rearW 0.44` / `bury 0.02` 删除、新增 `headWInsetX 0.08`）**：旧实现被 23 台设备共用、全部网格 `.name` 为空；柜体直落地无地脚 + 踢脚外凸 0.01 + 斜面 −25° 反向倾斜（屏背对操作员）+ 台板悬空 0.020 + 屏埋入 0.0069 + 按钮悬空 0.0219 朝下 + 球灯距斜面 0.2366 无灯座 + 无柜门/铭牌/急停；按钮站薄底板无 flange/柱帽、急停黄底+红头整体埋盒内 0.046/0.030、启停仅凸 0.013、无铭牌/指示灯。
+- 改动：HMI 操作台 26 Mesh（地脚 ×4/内缩踢脚/柜体/柜门/铰链 ×2/门锁/铭牌 + 24° 斜面朝 +Z 头宽 0.44：箱体/楔形侧封板 ×2/前后挡板/HMI 外框/触摸屏/按钮 ×3/急停/灯柱三件）+ 立柱式按钮站 12 Mesh（底板/法兰/立柱/顶帽/按钮盒/铭牌/急停/启停/指示灯座+状态指示灯）；急停按压 dz −0.022 唯一圆柱下沉复位弹回；导出 `consoleLayout` / `stationLayout`；38 Mesh 全命名；包络 操作台 `[−0.300,0,−0.240]~[0.300,1.1105,0.264]`、按钮站 `[−0.090,0,−0.090]~[0.090,1.244,0.148]`。
+- 新守卫 `scripts/test-operator-console-detail.mjs` **242/0**（配置契约 28 / 布局 oracle 62 / 旧缺陷留证 11 / 直构 26+12 Mesh + 包络 + 急停 / 源码约束 18 / 变异 3 组含真实构建与还原复验）；旧 `test-operator-console` 114/0、`test-p2-provenance` 19/0、`test-a5-interlock` 15/0。
+- 全量 323/323；build `index-BOwXk8C8.js` 1,637.64 kB（gzip 504.79 kB）；提交 `f3fab98`；Pages run 50197572398 success；线上引用一致；`test:live` 5/5；文档已回填（audit 总表第 19 行 + 闸门 + 明细 / params §68 / provenance §9 / PROGRESS / memory）。
+
 ## 2026-12-18 08:50 拟真度审计 第 18 轮 · 氩气充气机重构（USER 区 · 续「至少迭代 30 轮」）
 
 - **第 18 轮 · 氩气充气机 `argon-filler.js`（整文件重写，约 560 行）+ `equipment-config.js` `ARGONFILL`（新增 `caster` 段、`base` 改梁系、`cabinet.door/face/tower/louver/plate`、`hoses.block/port/rail/lance`、`cylinders` 全件 + `rack/manifoldSeg/reducer/supply`）**：旧机实心底盘贴地 + 球形万向轮 r 0.05 半埋 + 柜底 0 与底盘互穿 0.12 + 面板厚 0.275 前凸 0.148、屏/按钮埋在面板内 0.1025 + 球灯半埋柜顶 0.007 + 直管软管插柜内 0.088、枪头悬空 0.44、枪高 0.48~0.63 + 气瓶探出底盘 0.115 + 汇流排沿 Z 不接两瓶、减压器悬空 0.065、瓶阀悬空 0.01。
