@@ -1,3 +1,10 @@
+## 2026-12-18 08:35 拟真度审计 第 17 轮 · 立式理片笼重构（USER 区 · 续「至少迭代 30 轮」）
+
+- **第 17 轮 · 立式理片笼 `harp-rack.js`（整文件重写）+ `equipment-config.js` `HARP`（新增 caster/base/post/top/roller/rod/glass/pedal/slotTag/plate + 4 配色）**：旧笼实心基座板 (W+0.2)×0.12×0.9D 占满占地无脚轮；仅 2 立柱均 z=0、顶梁 1 根 z=0；「PVC 斜杆」实为 0.04×H×0.92D 整片隔板（槽距 1.84 倍）把槽封死且与顶梁脱开；滚轮 r 0.04 @ y 0.16（顶 0.20）而玻璃底 0.275 悬空 0.075 m，无轴无座；脚踏为方块 @ y 0.10 悬空 0.07 无连杆；全部未命名。
+- 改动：万向脚轮 ×4（轮/叉板 ×2/叉顶板/转盘/轮轴，总高 0.17 = 0.12+0.01+0.012+0.028）+ 底架纵梁 ×2/横梁 ×2/滚轮托梁 + 立柱 ×4（x ±1.56、z ±0.42，底 0.27）+ 顶框横梁 ×2/纵梁 ×2 + φ30 斜置分隔杆 ×(cols+1)（rodLen 1.8833、rodTopZ −0.365、rodBottomZ −0.1029）+ 尼龙滚轮 ×cols/轴/支架 ×2 每槽（rollerY 0.32、rollerTop 0.355）+ 占位玻璃（glassY 1.2031、glassZ −0.2067、glassLowestY 0.355 = 轮顶零间隙、背面法向 off 0.025 靠杆）+ 槽位编号牌 ×cols + 设备铭牌 + 脚踏锁定（踏板座/轴/臂/踏板 @ padCenterZ 0.64 / 制动臂 ×2 @ x ±1.605 / 拉索 4 点 Tube）；导出 `harpLayout`（74 键）；24 类 86 Mesh（cols 6）/ 72 Mesh（cols 4）全命名。
+- 新守卫 `scripts/test-harp-rack-detail.mjs` **100/0**（配置契约 11 / 布局 oracle 34 / 旧缺陷留证 7 / 直构 24 类 86 Mesh + harp-ig-pair 72 / 源码约束 / 变异 5 组含真实构建）；旧 `test-harp-rack` 35/0、`test-ambient-tag` 67/0、`test-vwash-detail` 126/0、`test-coord-consistency` 16/0 仍过。
+- 全量 321/321；build `index-0O8Wto1W.js` 1,621.20 kB（gzip 498.10 kB）；提交 `c23d653`；Pages run 50193434869 success；线上引用一致；`test:live` 5/5；文档已回填（audit 总表第 17 行 + 闸门 + 明细 / params §66 / provenance §9 / PROGRESS / memory）。
+
 ## 2026-12-18 08:25 拟真度审计 第 16 轮 · 立式清洗干燥段重构（USER 区 · 续「至少迭代 30 轮」）
 
 - **第 16 轮 · 立式清洗干燥段 `vertical-washing.js`（整文件重写）+ `equipment-config.js` `VWASH`（新增 `base`/`pump` 段、`pinch`/`rinse`/`guide`/`tank`/`cabinet` 重写、`conveyor`/`brush`/`air` 增键、`tower.colX` 4 位）**：旧段立柱 z ±0.55 落在 0.9 宽基座板（半宽 0.45）外悬空 0.04 m、仅 2 根立柱东端悬臂 3.5 m；输送轮无轴/轴承座；刷辊电机底 1.77 距刷辊顶 1.75 空 0.02 m；上缘夹送轮 z 0.1/y 2.05 轮底 2.0 距玻璃顶 1.9 空 0.10 m、轮内面距玻璃面 0.075 m（悬空不夹）且旧 `rotation.x=π/2` 与主循环 `rotation.z` 合成 `Ry(−θ)·Rx(π/2)` 绕 Y 翻转不滚动；喷淋竖管 0~1.2 自地面起、3 喷嘴仅覆盖玻璃下半；水泵为 0.24 方块底 0.23 悬空；风刀与风机箱间空 0.93 m 无风道；导向轮悬空；水箱无液位/排水；电控柜缺柜门/铰链/门把/铭牌且三色灯悬空 0.06 m；大量构件未命名。

@@ -24,6 +24,7 @@
 | 14 | 下片台机械手 `edge-down.js` | 吸盘架只有 6 只单层橡胶碗 + 1 根无名「装饰软管」（悬在玻璃下方 y −0.58~−0.12，不接任何吸盘/分配管）；无内层支撑杯/吸盘杆/真空分配管/独立气阀/真空压力表 | 双层吸盘内层支撑杯 6 + 吸盘杆 6（穿架）+ 每行沿 X 支分配管 2 + 沿 Z 真空总管 1 + 每行独立气阀 2（红旋钮）+ 真空压力表（表盘/表圈/红针各 1）+ CatmullRom 真空软管 1（总管北端 → 架背面 → 跨北端面外引）；`frameH` 入配置、`EDGEDOWN.manipulator.vac` 段；导出 `manipVacLayout` | MP-11 瑞龙 SY-4028 / 晶菱 JLSP-3624（NBR 双层吸附 + 每个吸盘独立阀门） | `test-edgedown-vacuum.mjs` 108/0 |
 | 15 | AGV 充电站 `agv-charger.js` | 机柜立在 (-45,-25) 北道车道正中，与 AGV-02 起点车体 (x -46.2~-43.8, z -25.575~-24.425) 实体互穿、并与照明配电柜 lc-06 重叠；充电台 2.2 m 宽 × 16 cm 高，同时压北道减速带(东缘 -45.825)与西侧参观通道绿带(x -44.65~-43.35)，台高 = AGV 车底 0.16 致车轮整轮陷入；缺基座/柜门/铰链/门把/百叶/急停/铭牌/警示牌/吊环/枪座，充电枪为直盒、缆穿柜悬空、旧插针穿下托 0.045 m | 落位重排：8 mm 齐平充电位板 0.9×1.6 @ 中心 (-45.24,-25)（西让减速带 0.135 m、东让参观通道 0.14 m）；机柜移 (2.3,-2.0) → 世界 (-42.7,-27.0)（基座南 -26.72 在标线带北缘 -26.5 以北 0.185 m、柜基座西 -43.18 在通道东缘 -43.35 以东 0.17 m），与 lc-06 双向分离 1.55/1.65 m；构件补全 33 类 54 Mesh：基座/柜体/背板/柜门/铰链×2/门把/百叶×6/数显屏/急停(底圈+蘑菇头)/铭牌/警示牌+闪电标/吊环×2/三色灯×3/枪座(背板+下托+上钩)/枪头/握把/插针/出线护套/弯垂缆/出线接头/防撞柱×2+反光带 4+柱帽 2/电极条×2/警示边框 8/引导线 2；导出 `chargerLayout` | 叉车式 AGV 接触式充电站（太行佳信/艾吉威）；接触式极片充电位平齐过渡板通例 | `test-agv-charger-detail.mjs` 121/0 |
 | 16 | 立式清洗干燥段 `vertical-washing.js` | 底架板仅 0.9 宽（半宽 0.45），塔体立柱 z ±0.55 外悬 0.04 m 落空；仅 2 根立柱（x -2.4/-0.7），纵梁东端悬臂 3.5 m；输送轮无轴/无轴承座；刷辊驱动电机底 1.77 距刷辊顶 1.75 悬空 0.02 m；上缘夹送轮 z 0.1 / r 0.05 / y 2.05 ⇒ 轮底 2.0 距玻璃顶 1.9 空 0.10 m、轮内面距玻璃面 0.075 m（悬空不夹），且旧 `rotation.x=π/2` 与主循环 `rotation.z=θ` 合成 `Ry(−θ)·Rx(π/2)` 绕 Y 翻转不滚动，无叉架/弹簧；喷淋竖管 0~1.2 自地面起、3 喷嘴 0.35/0.60/0.85 只覆盖玻璃下半且无供水管；水泵为 0.24×0.24×0.3 方块、底 0.23 悬空；风刀顶 1.80 与风机箱底 2.73 间空 0.93 m 无风道；导向轮底 0.93 悬空且无支臂/立柱；水箱无液位/排水；电控柜缺柜门/铰链/门把/铭牌且三色灯底 1.76 距柜顶 1.70 悬空 0.06 m；大量构件未命名 | 整文件重构 + 配置新增 `base`/`pump` 段，导出 `vwashLayout(cfg)`：接地底架（边梁 ×2 5.9×0.12×0.14 @ z ±0.55 承接立柱 + 横梁 ×4 跨接 1.24 + 调整地脚 ×12 离地 0.02 供冲洗）；输送轮轴 ×10 + 轴承座 ×20；刷辊上轴承座 ×6（接 1.75→1.83→电机 1.91）；上缘夹送轮 ×12 骑玻璃顶缘（z ±0.018 覆盖半厚 0.006、轮心 1.938 = 顶 1.9 + r 0.05 − 压紧 0.012、底 1.888 实压），几何 `rotateX(π/2)` 固化轴向 Z + 叉架 ×12 + 轮轴 ×12 + TubeGeometry 真螺旋压簧 ×12（3 圈 高 0.03）+ 单悬梁 5.2×0.08×0.12 + 横担 ×2 + 吊杆 ×4；喷淋竖管 ×2 全高 0.35~1.97 + 喷嘴 ×10（5/侧 0.55~1.65 窄口朝玻璃）+ 上横管 + 下引管 + 泵出水横管 + 泵出口立管；水泵（泵座 0.6×0.06×0.4 + 泵体 r0.13 + 联轴器护罩 + 电机底脚 + 电机 r0.10×0.26）；风刀分配箱 1.13×0.10×0.36 + 供风立管 φ0.14×0.83 接风机箱底 2.73；门架立柱补至 4 根（-2.4/-0.7/0.6/2.4）；导向轮支臂 ×4 + 立柱 ×4 落基座板顶；水箱液位管 + 排水阀 + 手轮；柜门 0.02×1.56×0.72 + 铰链 ×2 + 门把 + 铭牌 + 信号灯座（三色灯落座顶）；共 58 类 196 Mesh 全命名 | 玻璃深加工立式清洗干燥段通例（可冲洗底架、上缘夹送轮弹簧压紧、喷淋全高覆盖、风刀分配箱供风、水泵坐泵座） | `test-vwash-detail.mjs` 126/0 |
+| 17 | 立式理片笼 `harp-rack.js` | 基座为整块实心板 (W+0.2)×0.12×0.9D（无脚轮/无梁，占满占地）；仅 2 根立柱且均在 z=0（前后各 0.4 m 无支撑）；顶框单梁 z=0；所谓「PVC 斜杆」实为 `BoxGeometry(0.04, H, 0.92D)` 整片隔板把槽从底到顶封死，且 z=0.4D·cos(tilt) 与 z=0 顶梁脱开；滚轮 r 0.04 @ y 0.16 ⇒ 轮顶 0.20，而玻璃底 `glassY − GH/2 = 1.13 − 0.855 = 0.275` 悬空 0.075 m；滚轮无轴无座；脚踏为 0.18×0.06×0.28 方块 @ y 0.10（底 0.07 悬空）无踏板臂/轴/座/制动连杆；全部网格未命名 | 重构：万向脚轮 ×4（轮/叉板 ×2/叉顶板/转盘/轮轴）+ 底架纵梁 ×2/横梁 ×2/滚轮托梁 + 立柱 ×4 + 顶框横梁 ×2/纵梁 ×2 + φ30 斜置分隔杆 ×(cols+1)（底坐托梁、顶贴后横梁）+ 尼龙滚轮 ×cols/轴/支架 ×2 每槽 + 占位玻璃底缘最低角 = 滚轮顶（零间隙）且背面法向 0.025 靠杆 + 槽位编号牌 ×cols + 设备铭牌 + 脚踏锁定全链路（踏板座/踏板轴/踏板臂/踏板/脚轮制动臂 ×2/制动拉索 Tube）；导出 `harpLayout`；24 类 86 Mesh（cols=6）/ 72 Mesh（cols=4）全命名 | R9 Glass Harp Rack 通例（万向脚轮/接地梁系/四立柱顶框/斜置分隔杆/滚轮托架/脚踏制动） | `test-harp-rack-detail.mjs` 100/0 |
 
 **闸门（第 1~10 轮收口实跑，2026-12-17）**
 - 全量回归：`bash scripts/run-all-tests.sh` → **通过 314 / 失败 0 / 共 314**（第 1~5 轮后 309 → 第 6~10 轮 +5）。
@@ -60,6 +61,12 @@
 - 全量回归：`bash scripts/run-all-tests.sh` → **通过 320 / 失败 0 / 共 320**（第 15 轮 319 → 第 16 轮 +1）。
 - 构建：`npm run build` → `dist/assets/index-XuAaJPVm.js` **1,615.57 kB**（gzip 495.88 kB）；`three-DRM38N7Q.js` 851.62 kB。
 - 提交与推送：`7daf2ff` 拟真度审计第 16 轮（2 个源码/配置 + 1 个新守卫）；GitHub Pages `Deploy to GitHub Pages`（run `50191818666`，head `7daf2ff`）→ completed / success；线上入口引用 `index-XuAaJPVm.js` 与本地 `dist/index.html` 一致。
+- 线上哨兵 `npm run test:live`：**5 通过 / 0 失败**；`docs/screenshots/verify-live-live.png` 已删（不入库）。
+
+**闸门（第 17 轮收口实跑，2026-12-18）**
+- 全量回归：`bash scripts/run-all-tests.sh` → **通过 321 / 失败 0 / 共 321**（第 16 轮 320 → 第 17 轮 +1）。
+- 构建：`npm run build` → `dist/assets/index-0O8Wto1W.js` **1,621.20 kB**（gzip 498.10 kB）；`three-DRM38N7Q.js` 851.62 kB。
+- 提交与推送：`c23d653` 拟真度审计第 17 轮（2 个源码/配置 + 1 个新守卫）；GitHub Pages `Deploy to GitHub Pages`（run `50193434869`，head `c23d653`）→ completed / success；线上入口引用 `index-0O8Wto1W.js` 与本地 `dist/index.html` 一致。
 - 线上哨兵 `npm run test:live`：**5 通过 / 0 失败**；`docs/screenshots/verify-live-live.png` 已删（不入库）。
 
 ## 二、逐轮记录
@@ -195,6 +202,31 @@
   - 电控柜：`柜门`（0.02×1.56×0.72 @ x 2.31，2.30~2.32 贴柜面）+ `柜门铰链` ×2（φ0.024×0.08 @ y 0.30/1.40、z -1.83 门轴侧）+ `柜门把手`（0.03×0.14×0.03 @ x 2.335、z -1.20）+ `设备铭牌`（0.006×0.08×0.16 @ x 2.323、y 1.56、z -1.26）+ `触控屏`（x 2.331 = 门外 11 mm）+ `信号灯座`（φ0.10×0.06 @ y 1.73，1.70~1.76）+ 三色灯 ×3 首灯底 1.76 = 灯座顶。
 - 守卫 `scripts/test-vwash-detail.mjs` **126/0**：① 配置契约 15 条（边梁/横梁地脚/轮轴座/刷辊轴承/夹送轮位/悬梁叉架弹簧/横担吊杆/喷淋/风刀分配箱/立柱 4 根/导向轮/水箱/水泵/电控柜 + 源码新键 1 条 + 旧失效值否定 1 条）；② `vwashLayout` 独立 oracle 38 条（由配置独立推导，含净空/搭接/零间隙/不穿轮/压紧量 p.y − p.r = 1.9 − 0.012）；③ 旧缺陷留证 11 条（旧立柱外悬 0.04、2 立柱悬臂 3.5、旧轮底悬空 0.10、轮内面 0.075、旧 Euler 轴系 θ=π/2 轴转 −X、旧电机悬空 0.02、旧喷淋 0~1.2/3 嘴、旧泵方块底 0.23、旧风道空 0.93、旧灯悬空 0.06、旧导向轮底 0.93）；④ node 直构：58 类 **196 Mesh** 全命名逐件计数/几何/位置/朝向 + joints + 坐标有限；⑤ 源码约束 9 条（`vwashLayout(cfg = VWASH)` / `wheelGeo.rotateX(Math.PI / 2)` / 旧 `wheel.rotation.x` 已删 / `coilGeometry` + TubeGeometry / `addSprayFeed` + 分组名 / 34 个新名称 / 入口派生 / 溯源注释与关节兼容）；⑥ 构造输入变异 7 条（纯函数 4 组：pinch.z+springH、rinse.z+feedY+bodyR、conveyor.gap+start、cabinet.w+door.t+tank.z → forkZ/叉架心/下引管/出口顶/立管长/轮列/柜前/门心/屏 联动；真实构建 1 组：pinch.z 0.026 + y 1.95 + feetX 3 位 ⇒ 地脚 6、夹送轮 12 随新位、叉架/弹簧 12、无未命名；还原复验 1 条）。旧 `test-vwash-provenance.mjs` 18/0、`test-edge-defilm.mjs` 17/0、`test-operator-console.mjs` 114/0 仍过。
 
+### 第 17 轮 · 立式理片笼重构（`harp-rack.js` / `HARP`）
+- 问题：旧笼为「实心基座板 + 2 立柱 + 1 顶梁 + 隔板 + 6 滚轮 + 方块脚踏」，逐项核对：
+  - 基座板 (W+0.2)×0.12×0.9D 占满占地，无脚轮、无纵/横梁，整块实体；
+  - 立柱 2 根均在 z=0，前后各 0.4 m 无支撑；顶框仅 1 根横梁 z=0，与立柱不成框；
+  - 「PVC 斜杆」实为 `BoxGeometry(0.04, H, 0.92D)` 整片隔板（深 0.92 m = 槽距 0.5 m 的 1.84 倍），把玻璃槽从底到顶封死，且 z=0.4D·cos(tilt) 与 z=0 顶梁脱开（旧玻璃顶 z 0.217 距顶梁 −0.06）；
+  - 滚轮 r 0.04 @ y 0.16 ⇒ 轮顶 0.20，玻璃底 `glassY − GH/2 = 1.13 − 0.855 = 0.275` 悬空 0.075 m；滚轮无轴、无座；
+  - 脚踏为 0.18×0.06×0.28 方块 @ y 0.10（底 0.07 悬空），无踏板臂/轴/座/制动连杆/拉索；
+  - 上述玻璃/滚轮/斜杆/立柱/基座/脚踏全部未命名（旧仅 root 1 处命名）。
+- 改动：配置 `HARP` 新增 `caster`（h 0.17 / wheelR 0.06 / wheelW 0.04 / axleR 0.01 / forkT 0.012 / forkD 0.14 / forkH 0.09 / plateT 0.012 / plateW 0.064 / swivelR 0.032 / swivelH 0.028）、`base`（railW 0.08 / railH 0.10 / over 0.06 / tieW 0.06 / tieH 0.06 / depthRatio 0.42）、`post`（w 0.08 / off 0.06）、`top`（beam 0.08）、`roller`（r 0.035 / lenRatio 0.72 / lift 0.05 / brkW 0.02 / brkH 0.09 / brkD 0.05 / axleR 0.008 / axleOver 0.03）、`rod`（r 0.015 / topGap 0.02）、`glass`（t 0.02 / hRatio 0.9 / wRatio 0.82）、`pedal`（x 0.30 / reach 0.22 / brkW 0.10 / brkH 0.06 / brkD 0.06 / axleR 0.01 / axleLen 0.12 / armW 0.04 / armH 0.04 / padW 0.18 / padH 0.025 / padD 0.12 / padY 0.03 / brakeArmW 0.018 / brakeArmH 0.09 / brakeArmD 0.028 / brakeArmDX 0.045 / brakeArmY 0.085 / cableR 0.006 / cableSeg 20）、`slotTag`（w 0.07 / h 0.035 / t 0.004）、`plate`（w 0.20 / h 0.07 / t 0.004）+ 配色 `pedalColor` 0xc8a03c / `cableColor` 0x232a33 / `tagColor` 0xe6e1d3 / `plateColor` 0x9aa7b3。
+  - 脚轮总高 `caster.h = 2·wheelR 0.12 + 间隙 0.01 + 叉顶板 0.012 + 转盘 0.028 = 0.17`（踏面 y 0.06 @ 地面 0，叉板 forkH 0.09 自 y 0.04 到叉顶 0.13 留 0.01 间隙，轮顶 0.12 不顶叉顶板）。
+- 代码：`src/factory/equipment/harp-rack.js` 整文件重写（约 330 行，无 coilGeometry），导出纯函数 `harpLayout(cfg, C = HARP)`（74 键）：`cols/slotPitch/slotH/slotD/tilt/sin/cos/W/GH/GW/GT/off/casterH/railTop/postX/zB/zF/railLen/tieLen/tieY/casters/forkTopY/forkY/forkPlateY/swivelY/wheelY/casterXOff/postTopY/postH/postY/topBeamY/topXLen/topZLen/rollerLen/rollerY/rollerTop/rollerXs/brkOff/brkY/axleLen/rollerZ/rodR/rodBottomY/rodTopY/rodTopZ/rodBottomZ/rodLen/rodY/rodZ/rodXs/glassBottomY/glassBottomZ/glassY/glassZ/glassLowestY/glassTopY/pedalX/pivotZ/pivotY/padMidY/padCenterZ/armLen/armTilt/armY/armZ/brakeArmX/brakeArmTopY/armMidY/armMidZ/cablePts/tagY/tagZ/plateY/plateZ`。关键几何（`harp-cut-1`：W 3.0 / slotH 1.9 / slotPitch 0.5 / slotD 1.0 / tilt 8° / cols 6 / glassCount 4）：
+  - `railTop = casterH + railH = 0.17 + 0.10 = 0.27`；`postX = W/2 + post.off = 1.5 + 0.06 = 1.56`；`zB = −slotD·depthRatio = −0.42`、`zF = +0.42`；`railLen = (zF − zB) + 2·over = 0.96`；`tieLen = 2·(postX − railW/2) = 3.04`；`tieY = railTop − tieH/2 = 0.24`；
+  - 脚轮 4 只 @ (±1.56, 0.06, ±0.42)：轮 φ0.12×0.04（rotation.z = π/2）、叉板 ×2（0.012×0.09×0.14 @ x ±0.026）、叉顶板 @ y 0.136、转盘 φ0.064 @ y 0.156、轮轴 φ0.02 长 0.084；
+  - 纵梁 ×2（0.08×0.10×0.96 @ y 0.22、x ±1.56）、横梁 ×2（0.06×0.06×3.04 @ y 0.24、z ±0.42）、滚轮托梁 ×1（0.06×0.06×3.04 @ y 0.24、z rollerZ）；
+  - 立柱 ×4（0.08×1.9×0.08 @ y 1.22、x ±1.56、z ±0.42，底 0.27 = railTop）；顶框横梁 ×2（3.20×0.08×0.08 @ y 2.13、z ±0.42）+ 顶部纵梁 ×2（0.08×0.08×0.76 @ y 2.13、x ±1.56）；
+  - 分隔杆 ×(cols+1) = 7 根 φ30：`rodTopY = postTopY − topGap = 2.17 − 0.02 = 2.15`、`rodBottomY = railTop + rodR = 0.285`、`rodTopZ = zB + beam/2 + rodR = −0.365`、`rodBottomZ = rodTopZ + rodLen·sin = −0.1029`（杆底在杆顶前方 +Z）、`rodLen = (rodTopY − rodBottomY)/cos = 1.8833`、`rodY = 1.2175`、`rodZ = −0.2339`、`rotation.x = −tilt`；
+  - 滚轮 ×6：`rollerY = railTop + lift = 0.32`、`rollerTop = 0.355`、`rollerLen = slotD·lenRatio = 0.36`、`rollerXs = [−1.25, −0.75, −0.25, 0.25, 0.75, 1.25]`；滚轮轴 φ0.016 长 0.42 @ rollerY；支架 ×2/槽（0.02×0.09×0.05 @ x ±0.19、y 0.315，底 0.27 = railTop）；
+  - 占位玻璃：`glassBottomY = rollerTop + (GT/2)·sin = 0.3564`、`glassBottomZ = rodBottomZ − sB·sin + off·cos = −0.0877`（= rollerZ）、`glassY = 1.2031`、`glassZ = −0.2067`（玻璃背面法向偏移 `off = GT/2 + rodR = 0.025`，同高处与杆轴 z 差 `off/cos = 0.0252`）、`glassLowestY = 0.355`（= rollerTop 零间隙）、`glassTopY = 2.0511`（距顶梁底 2.09 留 0.039）；
+  - 脚踏锁定：`pedalX = W/2 − pd.x = 1.20`、`pivotZ = zF = 0.42`、`pivotY = railTop + brkH − axleR = 0.32`、`padMidY = padY + padH/2 = 0.0425`、`padCenterZ = zF + reach = 0.64`、`armLen = √(reach² + (pivotY − padMidY)²) = 0.3541`、`armTilt = −asin((padMidY − pivotY)/armLen) = 0.9005`、`armY = 0.1812`、`armZ = 0.53`；`armMidY = 0.1951`、`armMidZ = 0.519`；
+  - 制动：`brakeArmX = postX + brakeArmDX = 1.605`（前轮外侧）、`brakeArmTopY = 0.13`（叉顶板底）；制动拉索 `TubeGeometry(CatmullRom 4 点 [1.2,0.195,0.519]→[1.34,0.145,0.559]→[1.65,0.20,0.52]→[1.605,0.13,0.42], 20, 0.006, 6)`；
+  - 编号牌 ×6（0.07×0.035×0.004 @ y 2.13、z 0.462 = zF + beam/2 + t/2，贴顶框前横梁正面）；设备铭牌 ×1（0.20×0.07×0.004 @ y 0.24、z 0.452 = zF + tieW/2 + t/2）。
+  - 构件与命名（24 类）：`脚轮` ×4、`脚轮叉板` ×8、`脚轮顶板` ×4、`脚轮转盘` ×4、`脚轮轴` ×4、`底架纵梁` ×2、`底架横梁` ×2、`滚轮托梁` ×1、`钢架立柱` ×4、`顶部横梁` ×2、`顶部纵梁` ×2、`斜置分隔杆` ×(cols+1)、`尼龙滚轮` ×cols、`滚轮轴` ×cols、`滚轮支架` ×2·cols、`槽内玻璃` ×glassCount（均匀占槽 `floor((k+0.5)·cols/glassCount) mod cols`；`harp-cut-1` x −1.25/−0.25/0.25/1.25；`harp-ig-pair` x −0.25/0.75）、`槽位编号牌` ×cols、`设备铭牌` ×1、`踏板座`、`踏板轴`、`脚踏板臂`、`脚踏板`、`脚轮制动臂` ×2、`制动拉索`。合计 **86 Mesh**（cols 6 / glass 4）、**72 Mesh**（cols 4 / glass 2）。`update(dt)` 保持 `holders[0].position.y = glassY + sin(phase·0.6)·0.04`。
+- 守卫 `scripts/test-harp-rack-detail.mjs` **100/0**：① 配置契约 11 条；② `harpLayout` 独立 oracle 34 条（脚轮竖向链 / 底架 / 立柱顶框 / 滚轮 / 分隔杆 / 玻璃贴轮顶贴杆不穿顶框 / 踏板 / 拉索 / 牌）；③ 旧缺陷留证 7 条（旧玻璃底 0.275 − 轮顶 0.20 = 0.075；旧隔板深 0.92 = 槽距 1.84 倍；旧玻璃顶 z 0.217 距顶梁 −0.06；旧实心基座板 0.3456 m³ vs 新梁系 < 20%；旧仅 2 立柱 z=0；旧踏板底 0.07 悬空；旧仅 root 1 处命名）；④ node 直构 24 类 86 Mesh 全命名（含 Box3 装配最低点 = rollerTop、update 升降 ±0.04）；第二配置 `harp-ig-pair` 72 Mesh；⑤ 源码约束；⑥ 构造输入变异：`base.depthRatio=0.35`、`glass.t=0.03 + rod.r=0.02`、`caster.h=0.20`、`cols=4 + tilt=12`、真实构建 `pedal.x=0.22` + 两座（杆 7/5、玻璃 4/2、倾角 10° 后玻璃最低点仍 = 轮顶）并还原复验。
+- 回归：旧 `test-harp-rack.mjs` 35/0、`test-ambient-tag.mjs` 67/0、`test-vwash-detail.mjs` 126/0、`test-coord-consistency.mjs` 16/0 仍过；全量 321/321。
+
 ## 三、长期口径（本轮新增）
 - **结构件必须有名**：新增/改造构件一律 `mesh.name = '...'`（或 InstancedMesh 名），守卫才能 traverse 计数与定位；无名占位件无法验证。
 - **占位件换真件时，旧缺陷值要留证**：如旧托垫悬空 0.45 m、旧除膜带占面 83%、旧吸附孔 9.7% —— 写进守卫作为「改前实测」，防止未来回退到旧几何仍「看起来通过」。
@@ -202,6 +234,6 @@
 - **派生布局从配置取，不写死常量**：走道宽/长、孔列行距、标尺位置全部由 cfg 派生；守卫用构造输入（改 basinW/basinL/gap 或 lean/edgeW/pitch）证明响应。
 - **构造输入变异必须进被测函数的取值域**：例如 gap 0.5→0.8、basinL 3→5、lean 0.35→0。
 
-## 四、待办（第 17~30 轮）
-- 已完成：1 急冷段、2 四边磨、3 切割机、4 掰片台、5 下片 A 架、6 立式除膜、7 真空辊压机、8 废料箱、9 冷却塔、10 水处理站、11 空压站、12 汇流台、13 真空辊压机压辊端压紧调节、14 下片机械手吸盘架真空回路、15 AGV 充电站落位重排与构件补全、16 立式清洗干燥段重构（底架/夹送轮/喷淋/水泵/风刀/电控柜）。
-- 继续对剩余设备（中空/夹胶转序设备、操作台、理片笼、氩气填充机、间隔条工位、桥吊/原片吊、激光打标、修边机、上下片车、检测台、工位人员、过渡辊道、环境细节等）逐轮核查改进。
+## 四、待办（第 18~30 轮）
+- 已完成：1 急冷段、2 四边磨、3 切割机、4 掰片台、5 下片 A 架、6 立式除膜、7 真空辊压机、8 废料箱、9 冷却塔、10 水处理站、11 空压站、12 汇流台、13 真空辊压机压辊端压紧调节、14 下片机械手吸盘架真空回路、15 AGV 充电站落位重排与构件补全、16 立式清洗干燥段重构（底架/夹送轮/喷淋/水泵/风刀/电控柜）、17 立式理片笼重构（脚轮/底架/立柱顶框/分隔杆/滚轮/玻璃/编号牌/脚踏制动）。
+- 继续对剩余设备（中空/夹胶转序设备、操作台、氩气填充机、间隔条工位、桥吊/原片吊、激光打标、修边机、上下片车、检测台、工位人员、过渡辊道、环境细节等）逐轮核查改进。
