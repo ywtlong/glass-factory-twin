@@ -150,7 +150,7 @@ console.log('③ 实例化(浏览器模拟):');
       else fail(`上下管数量不均(上${topTubes.length}/下${botTubes.length})`);
       if (topTubes.every((m) => m.position.y > VACPRESS.roller.baseY) ) pass('上加热管高于压辊抬升位(不碰撞)');
       else fail('上加热管与压辊碰撞风险');
-      if (botTubes.every((m) => m.position.y < VACPRESS.platen.top)) pass('下加热管低于台面(不碰撞)');
+      if (botTubes.every((m) => m.position.y < VACPRESS.platen.topY)) pass('下加热管低于台面(不碰撞)');
       else fail('下加热管与台面碰撞风险');
     } catch (e) {
       fail('实例化抛错: ' + e.message);

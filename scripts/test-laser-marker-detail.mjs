@@ -486,4 +486,5 @@ console.log('⑥ 构造输入变异(含真实构建 + 还原复验)');
     ok(markCycle(NaN, id).phase === 0 && markCycle(Infinity, id).scan === 0, '丁:非法 t 防御 → phase 0 / scan 0');
   }
 }
-
+console.log(`\n结果: ${pass} 通过 / ${fail} 失败`);
+process.exit(fail === 0 ? 0 : 1);

@@ -160,6 +160,7 @@ function addGantry(group, mats) {
 // ---------- ③ 上下对钻电主轴(同轴对钻:下钻先钻下平面、上钻再钻上平面)----------
 function addSpindles(group, mats) {
   const s = DRILL.spindle;
+  const cw = DRILL.coolant; // 冷却水环半径在 coolant 块(ringR 不在 spindle;旧 s.ringR=undefined → Torus 默认半径 1 → 2 m 圆环,2026-12-18 全项目审查修)
   const upper = new THREE.Group();
   upper.name = '上钻头组';
   // 电主轴壳体(立式圆柱,挂顶梁下)
@@ -171,7 +172,7 @@ function addSpindles(group, mats) {
   uBit.position.y = -(s.holder + s.bitLen / 2);
   upper.add(uBit);
   // 钻头喷水环(钻孔时喷冷却水)
-  const uRing = mesh(new THREE.TorusGeometry(s.ringR, 0.008, 8, 16), mats.coolant, { castShadow: false });
+  const uRing = mesh(new THREE.TorusGeometry(cw.ringR, 0.008, 8, 16), mats.coolant, { castShadow: false });
   uRing.position.y = -(s.holder + 0.02);
   upper.add(uRing);
   // MP-16:钻孔位上方扩口吸气锥罩(密封连接罩 + 扩口锥罩 + 输尘软管)
@@ -188,7 +189,7 @@ function addSpindles(group, mats) {
   const lBit = mesh(new THREE.CylinderGeometry(s.bitR, s.bitR, s.bitLen, 10), mats.bit);
   lBit.position.y = s.holder + s.bitLen / 2;
   lower.add(lBit);
-  const lRing = mesh(new THREE.TorusGeometry(s.ringR, 0.008, 8, 16), mats.coolant, { castShadow: false });
+  const lRing = mesh(new THREE.TorusGeometry(cw.ringR, 0.008, 8, 16), mats.coolant, { castShadow: false });
   lRing.position.y = s.holder + 0.02;
   lower.add(lRing);
   lower.position.set(s.x, s.downY, s.z); // 基准高(台面下,回位位)

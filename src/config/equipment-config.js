@@ -4713,7 +4713,8 @@ export const VACPRESS = {
   platen: {
     // 下工作台(不锈钢台面,真空吸附孔点阵示意)
     len: 5.4, wid: 1.9, t: 0.06,
-    top: 0xb8c2cc, // 不锈钢台面
+    topColor: 0xb8c2cc, // 不锈钢台面(原 top 被 vacuum-press heater 段当高度用 → 1200 万米高空; 2026-12-18 全项目审查修)
+    topY: 0.92, // 台面高度(·= frame.topY); heater 段下加热管 botY = topY - 0.08
     hole: 0x2f3a44, // 吸附孔(深色小点阵)
     holeR: 0.009,
     // 第 7 轮(2026-12-17 拟真度审计):真空吸附孔由「台面中部 5×3 示意点(0.4×0.3m 间距,

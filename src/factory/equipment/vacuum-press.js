@@ -32,7 +32,7 @@ function createMaterials() {
   return {
     body: new THREE.MeshStandardMaterial({ color: d.frame.body, metalness: 0.55, roughness: 0.5 }),
     leg: new THREE.MeshStandardMaterial({ color: d.frame.leg, metalness: 0.6, roughness: 0.45 }),
-    top: new THREE.MeshStandardMaterial({ color: d.platen.top, metalness: 0.85, roughness: 0.25 }),
+    top: new THREE.MeshStandardMaterial({ color: d.platen.topColor, metalness: 0.85, roughness: 0.25 }),
     hole: new THREE.MeshStandardMaterial({ color: d.platen.hole, metalness: 0.5, roughness: 0.5 }),
     glass: new THREE.MeshStandardMaterial({
       color: d.glass.color,
@@ -544,7 +544,7 @@ function addHeater(group, mats) {
   // 上加热管:位于压辊抬升(待料)位顶面之上 gap 处(压辊最高位置时仍在其下方,不碰撞)
   const topY = VACPRESS.roller.baseY - 0.08 + h.tubeGap;
   // 下加热管:台面下方(透过台面照射玻璃,位于台面底之下,不与压辊/工件干涉)
-  const botY = VACPRESS.platen.top - 0.08;
+  const botY = VACPRESS.platen.topY - 0.08;
   const xs = [];
   for (let k = 0; k < h.zones; k++) {
     xs.push(h.zones === 1 ? 0 : -travel + (k * 2 * travel) / (h.zones - 1));

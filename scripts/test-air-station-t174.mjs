@@ -34,3 +34,4 @@ console.log('NaN positions:', nan);
 console.log('minY (应 >= 0 落地):', minY.toFixed(3));
 console.log('max world Z (向北延伸):', maxZ.toFixed(3));
 console.log(nan === 0 && meshes > 0 ? 'PASS: 冷干机+过滤器实例化成功,无 NaN' : 'FAIL');
+process.exit(nan === 0 && meshes > 0 ? 0 : 1);

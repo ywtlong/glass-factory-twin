@@ -145,3 +145,4 @@ const minY = Math.min(...ys);
 ok(minY > 12, `PV 板 y 下界 ${minY.toFixed(2)} > 12(屋面以上)`);
 
 console.log(`\n结果:${pass} 通过 / ${fail} 失败`);
+process.exit(fail === 0 ? 0 : 1);
