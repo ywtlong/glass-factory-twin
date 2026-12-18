@@ -94,3 +94,6 @@
 - Git Bash 下 git 路径用 `D:/xxx` 形式；`NODE_OPTIONS= CODEBUDDY_SAFE_DELETE_SANDBOX=0` 可绕过 safe-delete shim 报错。
 - Windows 下 agent-browser 的 exe 会挂起，必须用 `node .../agent-browser.js` 调用。
 - Blender 后台渲染：EEVEE 需要 GPU 上下文，在无显示环境可能失败；优先 Cycles CPU 低采样做链路验证（实测记录见 `docs/twin-workflow/blender_probe.json`）。
+- `src/main.js` 的 EOL 必须保持「CRLF 为主 + 3 处原裸 LF」（当前 5108 CRLF / 3 裸 LF；`test-pause-static.mjs` 有硬断言）。用工具整文件写入会把它变成 LF，导致 12 个锁 main.js 的守卫全红 → 改 main.js 时以 `git show HEAD:src/main.js` 为底、只替换目标块、用 Buffer 字节处理（勿用 latin1 读写，中文会双字节膨胀）。
+- 任何对 `src/main.js` 的改动都必须按「换据不削弱」在 `scripts/_lib/mainjs-ui-binding.mjs` 新增配对表（`xxx_PAIRS` + `stripUiBinding` 末段 `opts.skip !== 'xxx'` 还原），保证剥离后仍逐字节回到 11-16 基线 337,052 B（第 23 轮为 `R23CRANE_PAIRS`，增量 660 B）。12 个依赖此判据的守卫：alarm-debounce / alarm-delay / alarm-grouping / drilldown-bar / drilldown-process / focus-route / hover-gate / kpi-deviation-view / kpi-trend / o9-block-content / panel-context / pause-static。
+- 变异测试的期望值必须按变异配置实算：如乙变异 `hoistTop 0.42` → `bossBottomY −0.04` → `cupBottomY −0.15`（不是未改 hoistTop 时的 −0.22）。
