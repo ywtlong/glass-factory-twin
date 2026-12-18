@@ -1,0 +1,73 @@
+{
+  "ts": "2026-12-18T02:39:37.570Z",
+  "machine": {
+    "os": "Windows 11 (win32)",
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13700H",
+    "cores": 14,
+    "logical": 20,
+    "ramGB": 15.5,
+    "ramFreeGBAtCheck": 2.6,
+    "gpu": [
+      {
+        "name": "Intel(R) Iris(R) Xe Graphics",
+        "vramMB": 2048,
+        "note": "共享系统内存"
+      },
+      {
+        "name": "OrayIddDriver Device",
+        "note": "虚拟显示"
+      },
+      {
+        "name": "GameViewer Virtual Display Adapter",
+        "note": "虚拟显示"
+      }
+    ],
+    "disk": {
+      "drive": "C:",
+      "totalGB": 201,
+      "freeGBAtCheck": 10
+    },
+    "node": "v22.23.4"
+  },
+  "blender": {
+    "installed": "未在系统安装;便携版 tools/blender/blender-4.5.3-windows-x64/ (Blender 4.5.3 LTS, 约 900 MB 解压, 不入库)",
+    "source": "https://mirrors.tuna.tsinghua.edu.cn/blender/release/Blender4.5/blender-4.5.3-windows-x64.zip",
+    "probe": {
+      "cycles_cpu": {
+        "ok": true,
+        "seconds": 9.46,
+        "file": "C:\\Users\\chao\\WorkBuddy\\2026-08-02-21-23-14\\glass-factory-twin\\docs\\twin-workflow\\test_render_cycles.png",
+        "bytes": 1263483
+      },
+      "eevee": {
+        "ok": true,
+        "seconds": 9.76,
+        "file": "C:\\Users\\chao\\WorkBuddy\\2026-08-02-21-23-14\\glass-factory-twin\\docs\\twin-workflow\\test_render_blender_eevee_next.png",
+        "bytes": 850607
+      },
+      "cycles_gpu_devices": [],
+      "engine_list": [
+        "BLENDER_EEVEE_NEXT"
+      ],
+      "scene_meshes": 16,
+      "scene_tris": 260,
+      "blend_bytes": 617146,
+      "total_seconds": 20.1
+    },
+    "verified": "是: 创建测试场景(20m 跨度简化桥式行车 17 mesh/266 tris)→ 保存 test_scene.blend(保存 0.64 MB)→ Cycles CPU 16spp 与 EEVEE Next 各出一张 1280x720 PNG, 均非空白"
+  },
+  "budget": {
+    "concurrency": "1 个重型任务(构建/全量测试/Blender 渲染/浏览器探针互斥)",
+    "maxThreadsForBlender": 6,
+    "maxRamPeakGB": 8,
+    "vramEstimateGBMax": 1.5,
+    "diskFreeMinGB": 8,
+    "singleExportMaxMB": 200,
+    "raster": {
+      "enginePlan": "预览: EEVEE Next 16spp ~10s/张(1280x720); 基线: Cycles CPU 16spp ~17-21s/张; 正式渲染须用户确认 + 断点续渲"
+    }
+  },
+  "workflowDoc": "docs/twin-workflow/README.md",
+  "perfGate": "scripts/twin-perf-gate.mjs",
+  "baseline": "docs/twin-workflow/perf-baseline.json"
+}

@@ -1,0 +1,24 @@
+{
+  "blender": "4.5.3 LTS",
+  "platform": "win32",
+  "engine_list": [
+    "BLENDER_EEVEE_NEXT"
+  ],
+  "cycles_gpu_devices": [],
+  "cycles_cpu": {
+    "ok": true,
+    "seconds": 9.46,
+    "file": "C:\\Users\\chao\\WorkBuddy\\2026-08-02-21-23-14\\glass-factory-twin\\docs\\twin-workflow\\test_render_cycles.png",
+    "bytes": 1263483
+  },
+  "eevee": {
+    "ok": true,
+    "seconds": 9.76,
+    "file": "C:\\Users\\chao\\WorkBuddy\\2026-08-02-21-23-14\\glass-factory-twin\\docs\\twin-workflow\\test_render_blender_eevee_next.png",
+    "bytes": 850607
+  },
+  "scene_meshes": 16,
+  "scene_tris": 260,
+  "blend_bytes": 617146,
+  "total_seconds": 20.1
+}

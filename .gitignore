@@ -53,3 +53,8 @@ exports/
 # 这些目录必须入库，否则新克隆跑 npm run test:all 会缺基准；其余 _bak-* 仍不入库。
 !scripts/_attic/_bak-pdca-*/
 !scripts/_attic/_bak-pdca-*/**
+
+# 第 23 轮工作流: Blender 便携版(约 900 MB)不入库; 渲染帧产物可续渲不入库
+tools/blender/blender-*/
+docs/twin-workflow/renders/*/frames/
+*.blend1
