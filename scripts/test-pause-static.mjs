@@ -158,10 +158,17 @@ console.log('③ 换据不削弱：剥离第 11 批后仍与 11-16 基线逐字�
   const polluted = stripUiBinding(MAIN.replace('const liveDelta = clock.paused ? 0 : rawDelta;', 'const liveDelta = clock.paused ? 0 : rawDelta; '));
   assert(polluted !== BAK, '剥离区外单字符污染 ⇒ 与基线不等');
   assert(MAIN.split('PAUSE-SEMANTICS').length - 1 === 13, 'main.js 内 PAUSE-SEMANTICS 标记恰 13 处');
-  // 重启（CRLF 纪律）：main.js 必须仍以 CRLF 为主，不能被归一并带出裸 LF 增量
+  // 重启（CRLF 纪律）：main.js 必须仍以 CRLF 为主，不能被归一并带出裸 LF 增量。
+  //   第 23 轮（2026-12-18）桥式起重机驱动公式修正新增 6 行 CRLF（5102 → 5108），
+  //   裸 LF 仍 3 处（换据配对表 R23CRANE 把新块按逐字节还原，剥离后仍回 337,052 B 基线）。
   const crlf = (MAIN.match(/\r\n/g) || []).length;
   const bare = (MAIN.match(/(?<!\r)\n/g) || []).length;
-  assert(crlf === 5102 && bare === 3, `main.js EOL 未被破坏（CRLF ${crlf} 行 / 裸 LF ${bare} 处）`, { crlf, bare });
+  assert(crlf === 5108 && bare === 3, `main.js EOL 未被破坏（CRLF ${crlf} 行 / 裸 LF ${bare} 处）`, { crlf, bare });
+  // 第 23 轮换据反向自证：跳过 r23crane 剥离 ⇒ 与基线不等且多出 660 B（可对账）
+  const skippedR23 = stripUiBinding(MAIN, { skip: 'r23crane' });
+  assert(skippedR23 !== BAK, '跳过第 23 轮剥离 ⇒ 与基线不等（配对未命中会被暴露）');
+  assert(Buffer.byteLength(skippedR23) - Buffer.byteLength(BAK) === 660,
+    '跳过后多出的字节 = 第 23 轮增量 660 B（可对账）', Buffer.byteLength(skippedR23) - Buffer.byteLength(BAK));
 }
 
 console.log(`\n结果：${passed} 通过，${failed} 失败`);

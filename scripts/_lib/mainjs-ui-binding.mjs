@@ -156,6 +156,40 @@ const HOVERGATE_PAIRS = [
   ],
 ];
 
+// —— 2026-12-18 第 23 轮 桥式起重机绳索/吊具驱动公式修正（第十二批换据）——
+// 背景：第 23 轮重建 overhead-crane.js 后，`crane.setIdle` 里旧驱动公式对 ropeLen ≥ 2.8
+//   恒得负绳长（绳被 clamp 成 0.01 m、绳顶随 ropeLen 下沉），必须改写。main.js 属各守卫
+//   「剥离后逐字节回到 11-16 基线」的锁定文件 —— 按既有「换据不削弱」做法：把本轮替换块
+//   按逐字节配对**还原**成改前形态，再交给后续剥离表；漏配/区外污染 ⇒ 比对必失败。
+//   本批增量 = 660 B（新块 1,144 B − 旧块 484 B）。
+const R23CRANE_PAIRS = [
+  [
+    '第 23 轮驱动公式还原',
+    "  // 第 23 轮坐标系(全部为相对 carriage 原点 = 轨顶的局部 y;ropeL/ropeR 挂在 carriage 下):\r\n"
+    + "  //   绳顶固定 = 卷筒底切点 ropeTop(−0.50);绳底 = 吊耳顶 = hoistTop(−0.15)= ropeTop − ropeLen;\r\n"
+    + "  //   hoist 组挂在小车下(小车组 y = trolleyBaseY − railTop),hoist.position.y 需以小车局部表达,\r\n"
+    + "  //   故 = (ropeTop − ropeLen − hoistTop) − (trolleyBaseY − railTop)。旧公式把 hoistBase 当「绳长 0 时\r\n"
+    + "  //   吊耳顶」用,与 hoistBase + hoistTop − ropeTop = 0.30 叠加后对 ropeLen ≥ 2.8 恒得负绳长,\r\n"
+    + "  //   绳被 clamp 成 0.01 m 且绳顶随 ropeLen 下沉(见 test-overhead-crane-detail 旧缺陷留证)。\r\n"
+    + "  const tRel = CRANE.trolleyBaseY - (CRANE.track.y + CRANE.track.h + CRANE.rail.h);\r\n"
+    + "  j.hoist.position.y = CRANE.geom.ropeTop - s.ropeLen - CRANE.geom.hoistTop - tRel; // 吊耳顶 = 绳底\r\n"
+    + "  const len = Math.max(s.ropeLen, 0.01); // 绳长 = 卷筒底切点 → 吊耳顶(零间隙)\r\n"
+    + "  const ropeCy = CRANE.geom.ropeTop - len / 2;\r\n"
+    + "  j.ropeL.position.y = ropeCy;\r\n"
+    + "  j.ropeL.scale.y = len;\r\n"
+    + "  j.ropeR.position.y = ropeCy;\r\n"
+    + "  j.ropeR.scale.y = len;",
+    "  j.hoist.position.y = CRANE.geom.hoistBase - s.ropeLen; // 吊具随绳长下降(绳越长越低)\r\n"
+    + "  // 钢丝绳同步:顶固定(ropeTop),底随吊具顶(hoistBase - ropeLen + hoistTop)\r\n"
+    + "  const botY = CRANE.geom.hoistBase - s.ropeLen + CRANE.geom.hoistTop;\r\n"
+    + "  const len = Math.max(botY - CRANE.geom.ropeTop, 0.01);\r\n"
+    + "  j.ropeL.position.y = (CRANE.geom.ropeTop + botY) / 2;\r\n"
+    + "  j.ropeL.scale.y = len;\r\n"
+    + "  j.ropeR.position.y = (CRANE.geom.ropeTop + botY) / 2;\r\n"
+    + "  j.ropeR.scale.y = len;"
+  ],
+];
+
 export const UI_BINDING_MARKERS = Object.freeze({ ...MARK });
 
 // 剥离 main.js 中 ⑨ UI 绑定的三处增量（import 行 / render 调用行 / 挂载块）。
@@ -397,6 +431,14 @@ export function stripUiBinding(src, opts = {}) {
   // —— 2026-12-17 F-25 暂停语义（第十一批换据）——
   if (opts.skip !== 'pausesem') {
     for (const [, newS, oldS] of PAUSESEM_PAIRS) {
+      if (!out.includes(newS)) continue; // 未命中交由调用方的逐字节比对暴露
+      out = out.replace(newS, oldS);
+    }
+  }
+
+  // —— 2026-12-18 第 23 轮 桥式起重机驱动公式修正（第十二批换据）——
+  if (opts.skip !== 'r23crane') {
+    for (const [, newS, oldS] of R23CRANE_PAIRS) {
       if (!out.includes(newS)) continue; // 未命中交由调用方的逐字节比对暴露
       out = out.replace(newS, oldS);
     }

@@ -476,13 +476,19 @@ crane.setIdle((t) => {
   const j = crane.joints;
   j.carriage.position.x = s.x; // 大车桥架沿轨道 X 行走
   j.trolley.position.z = s.trolleyZ; // 小车沿主梁微动
-  j.hoist.position.y = CRANE.geom.hoistBase - s.ropeLen; // 吊具随绳长下降(绳越长越低)
-  // 钢丝绳同步:顶固定(ropeTop),底随吊具顶(hoistBase - ropeLen + hoistTop)
-  const botY = CRANE.geom.hoistBase - s.ropeLen + CRANE.geom.hoistTop;
-  const len = Math.max(botY - CRANE.geom.ropeTop, 0.01);
-  j.ropeL.position.y = (CRANE.geom.ropeTop + botY) / 2;
+  // 第 23 轮坐标系(全部为相对 carriage 原点 = 轨顶的局部 y;ropeL/ropeR 挂在 carriage 下):
+  //   绳顶固定 = 卷筒底切点 ropeTop(−0.50);绳底 = 吊耳顶 = hoistTop(−0.15)= ropeTop − ropeLen;
+  //   hoist 组挂在小车下(小车组 y = trolleyBaseY − railTop),hoist.position.y 需以小车局部表达,
+  //   故 = (ropeTop − ropeLen − hoistTop) − (trolleyBaseY − railTop)。旧公式把 hoistBase 当「绳长 0 时
+  //   吊耳顶」用,与 hoistBase + hoistTop − ropeTop = 0.30 叠加后对 ropeLen ≥ 2.8 恒得负绳长,
+  //   绳被 clamp 成 0.01 m 且绳顶随 ropeLen 下沉(见 test-overhead-crane-detail 旧缺陷留证)。
+  const tRel = CRANE.trolleyBaseY - (CRANE.track.y + CRANE.track.h + CRANE.rail.h);
+  j.hoist.position.y = CRANE.geom.ropeTop - s.ropeLen - CRANE.geom.hoistTop - tRel; // 吊耳顶 = 绳底
+  const len = Math.max(s.ropeLen, 0.01); // 绳长 = 卷筒底切点 → 吊耳顶(零间隙)
+  const ropeCy = CRANE.geom.ropeTop - len / 2;
+  j.ropeL.position.y = ropeCy;
   j.ropeL.scale.y = len;
-  j.ropeR.position.y = (CRANE.geom.ropeTop + botY) / 2;
+  j.ropeR.position.y = ropeCy;
   j.ropeR.scale.y = len;
   window.__CRANE__ = {
     x: +s.x.toFixed(2),
